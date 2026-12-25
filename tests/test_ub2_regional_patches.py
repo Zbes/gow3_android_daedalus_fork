@@ -44,6 +44,48 @@ def elf(image):
     return bytes(data)+bytes(image)
 
 class RegionalDiscovery(unittest.TestCase):
+    def test_korean_texture_plan(self):
+        fix = 'Bug Fix - Texture Corruption Fix'
+        sfo = {'TITLE_ID':'CUSA01741', 'APP_VER':'01.00', 'TITLE':'한국어판'}
+        with tempfile.TemporaryDirectory() as t, patch.object(patches, 'game_sfo', return_value=sfo):
+            d=Path(t); game=d/'game'; game.mkdir(); out=d/'out'; out.mkdir()
+            (game/'eboot.bin').write_bytes(b'test identity only')
+            self.assertTrue(patches.game_profile_for(game))
+            self.assertFalse(patches.patch_profile_status(game)['patch_sites_match'])
+            def plan(data, enabled=True, ram=16000, compile_only=False):
+                (out/'eboot.elf').write_bytes(elf(data))
+                config=d/'gow3.ini'
+                config.write_text('render_resolution=720p\nengine_fps=60\nexpand_video_arena='+
+                                  str(int(enabled))+'\n')
+                result=launch_env.derive(game,config,d/'state.json',
+                    {'GOW3_ANDROID_PORT':'1','GOW3_BIONIC_RUNNER':'1','GOW3_DEVICE_MEM_MB':str(ram),
+                     'GOW3_AOT_COMPILE_ONLY':str(int(compile_only))},
+                    regional_out=out)
+                report=json.loads((out/'patch_status.json').read_text())
+                self.assertNotIn('GOW3_PATCH_INPUT_RES',result['updates'])
+                self.assertEqual(report['applied'],result['patch_names'])
+                self.assertEqual(report['requested'],[fix] if enabled else [])
+                self.assertEqual(report['dmem_mb'],result['dmem'])
+                return report,(out/'patches.bin').read_bytes()
+            good,compiled=plan(sample(),compile_only=True)
+            self.assertEqual(good['applied'],[fix])
+            self.assertEqual(len(good['resolved_sites'][fix]),1)
+            self.assertEqual(good['dmem_mb'],7104)
+            self.assertEqual(compiled,plan(sample())[1])
+            missing=sample(); missing[0x908]^=1
+            duplicate=sample(); duplicate[0x1900:0x1914]=duplicate[0x900:0x914]
+            disabled,empty=plan(sample(),False)
+            self.assertEqual(disabled['applied'],[])
+            self.assertNotEqual(empty,compiled)
+            for data,mem in [(missing,16000),(duplicate,16000),(sample(),6144)]:
+                with self.subTest(mem=mem, offset=data[0x908]):
+                    status,current=plan(data,True,mem)
+                    self.assertEqual(status['applied'],[])
+                    self.assertIn(fix,status['skipped'])
+                    self.assertEqual(status['dmem_mb'],5056)
+                    self.assertEqual(empty,current)
+            self.assertEqual(compiled,plan(sample())[1])
+
     def test_shifted_geometry_and_half_resolution(self):
         image=sample(); spans=[(0,len(image))]
         for res in ('426x240','640x360','752x424','854x480','960x540','1280x720'):

@@ -80,6 +80,8 @@ public:
         // A bound depth image can be overwritten without changing its identity.
         // Track real depth writes separately from read-only depth-test bindings.
         bool depth_write{false};
+        // A descriptor can be rebound after an overlap changed the parent.
+        std::optional<SubresourceBase> guest_view_base;
 
         ImageDesc() = default;
         ImageDesc(const AmdGpu::Image& image, const Shader::ImageResource& desc)

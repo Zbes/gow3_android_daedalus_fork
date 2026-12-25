@@ -37,6 +37,33 @@ int main() {
     static_assert(Shared({8,0,8},{8,8,1}) == 0);
     static_assert(Shared({8,~0u,1},{8,0,1}) == 0);
     using namespace VideoCore::PortTexture;
+    // A two-layer child can start on any complete slice of this six-layer mip.
+    static_assert(SliceIndex(0x12000,0x10000,24576,6,8192,2) == 2);
+    static_assert(SliceIndex(0x11000,0x10000,24576,6,8192,2) == 1);
+    static_assert(SliceIndex(0x14000,0x10000,24576,6,8192,2) == 4);
+    static_assert(SliceIndex(0x15000,0x10000,24576,6,8192,2) == -1);
+    static_assert(SliceIndex(0x12001,0x10000,24576,6,8192,2) == -1);
+    static_assert(SliceIndex(0x0ffff,0x10000,24576,6,8192,2) == -1);
+    static_assert(SliceIndex(0,0,0,1,0,1) == -1);
+    static_assert(SliceIndex(0,0,4096,0,4096,1) == -1);
+    static_assert(SliceIndex(0,0,4097,2,2048,1) == -1);
+    static_assert(SliceIndex(0,0,4096,2,4096,1) == -1);
+    {
+        struct Layout {
+            int guest_address, level, layer;
+            int MipOf(const Layout& p) const { return p.level; }
+            int SliceOf(const Layout& p, int) const { return p.layer; }
+        } child{8192,0,0}, parent{4096,2,1}, replacement{2048,3,4}, invalid{0,1,-1};
+        int m=-1, s=-1;
+        assert(ResolveView(child,parent,m,s) && m==2 && s==1);
+        assert(ResolveView(child,replacement,m,s) && m==3 && s==4);
+        struct Base { unsigned level, layer; } guest{0,1};
+        auto first = ViewBase(guest,m,s), rebound = ViewBase(guest,m,s);
+        assert(first.layer==5 && first.level==3 && first.layer==rebound.layer);
+        assert(!ResolveView(child,invalid,m,s) && m==-1 && s==-1);
+        assert(ResolveView(child,child,m,s) && m==-1 && s==-1);
+    }
+    std::puts("PASS: bounded multi-layer starts, parent replacement, view offset and rebind");
     static_assert(PreserveGpu(true, 1) && PreserveGpu(false, 4) && !PreserveGpu(false, 1));
     static_assert(NeedBaseline(false, false, false, 65536));
     static_assert(!NeedBaseline(false, false, false, 65537));

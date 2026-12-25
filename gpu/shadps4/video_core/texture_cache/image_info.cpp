@@ -8,6 +8,7 @@
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
 #include "video_core/texture_cache/host_compatibility.h"
 #include "video_core/texture_cache/image_info.h"
+#include "video_core/texture_cache/port_texture_refresh.h"
 #include "video_core/texture_cache/tile.h"
 
 namespace VideoCore {
@@ -210,7 +211,8 @@ s32 ImageInfo::MipOf(const ImageInfo& info) const {
     }
 
     // Currently we expect only one level to be copied.
-    if (resources.levels != 1) {
+    if (resources.levels != 1 || !resources.layers || !info.resources.layers ||
+        info.resources.levels > info.mips_layout.size()) {
         return -1;
     }
 
@@ -223,6 +225,7 @@ s32 ImageInfo::MipOf(const ImageInfo& info) const {
         const auto& [mip_size, mip_pitch, mip_height, mip_ofs] = info.mips_layout[m];
         const VAddr mip_base = info.guest_address + mip_ofs;
         const VAddr mip_end = mip_base + mip_size;
+        if (!mip_size || mip_size % info.resources.layers != 0) continue;
         const u32 slice_size = mip_size / info.resources.layers;
         if (guest_address >= mip_base && guest_address < mip_end &&
             (guest_address - mip_base) % slice_size == 0 &&
@@ -261,7 +264,8 @@ s32 ImageInfo::MipOf(const ImageInfo& info) const {
 }
 
 s32 ImageInfo::SliceOf(const ImageInfo& info, s32 mip) const {
-    if (!IsCompatible(info)) {
+    if (mip < 0 || u32(mip) >= info.resources.levels || u32(mip) >= info.mips_layout.size() ||
+        resources.levels != 1 || guest_address < info.guest_address || !IsCompatible(info)) {
         return -1;
     }
 
@@ -284,19 +288,11 @@ s32 ImageInfo::SliceOf(const ImageInfo& info, s32 mip) const {
         return -1;
     }
 
-    // Check for size alignment.
-    const u32 slice_size = info.mips_layout[mip].size / info.resources.layers;
-    if (guest_size % slice_size != 0) {
-        return -1;
-    }
-
-    // Ensure that address is aligned too.
-    const auto addr_diff = guest_address - (info.guest_address + info.mips_layout[mip].offset);
-    if ((addr_diff % guest_size) != 0) {
-        return -1;
-    }
-
-    return addr_diff / guest_size;
+    // The guest address chooses the first slice. A two-layer view can start
+    // on any single-layer boundary, not just multiples of the whole view.
+    const auto& layout = info.mips_layout[mip];
+    return PortTexture::SliceIndex(guest_address - info.guest_address, layout.offset,
+                                   layout.size, info.resources.layers, guest_size, resources.layers);
 }
 
 } // namespace VideoCore

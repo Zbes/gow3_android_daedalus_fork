@@ -25,6 +25,32 @@ final class UsbAndHudTest {
         byte[] m=WiredXbox.motors(gip,17,255,128);
         assert m[0]==9 && m[2]==17 && m[8]==100 && m[9]==50;
         System.out.println("PASS: wired USB XInput, Xbox GIP, triggers, sticks, malformed packets, dual motors and stop");
+        assert PerfHudMetrics.gpuDevice("/dev/kgsl-3d0") && PerfHudMetrics.gpuDevice("/dev/dri/renderD128");
+        assert !PerfHudMetrics.gpuDevice("/dev/input/event1");
+        assert PerfHudMetrics.EngineTime.read(new java.io.BufferedReader(
+            new java.io.StringReader("pos: 0\nkgsl-memory: 1024\n")))==null;
+        var timing = new PerfHudMetrics.GpuTime();
+        String sample = "UB2_COST_SUMMARY color1_ms=6.0 color2_ms=6.0 depth1_ms=1.0 depth2_ms=1.0 gap_ms=4.0 other_ms=1.4 skipped=0 failed=0 saturated=0";
+        assert timing.reading(5)==null;
+        timing.accept(sample,1000);
+        assert "15.4 ms".equals(timing.reading(1001));
+        assert timing.reading(999)==null && timing.reading(13001)==null;
+        timing.accept(sample.replace("1.4","5.6"),20000);
+        assert "19.6 ms".equals(timing.reading(21000));
+        for (String invalid : new String[]{"NaN","Infinity","-5","1001","xyz",""}) {
+            timing.accept(sample.replace("1.4",invalid),23000);
+            assert timing.reading(23000)==null;
+        }
+        for (String invalid : new String[]{sample.replace("failed=0","failed=1"),
+                sample.replace("depth1_ms=","missing="),sample+" color1_ms=6.0",
+                sample.replace("saturated=0","saturated=1")}) {
+            timing.accept(sample,24000);
+            timing.accept(invalid,25000);
+            assert timing.reading(25000)==null;
+        }
+        assert PerfHudMetrics.clockIsMhz("/sys/kernel/gpu/gpu_clock");
+        assert !PerfHudMetrics.clockIsMhz("/sys/class/kgsl/kgsl-3d0/gpuclk");
+        System.out.println("PASS: sampled GPU milliseconds exclude queue gaps, reject stale or invalid samples");
         assert PerfHudMetrics.rendererName("Adreno (TM) 830").equals("Adreno 830");
         assert PerfHudMetrics.rendererName("ANGLE (Qualcomm, Adreno(TM) 840, GLES)").equals("Adreno 840");
         assert PerfHudMetrics.rendererName("Mali-G720 MP12").equals("Mali-G720 MP12");

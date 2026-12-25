@@ -1182,6 +1182,17 @@ ImageId TextureCache::ExpandImage(const ImageInfo& info, ImageId image_id) {
 
 ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
     const auto& info = desc.info;
+    const bool sync2 = instance.UsesPortSync2();
+    if (sync2 && !desc.guest_view_base) desc.guest_view_base = desc.view_info.range.base;
+    const auto apply_view = [&](int mip, int slice) {
+        auto& base = desc.view_info.range.base;
+        if (sync2) {
+            base = PortTexture::ViewBase(*desc.guest_view_base, mip, slice);
+        } else {
+            if (mip > 0) base.level = mip;
+            if (slice > 0) base.layer = slice;
+        }
+    };
     ASSERT(info.guest_address != 0);
 
     std::scoped_lock lock{mutex};
@@ -1234,12 +1245,7 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
         Image& image = slot_images[cached.image_id];
         image.tick_accessed_last = scheduler.CurrentTick();
         TouchImage(image);
-        if (cached.view_mip > 0) {
-            desc.view_info.range.base.level = cached.view_mip;
-        }
-        if (cached.view_slice > 0) {
-            desc.view_info.range.base.layer = cached.view_slice;
-        }
+        apply_view(cached.view_mip, cached.view_slice);
         return cached.image_id;
     }
 
@@ -1340,8 +1346,14 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
             created.reason = "fewer resources";
         }
     }
+    if (sync2 && image_id &&
+        !PortTexture::ResolveView(info, slot_images[image_id].info, view_mip, view_slice)) {
+        image_id = {};
+        created.reason = "invalid subresource";
+    }
     // Create and register a new image
     if (!image_id) {
+        if (sync2) view_mip = view_slice = -1;
         image_id = slot_images.insert(instance, runtime, slot_image_views, info);
         RegisterImage(image_id);
         if (diag) {
@@ -1367,12 +1379,7 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
     TouchImage(image);
 
     // If the image requested is a subresource of the image from cache record its location.
-    if (view_mip > 0) {
-        desc.view_info.range.base.level = view_mip;
-    }
-    if (view_slice > 0) {
-        desc.view_info.range.base.layer = view_slice;
-    }
+    apply_view(view_mip, view_slice);
 
     cached = FindImageCacheEntry{
         .address = info.guest_address,

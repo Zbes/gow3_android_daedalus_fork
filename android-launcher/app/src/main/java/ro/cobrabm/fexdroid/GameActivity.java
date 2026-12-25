@@ -1392,6 +1392,9 @@ public final class GameActivity extends Activity {
                 : process(ROOT+"/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1",
                     ROOT+"/bin/sh",BASE+"/run-gow3.sh","game"); game=launched;
             if (destroyed) { stopGame(); return; }
+            final PerfHudMetrics.GpuTime gpuTime = new PerfHudMetrics.GpuTime();
+            final PerfHudOverlay hud = perfHud;
+            if (hud != null) hud.setGameTiming(gpuTime);
             Thread log=new Thread(() -> {
                 try (BufferedReader r=new BufferedReader(new InputStreamReader(launched.getInputStream()));
                      PrintWriter out=new PrintWriter(new File(BASE,"logs/android-game.log"))) {
@@ -1401,7 +1404,10 @@ public final class GameActivity extends Activity {
                     long nextFlush=0;
                     String line;
                     while ((line=r.readLine())!=null) {
-                        if (line.startsWith("PORT_RENDERER ")) rendererStatus(line);
+                        if (line.startsWith("PORT_RENDERER ") && game == launched) rendererStatus(line);
+                        if (line.startsWith("UB2_COST_SUMMARY ")) {
+                            gpuTime.accept(line, android.os.SystemClock.elapsedRealtime());
+                        }
                         diagnostic.add(line);
                         if (rejected==0 && !validatedLaunch) rejected=FpsSelection.rejected(line);
                         if (!validatedLaunch && line.startsWith("FPS policy:")) validatedLaunch=true;
@@ -1467,6 +1473,8 @@ public final class GameActivity extends Activity {
                     // A restart (settings, cheats) kills this process on purpose: its reader is
                     // interrupted then, after the next game started. Only the current game's errors show.
                     if (!destroyed && game==launched) error(ex.toString());
+                } finally {
+                    if (hud != null) hud.finishGameTiming(gpuTime);
                 }
             },"God of War III-log"); log.setDaemon(true); log.start();
         } catch (Exception ex) { error(ex.toString()); }
@@ -1478,6 +1486,7 @@ public final class GameActivity extends Activity {
     }
     private void stopGame() {
         Process p=game; game=null;
+        if (perfHud != null) perfHud.setGameTiming(null);
         if (p!=null) { p.destroyForcibly(); try { p.waitFor(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
     }
     @Override protected void onDestroy() {

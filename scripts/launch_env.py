@@ -122,7 +122,7 @@ def derive(game, config, state_path, env, regional_out=None, patches_dir=None, p
     updates['GOW3_READBACK_LINEAR_SOURCE'] = (
         'override' if 'GOW3_READBACK_LINEAR' in env else 'android-safe-default')
     identity_check = patch_profile_status(game)
-    from patches import (CUSA01715_0102_ANDROID_SHA, REFERENCE_SHA256,
+    from patches import (CUSA01715_0102_ANDROID_SHA, REFERENCE_SHA256, KOREAN_TITLE,
                          game_profile_for, generate_regional_patches)
     regional = android_port and regional_out is not None
     regional_profile = game_profile_for(game) if regional else None
@@ -157,7 +157,16 @@ def derive(game, config, state_path, env, regional_out=None, patches_dir=None, p
         # An unknown Android build must never inherit desktop patch names through an env override.
         if profile is None or identity['eboot_matches'] is False:
             updates['GOW3_PATCH_STATUS'] = identity['reason']
-    if profile and identity['reason'] in ('validated','signature-discovery'):
+    korean = regional and identity['title_id'] == KOREAN_TITLE
+    if korean:
+        # 0.28 ran this edition at native resolution. Recognizing a localized
+        # SFO must not also enable the other region's default resolution, intro
+        # or timing patches. Only test the user's texture arena setting.
+        updates.pop('GOW3_PATCH_INPUT_RES', None)
+        patches_dir = None
+        if graphics['expand_video_arena'] != '0':
+            names = [graphics_options.TEXTURE_FIX]
+    elif profile and identity['reason'] in ('validated','signature-discovery'):
         try:
             names = selected_patches(profile[1], profile[2], env.get('GOW3_PATCHES', ''),
                                      env.get('GOW3_PATCHES_ONLY') == '1',
@@ -227,7 +236,10 @@ def derive(game, config, state_path, env, regional_out=None, patches_dir=None, p
         if discover and reason!='patch-conflict':
             reason=('partial-signature-discovery' if report['skipped'] and names else
                     'unresolved-signatures' if report['skipped'] else 'validated')
-        identity=dict(identity,patch_sites_match=bool(discover and not report['skipped']),reason=reason)
+        if korean and discover and not report['requested']:
+            reason = 'texture-fix-disabled'
+        identity=dict(identity,patch_sites_match=bool(discover and not report['skipped']
+                      and (not korean or report['applied'])),reason=reason)
         if report['android_native_resolution']:
             updates['GOW3_PATCH_INPUT_RES']=report['android_native_resolution']['render']
             updates['GOW3_RESOLUTION_STATUS']='verified-direct-game-patch'

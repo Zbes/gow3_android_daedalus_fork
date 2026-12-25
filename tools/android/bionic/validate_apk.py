@@ -114,8 +114,8 @@ def main():
         labels = [c.strip().split('-')[0] for c in configs.splitlines()]
         if 'ko' not in labels or 'pt' in labels or 'zh' in labels:
             raise ValueError('Unexpected language resources')
-        print('Port 0.28 name and English/Korean resources verified')
-    version = '0.28' if a.rumble else '3.0.0 - Bionic' if a.dual_release else '2.1.8-bionic'
+        print('Port 0.29 name and English/Korean resources verified')
+    version = '0.29' if a.rumble else '3.0.0 - Bionic' if a.dual_release else '2.1.8-bionic'
     for expected in [f"name='{package}'","sdkVersion:'30'","targetSdkVersion:'28'",
                      "native-code: 'arm64-v8a'",f"versionName='{version}'"]:
         if expected not in badging:raise ValueError('APK identity mismatch: '+expected)
@@ -123,7 +123,7 @@ def main():
         apk.getinfo('lib/arm64-v8a/libgow3present.so')
         validate_payload(apk.read('assets/runtime.payload'),apk.read('assets/runtime.sha256').decode(),native_only=a.ubo_test or a.dual_release)
         if a.dual_release:
-            code = 28 if a.rumble else 2010839
+            code = 29 if a.rumble else 2010839
             if f"versionCode='{code}'" not in badging or 'Daedalus UB2 Test' in badging:
                 raise ValueError('Release version or app label mismatch')
             apk.getinfo('lib/arm64-v8a/libgow3present_mali.so')

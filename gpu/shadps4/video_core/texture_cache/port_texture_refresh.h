@@ -35,4 +35,35 @@ constexpr bool Unchanged(unsigned long long before, unsigned long long now) {
 constexpr bool CanSkipByCpuHash(bool sync2, bool gpu_dirty) {
     return !sync2 || !gpu_dirty;
 }
+constexpr int SliceIndex(unsigned long long relative, unsigned mip_offset, unsigned mip_size,
+                         unsigned layers, unsigned child_size, unsigned child_layers) {
+    if (!layers || !child_layers || child_layers > layers || !mip_size || mip_size % layers ||
+        relative < mip_offset) return -1;
+    const unsigned stride = mip_size / layers;
+    const auto delta = relative - mip_offset;
+    if (delta >= mip_size || delta % stride || child_size != stride * child_layers ||
+        child_size > mip_size - delta) return -1;
+    return int(delta / stride);
+}
+
+// Resolve against the final parent. Later candidates may have replaced
+// the original parent, or overlapped its bytes without changing the view.
+template<class Info>
+bool ResolveView(const Info& child, const Info& parent, int& mip, int& slice) {
+    mip = slice = -1;
+    if (child.guest_address == parent.guest_address) return true;
+    const int m = child.MipOf(parent);
+    if (m < 0) return false;
+    const int s = child.SliceOf(parent, m);
+    if (s < 0) return false;
+    mip = m;
+    slice = s;
+    return true;
+}
+template<class Base>
+constexpr Base ViewBase(Base guest, int mip, int slice) {
+    if (mip > 0) guest.level += unsigned(mip);
+    if (slice > 0) guest.layer += unsigned(slice);
+    return guest;
+}
 } // namespace VideoCore::PortTexture

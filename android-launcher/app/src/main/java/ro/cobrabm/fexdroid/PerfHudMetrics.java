@@ -63,6 +63,12 @@ final class PerfHudMetrics {
         "/sys/module/ged/parameters/gpu_loading",
         "/proc/mtk_mali/utilization",
         "/sys/kernel/gpu/gpu_busy",
+        "/sys/kernel/gpu/gpu_busy_percentage",
+        "/sys/kernel/gpu/gpu_busy_percent",
+        "/sys/class/kgsl/kgsl-3d0/device/devfreq/load",
+        "/sys/class/kgsl/kgsl-3d0/device/gpu_busy_percent",
+        "/sys/class/kgsl/kgsl-3d0/devfreq/gpubusy",
+        "/sys/class/kgsl/kgsl-3d0/device/devfreq/gpubusy",
     };
 
     /** 动态扫描 GPU 计数节点的目录（对齐 WinlatorHUD detectGpuPathsOnce 的扫描面）。 */
@@ -99,6 +105,50 @@ final class PerfHudMetrics {
         return name.codePointCount(0,name.length())<=24 ? name : name.substring(0,name.offsetByCodePoints(0,23))+"…";
     }
 
+    /** One sampler per game process. Vulkan publishes a five-second average.
+     *  The sum excludes time waiting between submissions. It is not a load percentage. */
+    static final class GpuTime {
+        private static final long MAX_AGE_MS = 12000;
+        private static final String[] FIELDS = {"color1_ms", "color2_ms", "depth1_ms",
+                "depth2_ms", "gap_ms", "other_ms", "skipped", "failed", "saturated"};
+        private String text;
+        private long stamp;
+
+        synchronized String reading(long now) {
+            return now >= stamp && now - stamp <= MAX_AGE_MS ? text : null;
+        }
+
+        synchronized void accept(String line, long now) {
+            if (line == null || !line.startsWith("UB2_COST_SUMMARY ")) return;
+            text = null;
+            if (line.length() > 512) return;
+            int seen = 0;
+            double ms = 0;
+            for (String field : line.split(" +")) {
+                int sep = field.indexOf('=');
+                if (sep <= 0) continue;
+                String name = field.substring(0,sep);
+                int key = 0;
+                while (key < FIELDS.length && !FIELDS[key].equals(name)) ++key;
+                if (key == FIELDS.length) continue;
+                if ((seen & (1 << key)) != 0) return;
+                seen |= 1 << key;
+                double value;
+                try { value = Double.parseDouble(field.substring(sep+1)); }
+                catch (NumberFormatException bad) { return; }
+                if (!Double.isFinite(value) || value < 0) return;
+                if (key >= 6) {
+                    if (value != 0) return;
+                } else if (key != 4) {
+                    ms += value;
+                }
+            }
+            if (seen != (1 << FIELDS.length)-1 || ms <= 0 || ms > 1000) return;
+            text = ms < 0.05 ? "<0.1 ms" : String.format(Locale.ROOT, "%.1f ms", ms);
+            stamp = now;
+        }
+    }
+
     static String gpuLine(String name, String reading, String unavailable) {
         boolean hasName=name!=null && !name.isEmpty();
         if (reading==null || reading.isEmpty()) return hasName ? name : unavailable;
@@ -110,8 +160,13 @@ final class PerfHudMetrics {
         "/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/devfreq/3d00000.qcom,kgsl-3d0/cur_freq",
         "/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq",
         "/sys/class/devfreq/3d00000.qcom,kgsl-3d0/cur_freq",
-        "/sys/class/kgsl/kgsl-3d0/clock_mhz"
+        "/sys/class/kgsl/kgsl-3d0/clock_mhz",
+        "/sys/kernel/gpu/gpu_clock"
     };
+
+    static boolean clockIsMhz(String path) {
+        return path.endsWith("_mhz") || path.equals("/sys/kernel/gpu/gpu_clock");
+    }
 
     static int clockMhz(String text,boolean alreadyMhz) {
         if (text==null) return INVALID;
@@ -233,6 +288,11 @@ final class PerfHudMetrics {
     }
 
     /** Per-client DRM engine time, if the driver exposes it. Never infer GPU load from clock speed. */
+    static boolean gpuDevice(String device) {
+        return device != null && (device.startsWith("/dev/dri/renderD") ||
+            device.startsWith("/dev/dri/card") || device.equals("/dev/kgsl-3d0"));
+    }
+
     static final class EngineTime {
         final String key;
         final long nanos;

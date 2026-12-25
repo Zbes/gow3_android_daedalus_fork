@@ -202,7 +202,8 @@ PATCHES_DIR=Path(__file__).resolve().parent.parent/'patches'
 # Built-in patch file per game: its title IDs, the AppVer its metadata is tagged with and the
 # title that also recognizes a release under an ID not listed. The signatures find the sites in
 # any region or version whose code matches, so the eboot.bin build is not checked.
-GAMES=[({'CUSA01623','CUSA01715','CUSA01720','CUSA01725'},PATCHES_DIR/'God_of_War_III_Remastered.xml','01.02',
+KOREAN_TITLE = 'CUSA01741'
+GAMES=[({'CUSA01623','CUSA01715','CUSA01720','CUSA01725',KOREAN_TITLE},PATCHES_DIR/'God_of_War_III_Remastered.xml','01.02',
         'God of War III')]
 # The build the built-in Address values and third-party patch files are written for.
 REFERENCE_SHA256='d85c8135d330c3b601bf5dc3f1dd86bd6119fb8a9fce372bed2c9785f9a79299'
@@ -275,6 +276,9 @@ def patch_profile_status(game):
         return result
     if not profile:
         result['reason']='unsupported-title'
+    elif title == KOREAN_TITLE:
+        # Recognized does not mean that the executable has a matching patch site.
+        result['reason']='regional-check-required'
     elif version!=profile[2] and not (
             version == '01.00' and result['eboot_sha256'] == REFERENCE_SHA256):
         result['reason']='unsupported-app-version'
@@ -542,6 +546,9 @@ def generate_regional_patches(game, out, names, native_input='', expand_arena=Tr
                                  expand_video_arena=expand_arena,signature_segments=file_ranges)
             if not ours:
                 raise ValueError('no enabled writes')
+            if identity['title_id'] == KOREAN_TITLE and name == 'Bug Fix - Texture Corruption Fix':
+                if len(ours) != 1 or len(ours[0][1]) != 4 or requirements[0] != DMEM_RETAIL_MB + 2048:
+                    raise ValueError('incomplete Korean texture arena plan')
             direct=None
             if name=='Resolution Patch - 720p' and native_input:
                 overrides,direct=android_native_resolution_writes(
@@ -620,6 +627,12 @@ def generate_regional_patches(game, out, names, native_input='', expand_arena=Tr
     print(f"Patches: local {identity['title_id']} {identity['app_version']}; "
           f"{len(writes)} writes, {len(applied)} built-in, {len(skipped)} skipped",
           file=sys.stderr,flush=True)
+    if identity['title_id'] == KOREAN_TITLE:
+        arena = 'Bug Fix - Texture Corruption Fix'
+        outcome = ('applied' if arena in applied else 'disabled' if not expand_arena
+                   else 'skipped' if arena in skipped else 'unavailable')
+        print(f"PORT_ARENA title={KOREAN_TITLE} state={outcome} "
+              f"sites={len(evidence.get(arena, []))} dmem={dmem}", file=sys.stderr, flush=True)
     return report
 
 

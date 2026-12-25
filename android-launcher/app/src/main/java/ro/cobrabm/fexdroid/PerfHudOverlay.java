@@ -234,6 +234,15 @@ final class PerfHudOverlay extends View {
 
     private long nextHudReport;
     private String gpuSource="none";
+    private volatile PerfHudMetrics.GpuTime gpuTime;
+
+    synchronized void setGameTiming(PerfHudMetrics.GpuTime timing) {
+        gpuTime = timing;
+    }
+
+    synchronized void finishGameTiming(PerfHudMetrics.GpuTime timing) {
+        if (gpuTime == timing) gpuTime = null;
+    }
     private void reportHud(long now,String source,int status,int plugged,int mv,int current,int avg,
                            boolean energy,boolean charge) {
         if (now<nextHudReport) return;
@@ -244,6 +253,8 @@ final class PerfHudOverlay extends View {
         try (java.io.PrintWriter out=new java.io.PrintWriter(new java.io.FileOutputStream(log,log.length()<8192))) {
             out.println("timeMs="+System.currentTimeMillis()+" sdk="+android.os.Build.VERSION.SDK_INT+
                 " gpuSource="+gpuSource+" gpu="+gpuText()+" cpu="+cpuText()+
+                " readableGpuNodes="+(gpuPaths==null ? 0 : gpuPaths.length)+
+                " engineCounters="+(engineInfo!=null)+" gpuHeadroomDisabled="+noHeadroom+
                 " status="+status+" plugged="+plugged+" mV="+mv+
                 " nowUA="+current+" averageUA="+avg+" energyCounter="+energy+
                 " chargeCounter="+charge+" powerSource="+source+" power="+drawPower);
@@ -442,7 +453,8 @@ final class PerfHudOverlay extends View {
                 String device;
                 try { device=android.system.Os.readlink(file.getPath()); }
                 catch (android.system.ErrnoException | SecurityException denied) { continue; }
-                if (!device.startsWith("/dev/dri/renderD") && !device.startsWith("/dev/dri/card")) continue;
+                // Inspect KGSL only if it exports the full, identifiable DRM engine schema.
+                if (!PerfHudMetrics.gpuDevice(device)) continue;
                 String path=base+"/fdinfo/"+file.getName();
                 PerfHudMetrics.EngineTime first=readEngine(path);
                 if (first==null) continue;
@@ -472,7 +484,7 @@ final class PerfHudOverlay extends View {
             gpuPaths=PerfHudMetrics.discoverGpuPaths(gpuStaticPaths,gpuScanRoots);
             clockPath=null;
             for (String path:PerfHudMetrics.GPU_CLOCK_HZ) {
-                if (PerfHudMetrics.clockMhz(PerfHudMetrics.readFirstLine(path),path.endsWith("_mhz"))>0) {
+                if (PerfHudMetrics.clockMhz(PerfHudMetrics.readFirstLine(path),PerfHudMetrics.clockIsMhz(path))>0) {
                     clockPath=path;
                     break;
                 }
@@ -506,6 +518,14 @@ final class PerfHudOverlay extends View {
                 return;
             }
         } catch (RuntimeException unavailable) { resetEngine(); nextEngineScan=tick+30000; }
+        // Prefer measured busy counters, then the game's sampled Vulkan duration.
+        PerfHudMetrics.GpuTime timing = gpuTime;
+        String duration = timing == null ? null : timing.reading(tick);
+        if (duration != null) {
+            gpuSource="vulkan_frame_ms";
+            snapGpu=duration;
+            return;
+        }
         // Android headroom estimates spare capacity. It is NOT GPU utilization.
         if (android.os.Build.VERSION.SDK_INT>=36 && !noHeadroom) {
             long now=android.os.SystemClock.elapsedRealtime();
@@ -522,7 +542,7 @@ final class PerfHudOverlay extends View {
             if (lastHeadroom!=null) { gpuSource="headroom"; snapGpu=lastHeadroom; return; }
         }
         if (clockPath!=null) {
-            int mhz=PerfHudMetrics.clockMhz(PerfHudMetrics.readFirstLine(clockPath),clockPath.endsWith("_mhz"));
+            int mhz=PerfHudMetrics.clockMhz(PerfHudMetrics.readFirstLine(clockPath),PerfHudMetrics.clockIsMhz(clockPath));
             if (mhz>=0) { gpuSource=clockPath; snapGpu=mhz+" MHz"; return; }
         }
         snapGpu=null;
@@ -548,7 +568,10 @@ final class PerfHudOverlay extends View {
         gpuPaths = null;
     }
 
-    private String gpuText() { return PerfHudMetrics.gpuLine(renderer,snapGpu==null ? "—" : snapGpu,"—"); }
+    private String gpuText() {
+        if ("vulkan_frame_ms".equals(gpuSource) && snapGpu != null) return snapGpu;
+        return PerfHudMetrics.gpuLine(renderer,snapGpu==null ? "—" : snapGpu,"—");
+    }
     private String cpuText() { return snapCpu!=null ? snapCpu : "—"; }
     private String rateText() { return snapFpsSegment==null ? String.valueOf(snapFps) : snapFpsSegment; }
 

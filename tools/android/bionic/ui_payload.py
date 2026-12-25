@@ -15,6 +15,9 @@ SHA256 = '4ddbce39d91542e7264c7e95fcbca60d19b40b955850fb24cd43ef1bc30a7d7f'
 
 EXTRA = 'gow3port/arm64/lib/sync2/libgow3gpu.so'
 GPU = Path('out/bionic/lib/libgow3gpu.so')
+# Both AOT and gameplay run these scripts from the installed archive.
+REGIONAL = {'gow3port/scripts/' + name: Path('scripts') / name
+            for name in ('patches.py', 'launch_env.py')}
 
 
 def select_renderer(start):
@@ -36,8 +39,11 @@ def add_renderer(original):
         for member in src:
             if member.name == EXTRA:
                 raise ValueError('Duplicate renderer')
-            if member.name == START:
-                script = select_renderer(src.extractfile(member).read())
+            if member.name == START or member.name in REGIONAL:
+                if not member.isfile():
+                    raise ValueError('Not a runtime script')
+                script = (select_renderer(src.extractfile(member).read()) if member.name == START
+                          else REGIONAL[member.name].read_bytes())
                 member.size = len(script)
                 dst.addfile(member, io.BytesIO(script))
             else:
@@ -55,11 +61,13 @@ def verify_renderer(reference, built):
     with tarfile.open(fileobj=io.BytesIO(original),mode='r:gz') as src:
         script = select_renderer(src.extractfile(START).read())
     expected[START] = (*expected[START][:3],digest(script))
+    for name, local in REGIONAL.items():
+        expected[name] = (*expected[name][:3], digest(local.read_bytes()))
     expected[EXTRA] = (0o755,tarfile.REGTYPE,'',digest(GPU.read_bytes()))
     actual = tar_members(payload(built, 'runtime'))
     if expected != actual:
         raise ValueError('Unapproved native payload delta')
-    print('PASS: verified 0.25 runtime members, only renderer selector and optional ARM64 GPU added',len(actual))
+    print('PASS: verified 0.25 runtime members, only selector, regional scripts and Sync2 GPU changed',len(actual))
 
 
 def contents(z):
