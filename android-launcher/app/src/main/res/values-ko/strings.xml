@@ -364,4 +364,19 @@
     <string name="stopped_debug">게임이 디버그 예외로 중지됐습니다(23). 설정에서 로그를 내보내세요.</string>
     <string name="stopped_unwind">처리할 수 없는 C++ 예외로 게임이 중지됐습니다(23). 설정에서 로그를 내보내세요.</string>
     <string name="gpu_denied">접근 제한</string>
+    <string name="update_check">업데이트 확인</string>
+    <string name="update_checking">GitHub에서 확인 중…</string>
+    <string name="update_current">최신 버전을 사용 중입니다.</string>
+    <string name="update_available">새 버전 %1$s · %2$dMB</string>
+    <string name="update_download">다운로드 및 설치</string>
+    <string name="update_progress">다운로드 중 · %1$d%%</string>
+    <string name="update_verify">APK 확인 중…</string>
+    <string name="update_allow">Android 설정에서 이 앱의 설치 권한을 허용한 뒤 설치를 다시 누르세요.</string>
+    <string name="update_install">업데이트 설치</string>
+    <string name="update_confirm">Android 설치 화면에서 업데이트를 확인하세요.</string>
+    <string name="update_check_failed">업데이트를 확인하지 못했습니다. 인터넷 연결을 확인하거나 아래 릴리즈를 열어 보세요.</string>
+    <string name="update_failed">다운로드하지 못했습니다. 인터넷 연결과 저장 공간을 확인하고 다시 시도하세요.</string>
+    <string name="update_invalid">APK 검증에 실패해 설치를 중단했습니다.</string>
+    <string name="update_intent_failed">Android 설치 화면을 열 수 없습니다. 아래 릴리즈에서 직접 설치하세요.</string>
+    <string name="update_cancel">취소</string>
 </resources>

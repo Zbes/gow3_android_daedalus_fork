@@ -10,6 +10,12 @@ Android 11 or later on ARM64. This app uses the Bionic 3.0.0 runtime and require
 - 한국판은 `eboot.bin`이 있는 `CUSA01741` 폴더를 선택하세요. 업데이트 폴더는 별도로 선택합니다. 게임 자체의 언어 파일은 바뀌지 않습니다.
 - 첫 컴파일을 마친 후 **설정 → 게임 바로 실행**을 켜면 앱 아이콘에서 런처 화면을 건너뜁니다. 게임 중에는 왼쪽 가장자리 메뉴에서 **런처로 돌아가기**를 선택하세요.
 
+## 앱 업데이트
+
+**정보 → 업데이트 확인**을 누르면 이 저장소의 최신 정식 릴리즈를 확인합니다. **다운로드 및 설치**를 선택한 뒤 Android에서 설치를 확인하세요. 설치 권한을 허용하는 화면이 열리면 이 앱에 대한 권한을 설정하고 앱으로 돌아와 **업데이트 설치**를 누르세요. APK 크기와 SHA-256, 패키지 이름, 버전, 서명이 일치해야 설치 화면이 열립니다. 게임과 세이브는 업데이트 대상에 포함되지 않습니다.
+
+For future releases increase both versionCode and versionName, use a numeric tag such as 0.2, and publish a signed `gow3-android-port-0.2.apk` asset with the same signing certificate. A fresh CI test signature cannot update the installed release.
+
 ## 외장 패드 진동
 
 | 모드 | 사용 방법 |

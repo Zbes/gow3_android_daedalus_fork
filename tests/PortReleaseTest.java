@@ -1,0 +1,37 @@
+import com.gow3.android.data.PortRelease;
+import java.net.URL;
+
+public final class PortReleaseTest {
+    static void rejects(Runnable action) {
+        try { action.run(); throw new AssertionError("unexpected acceptance"); }
+        catch (IllegalArgumentException expected) { }
+    }
+    public static void main(String[] args) throws Exception {
+        String url="https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.2/gow3-android-port-0.2.apk";
+        String sha="sha256:"+"fe".repeat(32);
+        assert PortRelease.fileName("v0.1").equals("gow3-android-port-0.1.apk");
+        assert PortRelease.newer("0.10","0.9");
+        assert PortRelease.newer("v1.0.1","1.0");
+        assert !PortRelease.newer("v0.1.0","0.1");
+        assert !PortRelease.newer("0.1","0.2");
+        for (String bad : new String[]{"0.2-beta","../0.2","0.1/other","v1","1.0.2.0","1234567.4"})
+            rejects(() -> PortRelease.normalize(bad));
+        PortRelease next=new PortRelease("0.2",url,456,sha);
+        assert next.accepts(PortRelease.PACKAGE,"0.2",2,"0.1",1,true);
+        assert !next.accepts(PortRelease.PACKAGE,"0.2",2,"0.1",1,false);
+        assert !next.accepts(PortRelease.PACKAGE,"0.2",1,"0.1",1,true);
+        assert !next.accepts(PortRelease.PACKAGE,"0.3",2,"0.1",1,true);
+        assert !next.accepts("com.other","0.2",2,"0.1",1,true);
+        rejects(() -> new PortRelease("0.2",url,999,""));
+        rejects(() -> new PortRelease("0.2",url,0,sha));
+        rejects(() -> new PortRelease("0.2",url,PortRelease.MAX_APK+1,sha));
+        rejects(() -> new PortRelease("0.2",url.replace("Zbes","Another"),456,sha));
+        rejects(() -> new PortRelease("0.2",url+".zip",456,sha));
+        assert PortRelease.trustedAssetLocation(new URL("https://release-assets.githubusercontent.com/a"));
+        for (String link : new String[]{"http://release-assets.githubusercontent.com/a",
+                "https://release-assets.githubusercontent.com.example.org/",
+                "https://user@objects.githubusercontent.com/","https://objects.githubusercontent.com:1234/a"})
+            assert !PortRelease.trustedAssetLocation(new URL(link));
+        System.out.println("PASS: update versions, allowed hosts, digests, size, package and signer policy");
+    }
+}

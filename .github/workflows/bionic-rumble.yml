@@ -37,6 +37,8 @@ jobs:
           drv=android-launcher/app/src/main/java/ro/cobrabm/fexdroid
           javac -d /tmp/rumble-tests "$drv"/{WiredXbox,PerfHudMetrics,GameExitLog}.java tests/UsbAndHudTest.java
           java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.UsbAndHudTest
+          javac -d /tmp/rumble-tests android-launcher/app/src/main/java/com/gow3/android/data/PortRelease.java tests/PortReleaseTest.java
+          java -ea -cp /tmp/rumble-tests PortReleaseTest
       - name: Verify original ARM64 release and prepare the toolchain
         run: |
           set -euo pipefail

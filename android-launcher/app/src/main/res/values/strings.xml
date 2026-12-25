@@ -404,4 +404,19 @@
     <string name="stopped_debug">Game stopped (23). Game debug exception. Export logs in Settings.</string>
     <string name="stopped_unwind">Game stopped (23). Unsupported C++ exception. Export logs in Settings.</string>
     <string name="gpu_denied">access denied</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Checking GitHub…</string>
+    <string name="update_current">You have the latest version.</string>
+    <string name="update_available">Version %1$s is available · %2$d MB</string>
+    <string name="update_download">Download and install</string>
+    <string name="update_progress">Downloading · %1$d%%</string>
+    <string name="update_verify">Verifying the APK…</string>
+    <string name="update_allow">Allow installs from this app in Android settings, then tap Install again.</string>
+    <string name="update_install">Install update</string>
+    <string name="update_confirm">Confirm the update in the Android installer.</string>
+    <string name="update_check_failed">Could not check GitHub. Check the connection or open Releases below.</string>
+    <string name="update_failed">Download failed. Check your connection and available storage, then retry.</string>
+    <string name="update_invalid">The APK did not pass verification. Installation blocked.</string>
+    <string name="update_intent_failed">Could not open the Android installer. Open Releases below to install manually.</string>
+    <string name="update_cancel">Cancel</string>
 </resources>
