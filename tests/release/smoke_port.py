@@ -36,6 +36,13 @@ apk=next(Path('delivery').glob('*.apk'))
 pkg='com.gow3.android.port'
 print(adb('shell','getprop','ro.product.cpu.abilist'))
 print(adb('install','-g',str(apk)))
+# Run the actual installed DEX inside the disposable AVD, using only a fresh test file.
+base=adb('shell','pm','path',pkg).splitlines()[0].removeprefix('package:')
+assert base.startswith('/data/app/') and base.endswith('/base.apk')
+adb('push','/tmp/device-check/classes.dex','/data/local/tmp/port-check.dex')
+adb('shell','chmod','0444','/data/local/tmp/port-check.dex')
+print(adb('shell', 'CLASSPATH=/data/local/tmp/port-check.dex:'+base, 'app_process',
+          '/system/bin', 'ro.cobrabm.fexdroid.DeviceCheck','/data/local/tmp'))
 def launch():
     print(adb('shell','am','start','-W','-n',pkg+'/com.gow3.android.MainActivity'))
 

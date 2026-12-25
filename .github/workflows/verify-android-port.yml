@@ -28,16 +28,24 @@ jobs:
           openssl x509 -in tests/release/port.pem -outform DER -out /tmp/port.cer
           echo '9fc9a9b90d9f49a93e0b636394c311c7e789c799843b9d74e7c45a10b4023ef6  /tmp/port.cer' | sha256sum -c -
           javac -cp "$bt/lib/apksigner.jar" -d /tmp/release tests/release/OfflineApk.java
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: reviewed
+          ref: 59412a798cd220e304fc6c5312b72d119882431e
+          sparse-checkout: android-launcher/app/src/main/java/ro/cobrabm/fexdroid
+      - name: Test both vibration targets and controller removal
+        run: python3 tests/release/Routes.py reviewed
       - uses: actions/download-artifact@v4
         with:
           name: gow3-android-port-0.1
           github-token: ${{ github.token }}
-          run-id: 51779366423
+          run-id: 51781014183
           path: input
       - name: Check the tested APK and request the Android SDK signing data
         run: |
           set -euo pipefail
-          echo '6789374b0c28ea21f6c1d43e4edb37cb7ca05050d88141f1a7caa0a2ccb18f5b  input/gow3-android-port-0.1.apk' | sha256sum -c -
+          echo '65309900663836e5518860d8a113f75e36b37df7a82d00b4a04f4ce28b488945  input/gow3-android-port-0.1.apk' | sha256sum -c -
           (cd input && sha256sum -c SHA256SUMS)
           mkdir -p delivery
           "$BT/apksigner" verify --verbose input/gow3-android-port-0.1.apk
