@@ -4,7 +4,7 @@
 
 한국판 `CUSA01741`을 지원하는 **God of War III Remastered**의 비공식 Android 포트입니다. 기기에서 게임 코드를 ARM64로 미리 컴파일하고, Android의 Bionic과 Vulkan으로 실행합니다.
 
-**[0.27 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.27/gow3-android-port-0.27.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.27) · [0.27 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.27)
+**[0.28 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.28/gow3-android-port-0.28.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.28) · [0.28 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.28)
 
 Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
@@ -51,10 +51,19 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
 | 선택 | 동작 |
 | --- | --- |
-| 기존 | 기본값입니다. 0.25의 렌더러를 그대로 사용합니다. |
-| 개선 · Sync2 | Vulkan 1.3 동기화로 일반 프레임과 LSFG 프레임을 전달합니다. 텍스처 일부가 갱신될 때 복사 범위와 캐시를 다시 확인합니다. 레이어 수에 따라 축소 이미지의 위치가 달라지는 압축 텍스처는 별도로 캐시합니다. |
+| 자동 (권장) | 0.28의 기본값입니다. 선택한 드라이버에서 Vulkan 1.3 동기화 기능과 필요한 명령을 확인한 뒤 지원되면 Sync2를 사용합니다. 시작 전 검사나 기능 확인에 실패하면 기존 방식으로 전환합니다. |
+| 기존 | 이전 렌더러를 직접 선택합니다. 전용 Mali 런타임은 이 방식을 유지합니다. |
 
-렌더러와 Vulkan 드라이버는 따로 선택합니다. 드라이버와 해상도를 유지하고 같은 장면에서 비교해 보세요. 개선 모드는 별도의 캐시를 사용하므로 첫 실행에 셰이더를 준비하는 시간이 걸릴 수 있습니다. 시작 전 검사에 실패하거나 새 명령을 사용할 수 없으면 기존 방식으로 돌아갑니다. Mali 전용 런타임은 기존 렌더러를 사용합니다.
+업데이트 후에는 이전 렌더러 선택과 관계없이 자동으로 시작합니다. 게임 중 **현재 렌더러**에서 적용 결과를 확인하세요. Sync2에서는 텍스처 크기나 레이어가 바뀔 때 GPU가 수정한 축소 이미지를 보존하고, 픽셀 형식이 다르면 빠른 초기화 경로를 건너뜁니다.
+
+### 화면 효과 최적화
+
+**자동 (권장)** 아래에서 네 옵션을 각각 변경할 수 있습니다. 기본값은 모두 켜짐이며, 실제로 Sync2가 활성화되고 해당 기능을 지원할 때 적용됩니다. 드라이버와 해상도를 고정하고 옵션 하나씩 변경한 뒤 게임을 다시 시작해 같은 장면을 비교하세요.
+
+- **화면 버퍼 재사용**을 끄면 일부 화면 효과에 같은 버퍼를 재사용하는 최적화를 중지합니다. 무기 광원이 이상할 때 먼저 확인하세요.
+- **Turnip 프래그먼트 버퍼**를 끄면 Turnip의 프래그먼트 셰이더 버퍼 최적화를 제한합니다.
+- **가변 셰이딩 (VRS)**을 끄면 지원되는 효과도 전체 셰이딩 비율로 처리합니다.
+- **GPU 읽기 지연**을 끄면 이전 프레임의 값을 재사용하지 않습니다. 프레임이 끊길 수 있습니다.
 
 ## LSFG 프레임 생성
 
@@ -79,6 +88,6 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
 ## 프로젝트 정보
 
-[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.27/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
+[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.28/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
 
 이 프로젝트는 Sony Interactive Entertainment 및 Santa Monica Studio와 관계없는 비공식 포트입니다. 각 외부 구성 요소에는 해당 라이선스가 적용됩니다.
