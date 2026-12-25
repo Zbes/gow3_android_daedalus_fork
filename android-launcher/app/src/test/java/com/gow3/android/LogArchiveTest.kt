@@ -89,4 +89,18 @@ class LogArchiveTest {
     fun `stamp uses the yyyyMMdd-HHmmss layout`() {
         assertTrue(LogArchive.stamp().matches(Regex("""\d{8}-\d{6}""")))
     }
+    @Test
+    fun exitHistoryLivesOnlyInUserExport() {
+        val dir = tempDir()
+        val logs = makeLogs(dir)
+        val zip = File(dir,"export.zip")
+        val before = listFiles(logs)
+        val entry = "logs/android-exit-history.log"
+        LogArchive.pack(logs,zip,"reason=anr")
+        assertEquals("reason=anr",zipEntries(zip)[entry])
+        assertEquals(before,listFiles(logs))
+        File(dir,entry).writeText("existing")
+        LogArchive.pack(logs,zip,"reason=other")
+        assertEquals("existing",zipEntries(zip)[entry])
+    }
 }

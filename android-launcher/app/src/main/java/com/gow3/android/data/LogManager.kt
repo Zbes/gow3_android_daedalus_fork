@@ -1,6 +1,8 @@
 package com.gow3.android.data
 
 import android.app.Activity
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -80,13 +82,34 @@ internal class LogManager(private val activity: Activity) {
      * 先把日志目录树打包成临时 zip（SAF 流不可 seek），再复制到选择器返回的 URI。
      * 无论成功或失败，临时文件始终会被删除。
      */
+    // Collected only for a user-requested export on its worker. No system log,
+    // other packages, ANR trace, process names, descriptions, or file paths.
+    private fun recentExits(): String? = runCatching {
+        val am = activity.getSystemService(ActivityManager::class.java) ?: return null
+        am.getHistoricalProcessExitReasons(activity.packageName, 0, 8).joinToString("\n") { e ->
+            val reason = when (e.reason) {
+                ApplicationExitInfo.REASON_LOW_MEMORY -> "low-memory"
+                ApplicationExitInfo.REASON_ANR -> "anr"
+                ApplicationExitInfo.REASON_CRASH -> "crash"
+                ApplicationExitInfo.REASON_CRASH_NATIVE -> "native-crash"
+                ApplicationExitInfo.REASON_SIGNALED -> "signal"
+                ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "resource-use"
+                ApplicationExitInfo.REASON_EXIT_SELF -> "self"
+                ApplicationExitInfo.REASON_USER_REQUESTED -> "user"
+                else -> "other"
+            }
+            "timeMs=${e.timestamp} reason=$reason(${e.reason}) status=${e.status} " +
+                "rssKiB=${e.rss} pssKiB=${e.pss}"
+        }.ifEmpty { null }
+    }.getOrNull()
+
     private fun exportTo(uri: Uri): LogResult {
         val logs = logsDir()
         if (!LogArchive.hasLogs(logs)) return LogResult.Failed(activity.getString(R.string.log_no_logs))
         val temporary = File(activity.filesDir, "gow3port/.export-logs.tmp")
         temporary.delete()
         return try {
-            LogArchive.pack(logs, temporary)
+            LogArchive.pack(logs, temporary, recentExits())
             val output = activity.contentResolver.openOutputStream(uri)
                 ?: return LogResult.Failed(activity.getString(R.string.log_write_failed))
             output.use { out ->

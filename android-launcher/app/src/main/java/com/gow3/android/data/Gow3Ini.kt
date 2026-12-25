@@ -84,6 +84,7 @@ internal object Gow3Ini {
         }
         for ((k, v) in pending) out.add("$k=$v")
         val temporary = File(path.path + ".tmp")
+        if (temporary.exists() && !temporary.isFile) return false
         return try {
             temporary.parentFile?.mkdirs()
             temporary.writeText(out.joinToString("\n") + "\n", Charsets.UTF_8)

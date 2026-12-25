@@ -709,7 +709,7 @@ public final class GameActivity extends Activity {
         return getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("controller_overlay",false);
     }
     @Override protected void onPause() {
-        resumed=false; updateRumble();
+        resumed=false; frameWatch.reset(); updateRumble();
         if (perfHud!=null) perfHud.setActive(false);
         if (controllerOverlay!=null) controllerOverlay.release();
         if (pad!=null) pad.reset();
@@ -914,14 +914,53 @@ public final class GameActivity extends Activity {
         Gow3Present.updateFramePacing(target,refresh);
     }
 
+    private final FrameWatch frameWatch=new FrameWatch();
+    private final AtomicBoolean writingEvent=new AtomicBoolean();
+
+    // Only unusual events pay for a background snapshot. Limit disk usage
+    // and skip duplicate events while a previous snapshot is pending.
+    private void recordEvent(String event) {
+        if (destroyed || BASE==null || !writingEvent.compareAndSet(false,true)) return;
+        final long when=System.currentTimeMillis();
+        final int fpsTarget=targetFps;
+        final android.content.Context app=getApplicationContext();
+        final File log=new File(BASE,"logs/presentation-events.log");
+        new Thread(() -> {
+            try {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                String report="timeMs="+when+" "+event+" target="+fpsTarget;
+                try {
+                    android.app.ActivityManager.MemoryInfo info=new android.app.ActivityManager.MemoryInfo();
+                    app.getSystemService(android.app.ActivityManager.class).getMemoryInfo(info);
+                    report+=" availableMiB="+(info.availMem>>20)+" lowMemory="+info.lowMemory;
+                    report+=" thermalStatus="+app.getSystemService(android.os.PowerManager.class).getCurrentThermalStatus();
+                } catch (RuntimeException ignored) {}
+                if (!log.getParentFile().isDirectory()) return;
+                try (PrintWriter stream=new PrintWriter(new java.io.FileOutputStream(log,log.length()<32768))) {
+                    stream.println(report);
+                }
+            } catch (java.io.IOException | RuntimeException ignored) {
+            } finally { writingEvent.set(false); }
+        },"presentation-event").start();
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (resumed && game!=null && level!=TRIM_MEMORY_UI_HIDDEN) recordEvent("trim level="+level);
+    }
+
     private void pollFrames() {
         if (destroyed) return;
         if (resumed) {
             boolean nativeGame=bionicRuntime();
             if (nativeGame) updatePresentationRate();
-            if (!hadError && status.getVisibility()!=View.GONE &&
-                    (nativeGame ? Gow3Present.framesIfLoaded() : DisplayBridge.directFrames())>0)
-                status.setVisibility(View.GONE);
+            long frames=nativeGame ? Gow3Present.framesIfLoaded() : DisplayBridge.directFrames();
+            if (!hadError && status.getVisibility()!=View.GONE && frames>0) status.setVisibility(View.GONE);
+            if (nativeGame && game!=null && hasWindowFocus() && !hadError && !drawerOpen &&
+                !imeOpen && (saveList==null || !saveList.visible())) {
+                String event=frameWatch.sample(android.os.SystemClock.elapsedRealtime(),frames);
+                if (event!=null) recordEvent(event);
+            } else frameWatch.reset();
         }
         // Reattaching the Android surface must not create another periodic poll.
         main.removeCallbacks(framePoll);
