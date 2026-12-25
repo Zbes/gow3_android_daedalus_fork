@@ -22,6 +22,13 @@ final class PadBridge {
     private int virtualLx=128, virtualLy=128, virtualRx=128, virtualRy=128, virtualL2, virtualR2;
     private boolean virtualLeftActive, virtualRightActive;
     private boolean queued;
+    private int wiredButtons=-1;
+    private void publishAxes() {
+        if (!queued) {
+            queued=true;
+            handler.postDelayed(() -> { queued=false; write(); },8);
+        }
+    }
     private String published;
 
     PadBridge(File state) { this.state=state; reset(); }
@@ -63,6 +70,7 @@ final class PadBridge {
     boolean key(KeyEvent e) {
         String name=name(e);
         if (name==null) return false;
+        wiredButtons=-1;
         if (e.getAction()==KeyEvent.ACTION_DOWN) keys.add(name);
         else if (e.getAction()==KeyEvent.ACTION_UP) keys.remove(name);
         // Publish button transitions immediately; the runtime samples at 20 ms intervals.
@@ -72,6 +80,7 @@ final class PadBridge {
 
     boolean motion(MotionEvent e) {
         if (!e.isFromSource(InputDevice.SOURCE_JOYSTICK)) return false;
+        wiredButtons=-1;
         lx=stick(e.getAxisValue(MotionEvent.AXIS_X));
         ly=stick(e.getAxisValue(MotionEvent.AXIS_Y));
         rx=stick(e.getAxisValue(MotionEvent.AXIS_Z));
@@ -80,7 +89,7 @@ final class PadBridge {
         r2=trigger(Math.max(e.getAxisValue(MotionEvent.AXIS_RTRIGGER),e.getAxisValue(MotionEvent.AXIS_GAS)));
         hatX=Math.round(e.getAxisValue(MotionEvent.AXIS_HAT_X));
         hatY=Math.round(e.getAxisValue(MotionEvent.AXIS_HAT_Y));
-        if (!queued) { queued=true; handler.postDelayed(() -> { queued=false; write(); },8); }
+        publishAxes();
         return true;
     }
 
@@ -90,6 +99,10 @@ final class PadBridge {
     // This method and Android key/motion events run on the main looper.
     void wired(int[] s) {
         int b=s[0];
+        boolean immediate=b!=wiredButtons || (l2==0)!=(s[5]==0) || (r2==0)!=(s[6]==0);
+        wiredButtons=b;
+        lx=s[1]; ly=s[2]; rx=s[3]; ry=s[4]; l2=s[5]; r2=s[6];
+        if (!immediate) { publishAxes(); return; }
         keys.clear();
         if ((b&0x10)!=0) keys.add("options");
         if ((b&0x20)!=0) keys.add("touchpad");
@@ -102,7 +115,6 @@ final class PadBridge {
         if ((b&0x4000)!=0) keys.add(swapFaceButtons ? "triangle" : "square");
         if ((b&0x8000)!=0) keys.add(swapFaceButtons ? "square" : "triangle");
         hatX=((b>>3)&1)-((b>>2)&1); hatY=((b>>1)&1)-(b&1);
-        lx=s[1]; ly=s[2]; rx=s[3]; ry=s[4]; l2=s[5]; r2=s[6];
         write();
     }
 
@@ -116,6 +128,7 @@ final class PadBridge {
     }
 
     void reset() {
+        wiredButtons=-1;
         keys.clear(); lx=ly=rx=ry=128; l2=r2=hatX=hatY=0;
         virtualKeys.clear(); virtualLx=virtualLy=virtualRx=virtualRy=128;
         virtualL2=virtualR2=0; virtualLeftActive=virtualRightActive=false;

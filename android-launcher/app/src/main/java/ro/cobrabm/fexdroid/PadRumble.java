@@ -57,7 +57,9 @@ public final class PadRumble implements InputManager.InputDeviceListener {
         this.menu=menu;
         this.result=result;
         boolean testing=result!=null;
-        this.context=context.getApplicationContext();
+        // Preserve the app-selected locale when Android itself uses another language.
+        this.context=context.getApplicationContext().createConfigurationContext(
+                context.getResources().getConfiguration());
         this.testing=testing;
         inputs=context.getSystemService(InputManager.class);
         address=new File(context.getFilesDir(),testing?"pad-test.sock":"pad-rumble.sock");

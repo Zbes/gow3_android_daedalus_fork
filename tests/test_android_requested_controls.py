@@ -50,6 +50,14 @@ class Harness { public static void main(String[] args) throws Exception {
  pad.setSwapFaceButtons(true);
  pad.wired(new int[]{0x4000,128,128,128,128,0,0});
  assert Files.readString(state.toPath()).startsWith("triangle ");
+ int[] analog={0,128,128,128,128,0,0};
+ pad.wired(analog);
+ var held=Files.readAttributes(state.toPath(),java.nio.file.attribute.BasicFileAttributes.class).fileKey();
+ for (int j=0;j<250;j++) { analog[1]=j; pad.wired(analog); }
+ assert java.util.Objects.equals(held,Files.readAttributes(state.toPath(),java.nio.file.attribute.BasicFileAttributes.class).fileKey());
+ analog[6]=255;
+ pad.wired(analog);
+ assert Files.readString(state.toPath()).contains("lx=249 ly=128 rx=128 ry=128 l2=0 r2=255");
  pad.reset();
  assert name.invoke(pad,new KeyEvent(307,0)).equals("triangle");
  assert name.invoke(pad,new KeyEvent(308,0)).equals("square");
