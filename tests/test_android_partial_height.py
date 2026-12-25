@@ -16,7 +16,7 @@ class PartialHeightTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which('c++'), 'C++ compiler required')
     def test_production_reuse_condition(self):
         source = SOURCE.read_text()
-        condition = re.search(r'if \((partial_views_enabled &&.*?)\) \{', source, re.S)[1]
+        condition = re.search(r'if \((allow_effect_views && partial_views_enabled &&.*?)\) \{', source, re.S)[1]
         program = r'''
 #include <cassert>
 #include <cstdint>
@@ -37,7 +37,7 @@ bool IsVulkanFormatCompatible(int, int) { return compatible; }
 bool is_integer(int format) { return format == 2 || format == 3; }
 bool reuse(const Info& a, const Info& b, BindingType binding = BindingType::Texture,
            bool native_reads = true, bool partial_views_enabled = true,
-           int lhs_block_size = 32, int rhs_block_size = 32) {
+           int lhs_block_size = 32, int rhs_block_size = 32, bool allow_effect_views = true) {
     return CONDITION;
 }
 int main() {
@@ -45,6 +45,7 @@ int main() {
     request.pixel_format = 2;
     request.size.height = 800;
     assert(reuse(request, cached));
+    assert(!reuse(request, cached, BindingType::Texture, true, true, 32, 32, false));
     assert(reuse(request, cached, BindingType::Storage));
     request.pixel_format = 3; assert(reuse(request, cached));
     request.pixel_format = 2;

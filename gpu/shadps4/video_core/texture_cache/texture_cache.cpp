@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "video_core/port_effects.h"
 #include <cstdlib>
 #include <cstring>
 #include <xxhash.h>
@@ -32,13 +33,24 @@ namespace VideoCore {
 static constexpr u64 PageShift = 12;
 static constexpr u64 NumFramesBeforeRemoval = 32;
 
+bool TextureCache::DeferredAllowed() const {
+    return PortEffects::Deferred(instance.UsesPortSync2());
+}
+
 TextureCache::TextureCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& scheduler_,
                            Vulkan::Runtime& runtime_, AmdGpu::Liverpool* liverpool_,
                            BufferCache& buffer_cache_, PageManager& tracker_)
     : instance{instance_}, scheduler{scheduler_}, runtime{runtime_}, liverpool{liverpool_},
       buffer_cache{buffer_cache_}, tracker{tracker_}, blit_helper{instance, scheduler},
       tile_manager{instance, scheduler, runtime, buffer_cache.GetStreamBuffer()},
-      readback_linear_images{EmulatorSettings.IsReadbackLinearImagesEnabled()} {
+      readback_linear_images{EmulatorSettings.IsReadbackLinearImagesEnabled()},
+      allow_effect_views{PortEffects::Views(instance.UsesPortSync2())} {
+
+    if (instance.UsesPortSync2()) {
+        std::printf("PORT_EFFECTS views=%d deferred=%d stale=%d vrs_allowed=%d fragment_ubo_allowed=%d\n",
+                    int(allow_effect_views), int(deferred_readbacks), int(stale_readbacks),
+                    int(PortEffects::Vrs(true)), int(PortEffects::TurnipLevel(true, 2) == 2));
+    }
 
     std::printf("GPU: deferred image readback %s (64 copies, 64 MiB pending limit)%s\n",
                 deferred_readbacks ? "enabled" : "disabled",
@@ -558,8 +570,48 @@ void TextureCache::InvalidateAlias(Image& image) {
     }
 }
 
+// Android adaptation of the texture reuse fixes in SpartanPort #1296.
+// A zero baseline means there is no comparable CPU snapshot. Avoid accessing
+// holes in sparse mappings and pages whose authoritative bytes are on GPU.
+static u64 GuestBaseline(const Image& image, u32 offset, u32 size) {
+    if (!size || True(image.flags & ImageFlagBits::GpuDirty) ||
+        offset > image.info.guest_size || size > image.info.guest_size - offset) {
+        return 0;
+    }
+    const VAddr addr = image.info.guest_address + offset;
+    if (Core::Memory::Instance()->ClampRangeSize(addr, size) != size) return 0;
+    return XXH3_64bits(std::bit_cast<const u8*>(addr), size);
+}
+
+static bool FullyWatched(const Image& image) {
+    return image.track_addr == image.info.guest_address &&
+           image.track_addr_end == image.info.guest_address + image.info.guest_size;
+}
+
+static void RecheckGuestBytes(Image& image) {
+    if (True(image.flags & ImageFlagBits::MaybeCpuDirty) && image.hash != 0 &&
+        False(image.flags & ImageFlagBits::CpuDirty) &&
+        PortTexture::Unchanged(image.hash, GuestBaseline(image, 0, image.info.guest_size))) {
+        image.flags &= ~ImageFlagBits::MaybeCpuDirty;
+    }
+}
+
+static void TraceTextureReuse(const char* op, const Image& image, bool retained) {
+    static std::atomic<unsigned> count{0};
+    if (count.load(std::memory_order_relaxed) >= 32 ||
+        count.fetch_add(1, std::memory_order_relaxed) >= 32) return;
+    std::printf("PORT_REUSE op=%s size=%ux%u layers=%u levels=%u retain_gpu=%u\n",
+                op, image.info.size.width, image.info.size.height, image.info.resources.layers,
+                image.info.resources.levels, unsigned(retained));
+}
+
 void TextureCache::MarkAsMaybeDirty(ImageId image_id, Image& image) {
-    if (image.hash == 0) {
+    if (instance.UsesPortSync2()) {
+        // When one boundary was already released, only the earlier snapshot is valid.
+        if (FullyWatched(image) && (!image.hash || False(image.flags & ImageFlagBits::Dirty))) {
+            image.hash = GuestBaseline(image, 0, image.info.guest_size);
+        }
+    } else if (image.hash == 0) {
         // Initialize hash
         const u8* addr = std::bit_cast<u8*>(image.info.guest_address);
         image.hash = XXH3_64bits(addr, image.info.guest_size);
@@ -734,6 +786,12 @@ ImageId TextureCache::ResolveDepthOverlap(const ImageInfo& requested_info, Bindi
         auto& source_after_insert = slot_images[cache_image_id];
         auto& new_image = slot_images[new_image_id];
         new_image.usage = source_after_insert.usage;
+        if (instance.UsesPortSync2() && new_info.num_samples == 1 &&
+            (new_info.resources.layers > source_after_insert.info.resources.layers ||
+             new_info.resources.levels > source_after_insert.info.resources.levels)) {
+            TrackImage(new_image_id);
+            RefreshImage(new_image);
+        }
         new_image.flags &= ~ImageFlagBits::Dirty;
         // When creating a depth buffer through overlap resolution don't clear it on first use.
         new_image.info.meta_info.htile_clear_mask = 0;
@@ -783,7 +841,7 @@ std::tuple<ImageId, int, int> TextureCache::ResolveOverlap(const ImageInfo& imag
             const char* value = std::getenv("GOW3_PARTIAL_HEIGHT_VIEWS");
             return !value || value[0] != '0';
         }();
-        if (partial_views_enabled && !Gow3Toggle::Disabled(Gow3Toggle::PartialHeightViews) &&
+        if (allow_effect_views && partial_views_enabled && !Gow3Toggle::Disabled(Gow3Toggle::PartialHeightViews) &&
             (binding == BindingType::Texture || binding == BindingType::Storage) && native_reads &&
             a.pixel_format != b.pixel_format && is_integer(a.pixel_format) &&
             lhs_block_size == rhs_block_size && a.pitch == b.pitch && a.tile_mode == b.tile_mode &&
@@ -1052,8 +1110,35 @@ std::tuple<ImageId, int, int> TextureCache::ResolveOverlap(const ImageInfo& imag
                     return {merged_image_id, -1, -1};
                 }
 
-                // We need to have a larger, already allocated image to copy this one into
-                if (merged_image_id) {
+                if (instance.UsesPortSync2()) {
+                    // Protect the parent before the upload. Inserting a slot may
+                    // relocate the image array, so reacquire both references.
+                    if (!merged_image_id) {
+                        const auto parent_info = image_info;
+                        merged_image_id = slot_images.insert(instance, runtime, slot_image_views,
+                                                              parent_info);
+                        RegisterImage(merged_image_id);
+                        TrackImage(merged_image_id);
+                        RefreshImage(slot_images[merged_image_id]);
+                    }
+                    auto& parent = slot_images[merged_image_id];
+                    auto& child = slot_images[cache_image_id];
+                    RecheckGuestBytes(child);
+                    const bool keep = PortTexture::PreserveGpu(child.SafeToDownload(),
+                                                               child.info.num_samples);
+                    if (keep) {
+                        // The parent may later be invalidated for a different mip.
+                        // Preserve this mip if its guest bytes have not changed.
+                        if (!parent.mip_hashes[mip]) {
+                            const auto& layout = parent.info.mips_layout[mip];
+                            parent.mip_hashes[mip] = GuestBaseline(parent, layout.offset, layout.size);
+                        }
+                        runtime.CopyMip(&child, &parent, mip, slice);
+                    }
+                    TraceTextureReuse("merge", child, keep);
+                    if (child.binding.is_bound) child.binding.needs_rebind = 1u;
+                    FreeImage(cache_image_id);
+                } else if (merged_image_id) {
                     auto& merged_image = slot_images[merged_image_id];
                     runtime.CopyMip(&cache_image, &merged_image, mip, slice);
                     FreeImage(cache_image_id);
@@ -1066,21 +1151,32 @@ std::tuple<ImageId, int, int> TextureCache::ResolveOverlap(const ImageInfo& imag
 }
 
 ImageId TextureCache::ExpandImage(const ImageInfo& info, ImageId image_id) {
-    const auto new_image_id = slot_images.insert(instance, runtime, slot_image_views, info);
+    const auto expanded_info = info;
+    const auto new_image_id = slot_images.insert(instance, runtime, slot_image_views, expanded_info);
     RegisterImage(new_image_id);
+    if (instance.UsesPortSync2()) TrackImage(new_image_id);
 
     auto& src_image = slot_images[image_id];
     auto& new_image = slot_images[new_image_id];
 
+    bool keep = true;
+    if (instance.UsesPortSync2()) {
+        RecheckGuestBytes(src_image);
+        if (True(src_image.flags & ImageFlagBits::GpuModified)) {
+            RefreshImage(src_image);
+        }
+        keep = PortTexture::PreserveGpu(src_image.SafeToDownload(), src_image.info.num_samples);
+        TraceTextureReuse("expand", src_image, keep);
+    }
     RefreshImage(new_image);
-    runtime.CopyImage(&src_image, &new_image);
+    if (keep) runtime.CopyImage(&src_image, &new_image);
 
     if (src_image.binding.is_bound || src_image.binding.is_target) {
         src_image.binding.needs_rebind = 1u;
     }
 
     FreeImage(image_id);
-    TrackImage(new_image_id);
+    if (!instance.UsesPortSync2()) TrackImage(new_image_id);
     return new_image_id;
 }
 
@@ -1474,8 +1570,9 @@ void TextureCache::RefreshImage(Image& image) {
         // writes elsewhere on that same page and incorrectly reuses a stale
         // Vulkan texture. Hash the whole guest allocation (page bounded).
         const auto addr = std::bit_cast<const u8*>(image.info.guest_address);
-        const u64 hash = XXH3_64bits(addr, image.info.guest_size);
-        if (image.hash == hash) {
+        const auto hash = instance.UsesPortSync2() ? GuestBaseline(image, 0, image.info.guest_size)
+                                                   : XXH3_64bits(addr, image.info.guest_size);
+        if (instance.UsesPortSync2() ? PortTexture::Unchanged(image.hash, hash) : image.hash == hash) {
             image.flags &= ~ImageFlagBits::MaybeCpuDirty;
             return;
         }
@@ -1497,7 +1594,15 @@ void TextureCache::RefreshImage(Image& image) {
         const auto [mip_size, mip_pitch, mip_height, mip_offset] = image.info.mips_layout[m];
 
         // Protect GPU modified resources from accidental CPU reuploads.
-        if (is_gpu_modified && !is_gpu_dirty) {
+        if (instance.UsesPortSync2()) {
+            const bool writable = image.usage.storage || image.usage.render_target ||
+                                  image.usage.depth_target;
+            const auto hash = PortTexture::NeedBaseline(is_gpu_dirty, is_gpu_modified, writable, mip_size)
+                                  ? GuestBaseline(image, mip_offset, mip_size) : 0;
+            const bool retain = is_gpu_modified && PortTexture::Unchanged(image.mip_hashes[m], hash);
+            image.mip_hashes[m] = hash;
+            if (retain) continue;
+        } else if (is_gpu_modified && !is_gpu_dirty) {
             const u8* addr = std::bit_cast<u8*>(image.info.guest_address);
             const u64 hash = XXH3_64bits(addr + mip_offset, mip_size);
             if (image.mip_hashes[m] == hash) {
@@ -1714,6 +1819,12 @@ void TextureCache::UntrackImageHead(ImageId image_id) {
     if (!image.IsTracked() || image_begin < image.track_addr) {
         return;
     }
+    if (instance.UsesPortSync2() && FullyWatched(image) &&
+        False(image.flags & ImageFlagBits::Dirty) &&
+        tracker.GetNextPageAddr(image.info.guest_address) ==
+            tracker.GetPageAddr(image.info.guest_address + image.info.guest_size - 1)) {
+        image.hash = GuestBaseline(image, 0, image.info.guest_size);
+    }
     const auto addr = tracker.GetNextPageAddr(image_begin);
     const auto size = addr - image_begin;
     image.track_addr = addr;
@@ -1733,6 +1844,12 @@ void TextureCache::UntrackImageTail(ImageId image_id) {
         return;
     }
     ASSERT(image.track_addr_end != 0);
+    if (instance.UsesPortSync2() && FullyWatched(image) &&
+        False(image.flags & ImageFlagBits::Dirty) &&
+        tracker.GetNextPageAddr(image.info.guest_address) ==
+            tracker.GetPageAddr(image.info.guest_address + image.info.guest_size - 1)) {
+        image.hash = GuestBaseline(image, 0, image.info.guest_size);
+    }
     const auto addr = tracker.GetPageAddr(image_end);
     const auto size = image_end - addr;
     image.track_addr_end = addr;
@@ -1786,25 +1903,35 @@ void TextureCache::GarbageCollectImages() {
     u64 ticks_to_destroy = 0;
     size_t num_deletions = 0;
 
+    size_t visits = 0;
     const auto configure = [&](bool allow_aggressive) {
+        visits = 0;
         pressured = total_used_memory >= pressure_gc_memory;
         aggresive = allow_aggressive && total_used_memory >= critical_gc_memory;
         ticks_to_destroy = aggresive ? 160 : pressured ? 80 : 16;
         ticks_to_destroy = std::min(ticks_to_destroy, gc_tick);
         num_deletions = aggresive ? 40 : pressured ? 20 : 10;
     };
+    // SpartanPort #1374. Under pressure keep GPU-only contents rather than
+    // writing them into guest bytes which the game may already have repurposed.
+    // Bound scans even when the entire old end of the LRU is GPU-written.
+    const bool retain_gpu = instance.UsesPortSync2();
     const auto clean_up = [&](ImageId image_id) {
-        if (num_deletions == 0) {
+        if (num_deletions == 0 || (retain_gpu && ++visits > 256)) {
             return true;
         }
         auto& image = slot_images[image_id];
         if (clean_only && True(image.flags & ImageFlagBits::GpuModified)) {
             return false;
         }
-        --num_deletions;
+        if (!retain_gpu) --num_deletions;
         ResolveReadbacks(image.info.guest_address, image.info.guest_size, true,
                          ReadbackSource::CacheCleanup);
         const bool download = image.SafeToDownload();
+        if (retain_gpu && download) {
+            lru_cache.Touch(image.lru_id, gc_tick);
+            return false;
+        }
         const bool tiled = image.info.IsTiled();
         if (tiled && download) {
             // This is a workaround for now. We can't handle non-linear image downloads.
@@ -1820,6 +1947,7 @@ void TextureCache::GarbageCollectImages() {
             DownloadImageMemory(image_id, true);
             ++gc_downloads;
         }
+        if (retain_gpu) --num_deletions;
         ++gc_evictions;
         FreeImage(image_id);
         if (total_used_memory < critical_gc_memory) {

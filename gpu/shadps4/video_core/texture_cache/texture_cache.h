@@ -471,8 +471,10 @@ private:
     u64 gc_tick = 0;
     Common::LeastRecentlyUsedCache<ImageId, u64> lru_cache;
     Common::LeastRecentlyUsedCache<u64, u64> sampler_lru_cache;
+    bool DeferredAllowed() const;
     const bool readback_linear_images;
-    const bool deferred_readbacks = [] {
+    const bool allow_effect_views;
+    const bool deferred_readbacks = DeferredAllowed() && [] {
         const char* value = std::getenv("GOW3_DEFERRED_READBACK");
         return value && value[0] == '1';
     }();

@@ -21,6 +21,17 @@ constexpr bool SeparateMipLayouts(const Info& a, const Info& b, bool sync2,
                           a.props.is_depth || b.props.is_depth, target, modified, aliased) &&
            a.mips_layout[1].offset != b.mips_layout[1].offset;
 }
+// Never overwrite an upload with an unmodified CPU copy. Multisampled
+// images cannot be uploaded, so their only source is the GPU.
+constexpr bool PreserveGpu(bool safe_to_download, unsigned samples) {
+    return safe_to_download || samples > 1;
+}
+constexpr bool NeedBaseline(bool gpu_dirty, bool gpu_modified, bool writable, unsigned bytes) {
+    return !gpu_dirty && (gpu_modified || writable || bytes <= 65536);
+}
+constexpr bool Unchanged(unsigned long long before, unsigned long long now) {
+    return before != 0 && before == now;
+}
 constexpr bool CanSkipByCpuHash(bool sync2, bool gpu_dirty) {
     return !sync2 || !gpu_dirty;
 }

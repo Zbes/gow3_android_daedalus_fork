@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "video_core/port_effects.h"
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -437,7 +438,8 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
         instance.HasStandardUniformBufferLayout()) {
         const char* level = std::getenv("GOW3_UBO");
         if (level && level[0] >= '0' && level[0] <= '2' && level[1] == '\0') {
-            uniform_buffer_level = static_cast<u8>(level[0] - '0');
+            uniform_buffer_level = static_cast<u8>(
+                PortEffects::TurnipLevel(instance.UsesPortSync2(), level[0] - '0'));
         }
     }
     const char* qcom_ubo = std::getenv("GOW3_UB2_QCOM_UBO");

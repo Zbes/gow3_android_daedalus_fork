@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "video_core/port_effects.h"
 #include <boost/container/static_vector.hpp>
 #include <cstdio>
 #include <cstdlib>
@@ -749,6 +750,10 @@ bool Instance::CreateDevice() {
                                    vk13_features.synchronization2,
                                    VULKAN_HPP_DEFAULT_DISPATCHER.vkQueueSubmit2 != nullptr,
                                    VULKAN_HPP_DEFAULT_DISPATCHER.vkCmdPipelineBarrier2 != nullptr);
+    if (!PortEffects::Vrs(port_sync2)) {
+        ub2_vrs_2x2 = false;
+        std::printf("UB2_VRS disabled=sync2-setting\n");
+    }
     if (requested_renderer) {
         std::printf("PORT_RENDERER active=%s api=%u.%u sync2=%u submit2=%u barrier2=%u\n",
                     port_sync2 ? "sync2" : "classic-fallback", VK_API_VERSION_MAJOR(properties.apiVersion),
