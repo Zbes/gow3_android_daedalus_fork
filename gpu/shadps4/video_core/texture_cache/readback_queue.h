@@ -30,7 +30,10 @@ public:
     std::uint64_t RequiredTick(std::uint64_t address, std::uint64_t size, bool exact = false) const {
         std::uint64_t tick = 0;
         for (const auto& entry : entries) {
-            if (entry.valid && entry.watched && Overlaps(entry, address, size, exact)) tick = entry.tick;
+            // SpartanPort #1325. Releasing a shared page cannot release a dependency on the bytes.
+            if (entry.valid && (exact || entry.watched) && Overlaps(entry, address, size, exact)) {
+                tick = entry.tick;
+            }
         }
         return tick;
     }

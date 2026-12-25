@@ -2435,6 +2435,14 @@ bool Rasterizer::IsComputeImageClear(const Pipeline* pipeline) {
         return false;
     }
 
+    // SpartanPort #1218. Same byte count can still mean different packing,
+    // channels or transfer functions. Fall through to the original compute shader.
+    if (instance.UsesPortSync2()) {
+        const auto format = LiverpoolToVK::TrySurfaceFormat(buf1.GetDataFmt(), buf1.GetNumberFmt());
+        if (format == vk::Format::eUndefined || format != image1.info.pixel_format) {
+            return false;
+        }
+    }
     // Perform image clear
     const float* values = reinterpret_cast<float*>(buf0.base_address);
     const vk::ClearValue clear = {
@@ -2695,7 +2703,9 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
                 direct->sharps[i] = stage.images[i].GetSharp(stage);
         }
     }
-    const u64 direct_generation = direct ? texture_cache.RegistryGeneration() : 0;
+    // Prepared bindings can also be invalidated while resolving later descriptors.
+    const bool guard_generation = bool(direct) || (prepared && instance.UsesPortSync2());
+    const u64 set_generation = guard_generation ? texture_cache.RegistryGeneration() : 0;
     if (!on_helper && BindTexturesFromSet(stage, prepared, direct ? &*direct : nullptr,
                                          first_image_idx, barrier, set_slot)) {
         // Descriptor writes: one per image (no mip arrays in a memoized set).
@@ -2957,9 +2967,9 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
         }
     }
     if (set_ok && image_bindings.size() == stage.images.size() &&
-        (!direct || direct_generation == texture_cache.RegistryGeneration())) {
+        (!guard_generation || set_generation == texture_cache.RegistryGeneration())) {
         // Remember the set: the same T#s resolve the same way while no image is (un)registered.
-        set_slot->generation = texture_cache.RegistryGeneration();
+        set_slot->generation = guard_generation ? set_generation : texture_cache.RegistryGeneration();
         set_slot->scene_generation = scene_targets->Generation();
         set_slot->count = static_cast<u32>(stage.images.size());
         std::copy_n(resolved->begin(), set_slot->count, set_slot->entries.begin());
