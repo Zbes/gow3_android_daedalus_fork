@@ -33,3 +33,5 @@ jobs:
             timeout 25 /tmp/read-pad "/tmp/input-$n"
             wait "$pid"
           done
+      - name: Isolate USB callback accumulation from the shared pad page
+        run: python3 tests/check_usb_pressure.py
