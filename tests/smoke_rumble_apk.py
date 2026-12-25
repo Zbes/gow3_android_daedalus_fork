@@ -32,11 +32,24 @@ apk=next(Path('delivery').glob('*.apk'))
 pkg='com.gow3.android.bionic.ub2.rumble'
 print(adb('shell','getprop','ro.product.cpu.abilist'))
 print(adb('install','-g',str(apk)))
-print(adb('shell','am','start','-W','-n',pkg+'/com.gow3.android.MainActivity'))
+def launch():
+    print(adb('shell','am','start','-W','-n',pkg+'/com.gow3.android.MainActivity'))
+
+def clear_home_anr(labels):
+    if "Pixel Launcher isn't responding" not in labels:
+        return False
+    tap(labels,'Close app')
+    launch()
+    time.sleep(2)
+    return True
+
+time.sleep(8)
+launch()
 time.sleep(3)
-for _ in range(9):
+for _ in range(12):
     labels=screen()
     print('Screen',list(labels)[:16])
+    if clear_home_anr(labels): continue
     options={key.lower():key for key in labels}
     if 'select folder' in options:
         tap(labels, options['select folder'])
@@ -55,10 +68,11 @@ else:
 for _ in range(4):
     labels=screen()
     print('Settings',list(labels)[:20])
+    if clear_home_anr(labels): continue
     if 'Test gamepad vibration' in labels:
         tap(labels,'Test gamepad vibration')
         break
-    adb('shell','input','swipe','500','1200','500','600','280')
+    adb('shell','input','swipe','850','920','850','250','280')
 else:
     raise RuntimeError('Feedback test is missing')
 log=adb('logcat','-d','-s','PadRumble:V','AndroidRuntime:E')
