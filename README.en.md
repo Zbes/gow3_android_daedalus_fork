@@ -4,7 +4,7 @@
 
 An unofficial Android port of **God of War III Remastered** with support for the Korean edition (`CUSA01741`). The app compiles the game code to ARM64 on your device and runs it with Bionic and Vulkan.
 
-**[Download the 0.24 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.24/gow3-android-port-0.24.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.24) · [0.24 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.24)
+**[Download the 0.25 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.25/gow3-android-port-0.25.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.25) · [0.25 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.25)
 
 Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
@@ -29,7 +29,7 @@ For quick access after the first launch, turn on **Settings → Launch directly 
 
 Press a button on the desired controller, then select **Settings → Test gamepad vibration**. After the first USB permission prompt, run the test again. Rumble goes to the external controller.
 
-Version 0.24 combines continuous wired stick and trigger changes, keeps button and direction transitions in order and clears pending input when the controller disconnects.
+The app combines continuous wired stick and trigger changes, keeps button and direction transitions in order and clears pending input when the controller disconnects.
 
 ## In-game controls
 
@@ -38,9 +38,10 @@ Version 0.24 combines continuous wired stick and trigger changes, keeps button a
 | Quick menu | Swipe in from the left edge to adjust the display, graphics, frame generation and touch controls. |
 | Confirm and return | Select with A / Cross and go back with B / Circle. |
 | Save and load | Choose a slot using the D-pad or left stick, or tap the slot directly. The save screen supports Korean text. |
+| Menu handle | Adjust **Menu handle opacity** from 0 to 100% in the side menu. At 0% you can still swipe in from the left edge. |
 | Performance HUD | Enable the HUD in Settings. Open the quick menu and set the horizontal anchor to center and the vertical anchor to top. |
 
-The HUD displays FPS, CPU, available GPU readings, memory, battery temperature and estimated discharge power. GPU utilization depends on the driver. Headroom indicates spare capacity and MHz indicates clock speed. Memory and battery readings cover the whole device.
+**BAT TEMP** shows battery temperature. **PWR** estimates whole-device power on battery. A counter-based estimate shows `…` while sampling. A dash means the device has no usable reading. **GPU %** indicates usage and **GAME %** is process-specific. **HEADROOM** indicates spare capacity. **MHz** and **CLK** indicate clock speed. Availability depends on the device.
 
 ## LSFG frame generation
 
@@ -51,6 +52,12 @@ The HUD displays FPS, CPU, available GPU readings, memory, battery temperature a
 3. Select **Settings → Import Lossless.dll** and pick the file. The app does not check the DLL version. Replace any copy from a release older than 3.3.
 4. Select **Home → Graphics → LSFG 4.0**, enable frame generation, choose a multiplier and restart the game. Start with **2×**.
 
+**Using a 120 Hz display**
+
+- Leave the engine at 60 FPS. At 60 source FPS, 2× targets 120 FPS. At 30 source FPS, 2× targets 60. On displays supporting at least 120 Hz, starting LSFG 4.0 at 2× allows two source frames in flight. If the source rate falls below 60 FPS, try lowering motion flow scale.
+- Engine settings of **120 or 240 FPS** require a verified patch for your game revision. The app notifies you and returns to 60 FPS when patch validation fails. You can target 120 FPS with LSFG without a 120 FPS engine patch.
+- The HUD shows `30+30→60` for 30 source frames plus 30 generated frames per second. Open **Frame generation** during play to see the measured rates and display refresh. The panel may show fewer frames depending on performance and refresh rate.
+
 ## Updates and backups
 
 - From 0.2 onward, choose **About → Check for updates → Download and install**, or install the new APK over the current app.
@@ -59,6 +66,6 @@ The HUD displays FPS, CPU, available GPU readings, memory, battery temperature a
 
 ## Project
 
-[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.24/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
+[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.25/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
 
 This independent project is unaffiliated with Sony Interactive Entertainment and Santa Monica Studio. Third-party components retain their respective licenses.
