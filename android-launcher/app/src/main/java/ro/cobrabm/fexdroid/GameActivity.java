@@ -61,6 +61,8 @@ public final class GameActivity extends Activity {
     // The native ImGui menu and Android graphics settings share gow3.ini.
     private long hudStamp=Long.MIN_VALUE;
     private int hudTicks;
+    private int targetFps;
+    private final Runnable framePoll=this::pollFrames;
     private final Runnable hudConfigPoll = new Runnable() {
         @Override public void run() {
             if (destroyed) return;
@@ -78,6 +80,7 @@ public final class GameActivity extends Activity {
     private void syncHudConfig() {
         if (!bionicRuntime() || perfHud == null) return;
         HudConfig cfg = HudConfig.load(new File(BASE, "gow3.ini"));
+        targetFps=cfg.targetFps;
         perfHud.setConfiguration(cfg);
         if ((perfHud.getVisibility() == View.VISIBLE) != cfg.enabled) perfHud.setActive(cfg.enabled);
     }
@@ -181,6 +184,7 @@ public final class GameActivity extends Activity {
         try {
             if (Build.VERSION.SDK_INT < 30) throw new java.io.IOException("Bionic runtime requires Android 11 or newer");
             Gow3Present.initialize(this);
+            syncHudConfig();
             updatePresentationRate();
             String result=Gow3Present.start(holder,BASE+"/present.sock","1".equals(setting("android_fullscreen")));
             if (!result.startsWith("bridge running:")) throw new java.io.IOException(result);
@@ -869,16 +873,24 @@ public final class GameActivity extends Activity {
     }
 
     private void updatePresentationRate() {
-        int target=Integer.parseInt(FpsSelection.selected(setting("fps_limit"),setting("engine_fps")));
+        // HUD and presentation use the same ini snapshot, even with the HUD hidden.
+        int target=targetFps>0 ? targetFps : 60;
         int refresh=Math.max(1,Math.round(getWindowManager().getDefaultDisplay().getRefreshRate()));
         Gow3Present.updateFramePacing(target,refresh);
     }
 
     private void pollFrames() {
         if (destroyed) return;
-        if (bionicRuntime()) updatePresentationRate();
-        if (!hadError && (bionicRuntime() ? Gow3Present.framesIfLoaded() : DisplayBridge.directFrames())>0) status.setVisibility(View.GONE);
-        main.postDelayed(this::pollFrames,1000);
+        if (resumed) {
+            boolean nativeGame=bionicRuntime();
+            if (nativeGame) updatePresentationRate();
+            if (!hadError && status.getVisibility()!=View.GONE &&
+                    (nativeGame ? Gow3Present.framesIfLoaded() : DisplayBridge.directFrames())>0)
+                status.setVisibility(View.GONE);
+        }
+        // Reattaching the Android surface must not create another periodic poll.
+        main.removeCallbacks(framePoll);
+        main.postDelayed(framePoll,1000);
     }
 
     /** The game's text dialog (the character name, GOW3_IME_FILE in run-gow3.sh): shown here with the
@@ -1202,7 +1214,7 @@ public final class GameActivity extends Activity {
         if (p!=null) { p.destroyForcibly(); try { p.waitFor(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
     }
     @Override protected void onDestroy() {
-        destroyed=true; main.removeCallbacks(hudConfigPoll); updateRumble(); if (perfHud!=null) perfHud.release();
+        destroyed=true; main.removeCallbacks(framePoll); main.removeCallbacks(hudConfigPoll); updateRumble(); if (perfHud!=null) perfHud.release();
         if (pad!=null) pad.reset();
         if (audio!=null) audio.stop();
         main.removeCallbacksAndMessages(null);

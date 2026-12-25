@@ -17,9 +17,13 @@ final class HudConfig {
     static final String DY = "overlay_offset_y";  // dp: 0..300
 
     final boolean enabled;
-    final int anchor, vertical, dx, dy;
+    final int anchor, vertical, dx, dy, targetFps;
 
     HudConfig(boolean enabled, int anchor, int vertical, int dx, int dy) {
+        this(enabled, anchor, vertical, dx, dy, 60);
+    }
+    private HudConfig(boolean enabled, int anchor, int vertical, int dx, int dy, int targetFps) {
+        this.targetFps = targetFps;
         this.enabled = enabled;
         this.anchor = anchor == 0 || anchor == 4 ? anchor : 1;
         this.vertical = Math.max(0, Math.min(2, vertical));
@@ -49,7 +53,8 @@ final class HudConfig {
     static HudConfig load(File file) {
         Map<String,String> m = readValues(file);
         return new HudConfig("1".equals(m.get(ENABLED)),
-                number(m.get(ANCHOR), 1), number(m.get(VERTICAL), 0), 0, 0);
+                number(m.get(ANCHOR), 1), number(m.get(VERTICAL), 0), 0, 0,
+                Integer.parseInt(FpsSelection.selected(m)));
     }
     static synchronized boolean update(File file, Map<String,String> changes) {
         ArrayList<String> original = new ArrayList<>();

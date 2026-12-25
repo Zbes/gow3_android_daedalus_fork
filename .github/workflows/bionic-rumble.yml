@@ -27,11 +27,13 @@ jobs:
       - name: Check regional AOT, cache validation and Android controls
         run: |
           set -euo pipefail
-          for t in ub2_aot_local ub2_regional_patches ub2_native_only ub2_aot_launcher_gate gow3_dual_release gow3_release_ui android_requested_controls android_game_language; do
+          for t in ub2_aot_local ub2_regional_patches ub2_native_only ub2_aot_launcher_gate gow3_dual_release gow3_release_ui android_requested_controls android_game_language gow3_fps_policy; do
             python3 -m unittest discover -s tests -p "test_${t}.py"
           done
           cc -std=c11 -O2 -I. -Isrc -pthread tests/test_pad_bionic.c -o /tmp/test-pad
           /tmp/test-pad
+          cc -std=c11 -O2 -Itools/android/bionic/present tests/test_gow3_present_pacing.c -o /tmp/test-pacing
+          /tmp/test-pacing
           javac -d /tmp/rumble-tests android-launcher/app/src/main/java/ro/cobrabm/fexdroid/KishiFrame.java tests/KishiFrameTest.java
           java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.KishiFrameTest
           drv=android-launcher/app/src/main/java/ro/cobrabm/fexdroid
