@@ -23,6 +23,20 @@ public final class Arm64Preparation {
     }
 
     public int run(IntConsumer progress) throws Exception {
+        int code=runOnce(progress);
+        if (code!=-120 && code!=-240) return code;
+        File ini=new File(context.getFilesDir(),"gow3port/gow3.ini");
+        if (cancelled || !HudConfig.recoverFps(ini,-code)) return 5;
+        recoveredFps=-code;
+        if (cancelled) return 5;
+        int retry=runOnce(progress);
+        return retry<0 ? 5 : retry;
+    }
+
+    private volatile int recoveredFps;
+    public int recoveredFps() { return recoveredFps; }
+
+    private int runOnce(IntConsumer progress) throws Exception {
         File files=context.getFilesDir(), base=new File(files,"gow3port");
         RuntimeInstaller.ensure(context,files,message -> {});
         if (cancelled) return 5;
@@ -53,11 +67,13 @@ public final class Arm64Preparation {
         }
         Arm64Progress meter=new Arm64Progress();
         boolean validated=false;
+        int rejected=0;
         try (BufferedReader reader=new BufferedReader(new InputStreamReader(child.getInputStream()));
              PrintWriter out=new PrintWriter(new FileOutputStream(new File(logs,"arm64-compile.log")))) {
             String line;
             while ((line=reader.readLine())!=null) {
                 out.println(line); out.flush();
+                if (rejected==0) rejected=FpsSelection.rejected(line);
                 int value=meter.update(line);
                 if (value>=0 && !cancelled) progress.accept(value);
                 if (line.startsWith("AOT: validated ARM64 cache ")) validated=true;
@@ -68,6 +84,12 @@ public final class Arm64Preparation {
             if (code==0 && validated) {
                 progress.accept(100);
                 return 0;
+            }
+            if (code!=0 && rejected!=0 && !validated) {
+                try (PrintWriter previous=new PrintWriter(new File(logs,"last-fps-validation.log"))) {
+                    previous.println("Regional FPS validation rejected "+rejected+" FPS, exit="+code);
+                } catch (java.io.IOException ignored) {}
+                return -rejected;
             }
             return code==6 ? 6 : 5;
         } finally {

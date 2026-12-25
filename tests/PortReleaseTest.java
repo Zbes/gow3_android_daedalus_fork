@@ -22,6 +22,11 @@ public final class PortReleaseTest {
         assert !usb.accepts(PortRelease.PACKAGE,"0.24",23,"0.23",23,true);
         assert !usb.accepts(PortRelease.PACKAGE,"0.24",24,"0.24",24,true);
         assert !PortRelease.newer("0.23","0.24");
+        PortRelease hud = new PortRelease("0.25",url.replace("0.2","0.25"),456,sha);
+        assert hud.accepts(PortRelease.PACKAGE,"0.25",25,"0.24",24,true);
+        assert !hud.accepts(PortRelease.PACKAGE,"0.25",25,"0.24",24,false);
+        assert !hud.accepts(PortRelease.PACKAGE,"0.25",24,"0.24",24,true);
+        assert !hud.accepts(PortRelease.PACKAGE,"0.25",25,"0.25",25,true);
         assert PortRelease.newer("0.25","0.24");
         assert PortRelease.newer("v1.0.1","1.0");
         assert !PortRelease.newer("v0.1.0","0.1");

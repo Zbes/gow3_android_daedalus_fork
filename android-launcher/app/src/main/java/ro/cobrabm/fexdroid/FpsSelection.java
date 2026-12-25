@@ -20,5 +20,21 @@ public final class FpsSelection {
         result.put("vsync","0");
         return result;
     }
+    // Only accept the exact regional validation error emitted by android_fps.timing.
+    static int rejected(String line) {
+        if (line==null || !line.contains("FPS: requested ")) return 0;
+        for (int rate:new int[]{120,240}) {
+            String reason="FPS: requested "+rate+" FPS but the regional "+rate+" FPS patch was not validated";
+            if (line.startsWith(reason) || line.startsWith("ValueError: "+reason)) return rate;
+        }
+        return 0;
+    }
+
+    // This is a display hint only. It must never change game timing or enable a patch.
+    static int outputTarget(int source,int multiplier) {
+        if (source!=30 && source!=60 && source!=120 && source!=240) source=60;
+        return multiplier>=2 && multiplier<=4 ? Math.min(240,source*multiplier) : source;
+    }
+
     private FpsSelection() {}
 }

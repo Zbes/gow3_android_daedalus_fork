@@ -4,7 +4,7 @@ import java.io.StringWriter;
 import java.io.PrintWriter;
 
 final class UsbAndHudTest {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         int x=WiredXbox.protocol(255,93,1), gip=WiredXbox.protocol(255,71,208);
         assert x==WiredXbox.X360 && gip==WiredXbox.GIP;
         assert WiredXbox.protocol(3,93,1)==0 && WiredXbox.protocol(255,93,129)==0;
@@ -65,6 +65,54 @@ final class UsbAndHudTest {
         assert PerfHudMetrics.power(-1000000,0,false,false,"USB","CHG").equals("—");
         assert PerfHudMetrics.processCpuUsage(100,300,1_000_000_000L,2_000_000_000L,8)==25;
         System.out.println("PASS: RAM, CPU time, battery temperature, watts, charging, external and missing data");
+        PerfHudMetrics.Discharge meter=new PerfHudMetrics.Discharge();
+        assert meter.reading(0,true,4000,1200000,0,0,0).equals("≈4.8 W");
+        assert meter.reading(1000,false,4000,1200000,0,0,0).equals("—");
+        assert meter.reading(2000,true,4000000,Integer.MIN_VALUE,-1500000,0,0).equals("≈6.0 W");
+        assert meter.reading(3000,true,4000,0,0,60000000,0).equals("…");
+        assert meter.reading(4000,true,4000,0,0,59000000,0).equals("…");
+        assert meter.reading(14000,true,4000,0,0,39000000,0).equals("≈7.2 W");
+        assert meter.source.equals("energy_delta");
+        assert meter.reading(15000,true,4000,0,0,60000000,0).equals("…");
+        meter.reset();
+        assert meter.reading(0,true,4000,0,0,0,8000000).equals("…");
+        assert meter.reading(1000,true,4000,0,0,0,7999000).equals("…");
+        assert meter.reading(11000,true,4000,0,0,0,7994000).equals("≈7.2 W");
+        assert meter.source.equals("charge_delta");
+        assert meter.reading(30000,true,4000,0,0,0,7994000).equals("…");
+        assert PerfHudMetrics.gpuBusyRatio("130 100")==-1;
+        assert PerfHudMetrics.gpuBusyRatio("-10 100")==-1;
+        assert PerfHudMetrics.gpuPercent("39@900000000Hz")==39;
+        String fd="drm-driver: msm\ndrm-client-id: 7\ndrm-engine-gpu: ";
+        PerfHudMetrics.EngineTime first=PerfHudMetrics.EngineTime.read(
+            new java.io.BufferedReader(new java.io.StringReader(fd+"100 ns\n")));
+        PerfHudMetrics.EngineTime last=PerfHudMetrics.EngineTime.read(
+            new java.io.BufferedReader(new java.io.StringReader(fd+"40000100 ns\n")));
+        assert last.usage(first,100000000)==40;
+        assert first.usage(last,100000000)==-1;
+        assert last.usage(new PerfHudMetrics.EngineTime("other",0,1),100000000)==-1;
+        System.out.println("PASS: Android discharge current, energy and charge windows, KGSL and per-client DRM");
+        assert FpsSelection.outputTarget(30,2)==60 && FpsSelection.outputTarget(60,2)==120;
+        assert FpsSelection.outputTarget(30,4)==120 && FpsSelection.outputTarget(60,0)==60;
+        assert FpsSelection.rejected("ValueError: FPS: requested 120 FPS but the regional 120 FPS patch was not validated; select 60 FPS or a compatible game revision")==120;
+        assert FpsSelection.rejected("FPS: requested 240 FPS but the regional 240 FPS patch was not validated")==240;
+        assert FpsSelection.rejected("ValueError: FPS: requested 60 FPS but the regional 120 FPS patch was not validated")==0;
+        assert FpsSelection.rejected("FPS policy: selected=120 engine=120")==0;
+        assert FpsSelection.rejected("UB2_GAME_EXIT code=23")==0;
+        java.io.File stats=java.io.File.createTempFile("framegen",".stats");
+        try {
+            java.nio.file.Files.writeString(stats.toPath(),"source_fps=32.9\npresented_fps=65.8\nmultiplier=2\n");
+            PerfHudMetrics.FrameRates fg=PerfHudMetrics.FrameRates.read(stats,stats.lastModified()+100);
+            assert fg.hud().equals("33+33→66 LSFG 2x") && fg.generated==fg.source;
+            assert PerfHudMetrics.FrameRates.read(stats,stats.lastModified()+3501)==null;
+            java.nio.file.Files.writeString(stats.toPath(),"source_fps=30\npresented_fps=48\nmultiplier=4\n");
+            assert PerfHudMetrics.FrameRates.read(stats,stats.lastModified()).hud().equals("30+18→48 LSFG 4x");
+            for (String raw:new String[]{"NaN","Infinity","-1","0","20","131","missing"}) {
+                java.nio.file.Files.writeString(stats.toPath(),"source_fps=30\npresented_fps="+raw+"\nmultiplier=4\n");
+                assert PerfHudMetrics.FrameRates.read(stats,stats.lastModified())==null;
+            }
+        } finally { stats.delete(); }
+        System.out.println("PASS: regional FPS failure detection, display hints, measured FG, partial output and stale samples");
         FrameWatch watch=new FrameWatch();
         assert watch.sample(0,0)==null;
         assert watch.sample(6000,0)==null;

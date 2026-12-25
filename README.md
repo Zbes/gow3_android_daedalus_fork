@@ -4,7 +4,7 @@
 
 한국판 `CUSA01741`을 지원하는 **God of War III Remastered**의 비공식 Android 포트입니다. 기기에서 게임 코드를 ARM64로 미리 컴파일하고, Android의 Bionic과 Vulkan으로 실행합니다.
 
-**[0.24 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.24/gow3-android-port-0.24.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.24) · [0.24 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.24)
+**[0.25 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.25/gow3-android-port-0.25.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.25) · [0.25 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.25)
 
 Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
@@ -29,7 +29,7 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
 사용할 패드의 버튼을 누르고 **설정 → 게임패드 진동 테스트**를 선택하세요. 진동은 외장 패드로 전달됩니다. USB 권한을 처음 허용한 직후에는 테스트를 한 번 더 누르세요.
 
-0.24에서는 유선 패드의 연속 스틱·트리거 입력을 최신 값으로 합칩니다. 버튼을 누르고 떼는 동작과 방향 전환은 순서대로 처리하며, 패드를 분리하면 대기 입력을 지웁니다.
+유선 패드의 연속 스틱·트리거 입력을 최신 값으로 합칩니다. 버튼을 누르고 떼는 동작과 방향 전환은 순서대로 처리하며, 패드를 분리하면 대기 입력을 지웁니다.
 
 ## 게임 중 조작
 
@@ -40,7 +40,7 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 | 저장과 불러오기 | 방향키나 왼쪽 스틱으로 슬롯을 고릅니다. 한글 저장 목록에서 원하는 슬롯을 터치할 수도 있습니다. |
 | 성능 HUD | **설정 → 성능 HUD**에서 켭니다. 게임 중 **빠른 메뉴 → 성능 HUD**에서 가로 **가운데**, 세로 **위**를 고르면 화면 위쪽에 한 줄로 표시됩니다. |
 
-HUD에는 FPS, CPU, GPU, 메모리, 배터리 온도와 추정 소비전력이 표시됩니다. GPU 정보는 기기에 따라 사용률, 여유 용량 또는 클럭으로 표시됩니다. **여유**는 남은 처리 용량이며 **MHz**는 클럭입니다. 메모리와 방전 전력은 기기 전체 기준입니다.
+**BAT TEMP**는 배터리 온도, **PWR**는 방전 중인 기기 전체의 추정 전력입니다. 전류를 제공하지 않는 기기는 배터리 잔량 변화를 측정하는 동안 `…`가 표시됩니다. `—`는 측정값이 없음을 뜻합니다. **GPU %**는 사용률, **GAME %**는 게임 프로세스 기준 사용률입니다. **HEADROOM**은 여유 용량, **MHz**와 **CLK**는 클럭 정보입니다. 기기에서 허용하는 항목만 표시합니다.
 
 ## LSFG 프레임 생성
 
@@ -51,6 +51,12 @@ HUD에는 FPS, CPU, GPU, 메모리, 배터리 온도와 추정 소비전력이 �
 3. 앱의 **설정 → Lossless.dll 가져오기**에서 파일을 선택합니다. 앱은 DLL 버전을 자동으로 확인하지 않습니다. 3.3 미만에서 가져온 파일은 교체하세요.
 4. **홈 → 그래픽 → LSFG 4.0**을 선택하고 프레임 생성을 켭니다. 배율을 선택한 뒤 게임을 재시작하세요. 처음에는 **2배**를 권장합니다.
 
+**120Hz 화면에서 사용하기**
+
+- 엔진 목표를 60 FPS로 두고 실제 원본이 초당 60프레임이면 2배로 120 FPS 출력을 목표로 합니다. 원본이 30 FPS이면 2배는 60 FPS, 4배는 120 FPS가 목표입니다. 배율이 높을수록 GPU 부하가 늘어납니다.
+- 그래픽 설정의 **120·240 FPS**는 게임 버전에 맞는 엔진 패치가 필요합니다. 패치를 검증하지 못하면 알림 후 60 FPS로 전환합니다. LSFG로 120 FPS를 목표로 할 때는 엔진 120 FPS 패치가 필요하지 않습니다.
+- HUD의 `30+30→60`은 원본 30프레임에 30프레임을 추가 생성해 초당 60프레임을 출력한 경우입니다. 게임 중 **프레임 생성** 메뉴에서 소수점 단위의 측정값과 화면 주사율을 확인할 수 있습니다. 실제 화면에 표시되는 프레임 수는 기기와 부하에 따라 달라집니다.
+
 ## 업데이트와 백업
 
 - **0.2 이상**에서 **정보 → 업데이트 확인 → 다운로드 및 설치**를 선택하거나 최신 APK를 기존 앱 위에 설치하세요.
@@ -59,6 +65,6 @@ HUD에는 FPS, CPU, GPU, 메모리, 배터리 온도와 추정 소비전력이 �
 
 ## 프로젝트 정보
 
-[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.24/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
+[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.25/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
 
 이 프로젝트는 Sony Interactive Entertainment 및 Santa Monica Studio와 관계없는 비공식 포트입니다. 각 외부 구성 요소에는 해당 라이선스가 적용됩니다.

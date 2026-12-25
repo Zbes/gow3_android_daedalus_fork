@@ -8,8 +8,6 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.BatteryManager;
 import android.os.SystemClock;
-import java.io.FileInputStream;
-import java.util.Properties;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
@@ -158,6 +156,8 @@ final class PerfHudOverlay extends View {
         samples=cursor=0;
         samplerHandler.post(() -> {
             lastSampleNanos=0; lastFrames=-1; nextMemory=0;
+            discharge.reset(); nextHudReport=0; resetEngine(); nextEngineScan=0;
+            noHeadroom=false; nextHeadroom=0; lastHeadroom=null; gpuPaths=null;
             prevCpuSys=null; prevGameTicks=-1;
             tick();
         });
@@ -181,7 +181,7 @@ final class PerfHudOverlay extends View {
             try { sampleFps(); } catch (Throwable ignored) {}
             try { sampleCpu(); } catch (RuntimeException ignored) { snapCpu=null; }
             try { sampleGpu(); } catch (RuntimeException ignored) { snapGpu=null; }
-            sampleDevice();
+            try { sampleDevice(); } catch (RuntimeException unavailable) { drawPower="—"; }
             if (running && owner==samplerHandler) {
                 final int sample=snapFps;
                 final boolean valid=lastSampleNanos>0 && sample>0;
@@ -206,6 +206,50 @@ final class PerfHudOverlay extends View {
         }
     }
 
+    private final PerfHudMetrics.Discharge discharge=new PerfHudMetrics.Discharge();
+    private int batteryInt(int code) {
+        try { return battery==null ? Integer.MIN_VALUE : battery.getIntProperty(code); }
+        catch (RuntimeException unavailable) { return Integer.MIN_VALUE; }
+    }
+    private long batteryEnergy() {
+        try { return battery==null ? Long.MIN_VALUE : battery.getLongProperty(BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER); }
+        catch (RuntimeException unavailable) { return Long.MIN_VALUE; }
+    }
+
+    // Linux power_supply reports voltage in microvolts and current in microamps.
+    private static int powerSupply(String name,boolean voltage) {
+        for (String supply:new String[]{"battery","bms"}) {
+            String v=PerfHudMetrics.readFirstLine("/sys/class/power_supply/"+supply+"/"+name);
+            if (v==null) continue;
+            try {
+                int value=Integer.parseInt(v);
+                if (voltage) {
+                    int mv=PerfHudMetrics.voltageMv(value);
+                    if (mv>0) return mv;
+                } else if (value!=Integer.MIN_VALUE && Math.abs(value)>10000) return value;
+            } catch (NumberFormatException ignored) {}
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    private long nextHudReport;
+    private String gpuSource="none";
+    private void reportHud(long now,String source,int status,int plugged,int mv,int current,int avg,
+                           boolean energy,boolean charge) {
+        if (now<nextHudReport) return;
+        nextHudReport=now+30000;
+        File logs=new File(context.getFilesDir(),"gow3port/logs");
+        if (!logs.isDirectory()) return;
+        File log=new File(logs,"hud-sensors.log");
+        try (java.io.PrintWriter out=new java.io.PrintWriter(new java.io.FileOutputStream(log,log.length()<8192))) {
+            out.println("timeMs="+System.currentTimeMillis()+" sdk="+android.os.Build.VERSION.SDK_INT+
+                " gpuSource="+gpuSource+" gpu="+gpuText()+" cpu="+cpuText()+
+                " status="+status+" plugged="+plugged+" mV="+mv+
+                " nowUA="+current+" averageUA="+avg+" energyCounter="+energy+
+                " chargeCounter="+charge+" powerSource="+source+" power="+drawPower);
+        } catch (java.io.IOException | SecurityException ignored) {}
+    }
+
     private void sampleDevice() {
         long now=SystemClock.elapsedRealtime();
         if (now>=nextMemory) {
@@ -217,57 +261,66 @@ final class PerfHudOverlay extends View {
             } catch (RuntimeException ignored) { memoryLong=memoryShort="—"; }
         }
         temperature=drawPower="—";
+        int plugged=-1,status=BatteryManager.BATTERY_STATUS_UNKNOWN,mv=-1;
+        int ua=Integer.MIN_VALUE,avg=Integer.MIN_VALUE,uah=Integer.MIN_VALUE;
+        long nwh=Long.MIN_VALUE;
+        String source="no_battery_data";
         try {
-            // A sticky query registers no receiver. Sample only while the HUD is visible.
             Intent state=context.registerReceiver(null,batteryState);
-            if (state==null || !state.getBooleanExtra(BatteryManager.EXTRA_PRESENT,true)) return;
+            if (state==null || !state.getBooleanExtra(BatteryManager.EXTRA_PRESENT,true)) {
+                discharge.reset(); return;
+            }
             temperature=PerfHudMetrics.batteryTemperature(state.getIntExtra(
                 BatteryManager.EXTRA_TEMPERATURE,Integer.MIN_VALUE));
-            int plugged=state.getIntExtra(BatteryManager.EXTRA_PLUGGED,-1);
-            int status=state.getIntExtra(BatteryManager.EXTRA_STATUS,BatteryManager.BATTERY_STATUS_UNKNOWN);
-            if (plugged<0) return;
-            boolean charging=status==BatteryManager.BATTERY_STATUS_CHARGING;
-            int ua=plugged!=0 || charging || battery==null ? Integer.MIN_VALUE :
-                battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
-            drawPower=PerfHudMetrics.power(ua,state.getIntExtra(BatteryManager.EXTRA_VOLTAGE,-1),
-                plugged!=0,charging,context.getString(R.string.hud_connected),context.getString(R.string.hud_charging));
-        } catch (RuntimeException ignored) { /* keep any independent measurement */ }
+            plugged=state.getIntExtra(BatteryManager.EXTRA_PLUGGED,-1);
+            status=state.getIntExtra(BatteryManager.EXTRA_STATUS,BatteryManager.BATTERY_STATUS_UNKNOWN);
+            if (plugged<0) { discharge.reset(); return; }
+            if (plugged!=0 || status==BatteryManager.BATTERY_STATUS_CHARGING) {
+                discharge.reset();
+                source="external";
+                drawPower=context.getString(status==BatteryManager.BATTERY_STATUS_CHARGING ?
+                        R.string.hud_charging:R.string.hud_connected);
+                return;
+            }
+            boolean draining=status==BatteryManager.BATTERY_STATUS_DISCHARGING;
+            mv=PerfHudMetrics.voltageMv(state.getIntExtra(BatteryManager.EXTRA_VOLTAGE,-1));
+            if (mv<0) mv=powerSupply("voltage_now",true);
+            ua=batteryInt(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
+            if (Double.isNaN(PerfHudMetrics.measuredWatts(ua,mv,draining))) {
+                avg=batteryInt(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE);
+                if (Double.isNaN(PerfHudMetrics.measuredWatts(avg,mv,draining))) {
+                    int raw=powerSupply("current_now",false);
+                    if (!Double.isNaN(PerfHudMetrics.measuredWatts(raw,mv,draining))) ua=raw;
+                    else {
+                        nwh=batteryEnergy();
+                        uah=batteryInt(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER);
+                    }
+                }
+            }
+            drawPower=discharge.reading(now,draining,mv,ua,avg,nwh,uah);
+            source=discharge.source;
+        } catch (RuntimeException ignored) { discharge.reset(); }
+        finally { reportHud(now,source,status,plugged,mv,ua,avg,nwh>0,uah>0); }
     }
 
-    /** Atomic native presenter telemetry: source/presented FPS and actual 2x/3x/4x. */
-    private static float[] readFramegenStats(File file) {
-        long age=System.currentTimeMillis()-file.lastModified();
-        if (age<0 || age>3500) return null;
-        try (FileInputStream input = new FileInputStream(file)) {
-            Properties p = new Properties();
-            p.load(input);
-            int mult = Integer.parseInt(p.getProperty("multiplier", "0"));
-            float source = Float.parseFloat(p.getProperty("source_fps", "0"));
-            float presented = Float.parseFloat(p.getProperty("presented_fps", "0"));
-            if (mult < 2 || mult > 4 || source <= 0 || presented <= 0) return null;
-            return new float[]{source, presented, mult};
-        } catch (Exception e) { return null; }
-    }
-
-    /** FPS：呈现帧计数器 1 秒窗口差分；帧生成生效时改用游戏侧遥测文件
-     *  （framegen.stats：源/上屏双帧率 + LSFG 倍率，presenter 每秒原子写，
-     *  change add-native-frame-generation）。文件缺失/未生效时回退直通语义。 */
     private void sampleFps() {
         long timestamp=System.nanoTime(), elapsed=timestamp-lastSampleNanos;
         lastSampleNanos=timestamp;
-        float[] fg = readFramegenStats(new File(context.getFilesDir(), "gow3port/framegen.stats"));
-        if (fg != null) {
-            int src = Math.round(fg[0]), pres = Math.round(fg[1]);
-            snapFps = pres;
-            snapFpsSegment = PerfHudMetrics.fpsSegment(src, pres, (int)fg[2]);
-            lastFrames = Gow3Present.framesIfLoaded(); // 保持直通计数器基准新鲜
-            return;
-        }
-        long now = Gow3Present.framesIfLoaded();
+        long now=Gow3Present.framesIfLoaded();
         int delta=PerfHudMetrics.diffFrames(lastFrames, now);
-        snapFps = elapsed>0 && lastFrames>=0 ? (int)Math.round(delta*1e9/elapsed) : 0;
-        snapFpsSegment = null;
-        lastFrames = now;
+        snapFps=elapsed>0 && lastFrames>=0 ? (int)Math.round(delta*1e9/elapsed) : 0;
+        lastFrames=now;
+        int requested=context.getSharedPreferences("gow3",android.content.Context.MODE_PRIVATE)
+                             .getInt("framegen_multiplier",0);
+        PerfHudMetrics.FrameRates fg=PerfHudMetrics.FrameRates.read(
+            new File(context.getFilesDir(),"gow3port/framegen.stats"),System.currentTimeMillis());
+        if (fg!=null && fg.multiplier==requested) {
+            snapFps=Math.round(fg.output);
+            snapFpsSegment=fg.hud();
+        } else {
+            // A requested multiplier by itself says nothing about generation.
+            snapFpsSegment=requested>=2 ? snapFps+" FG —" : null;
+        }
     }
 
     /**
@@ -341,7 +394,15 @@ final class PerfHudOverlay extends View {
                 String line = PerfHudMetrics.readFirstLine(new File(dir, "stat").getPath());
                 if (!PerfHudMetrics.GAME_COMM.equals(PerfHudMetrics.procComm(line))) continue;
                 long[] f = PerfHudMetrics.procStatFields(line);
-                if (f != null && f[0] == Process.myPid()) { gamePid = Integer.parseInt(dir.getName()); break; }
+                if (f==null) continue;
+                // run-bionic.sh can remain the game's parent until the probe exits.
+                boolean ours=f[0]==Process.myPid();
+                if (!ours && f[0]>1) {
+                    long[] shell=PerfHudMetrics.procStatFields(
+                        PerfHudMetrics.readFirstLine("/proc/"+f[0]+"/stat"));
+                    ours=shell!=null && shell[0]==Process.myPid();
+                }
+                if (ours) { gamePid = Integer.parseInt(dir.getName()); break; }
             }
         }
         return gamePid;
@@ -351,7 +412,56 @@ final class PerfHudOverlay extends View {
      * GPU：节点发现一次固定使用；全部候选连续 GPU_REDISCOVER_TICKS 个 tick 读不到时
      * 重新发现，满足「计数来源恢复后恢复显示」。
      */
+    private String engineInfo;
+    private int enginePid=-1;
+    private long lastEngineTick,nextEngineScan;
+    private PerfHudMetrics.EngineTime lastEngine;
+    private void resetEngine() {
+        engineInfo=null; enginePid=-1; lastEngine=null; lastEngineTick=0;
+    }
+
+    private static PerfHudMetrics.EngineTime readEngine(String path) {
+        try (java.io.BufferedReader in=new java.io.BufferedReader(new java.io.FileReader(path))) {
+            return PerfHudMetrics.EngineTime.read(in);
+        } catch (java.io.IOException | RuntimeException unavailable) { return null; }
+    }
+
+    private int sampleGameEngine(long now) {
+        if (engineInfo==null && now<nextEngineScan) return -1;
+        int pid=findGamePid();
+        if (pid!=enginePid) resetEngine();
+        if (engineInfo==null) {
+            nextEngineScan=now+30000;
+            if (pid<=0) return -1;
+            String base="/proc/"+pid;
+            File[] files=new File(base+"/fd").listFiles();
+            if (files==null) return -1;
+            int checked=0;
+            for (File file:files) {
+                if (++checked>256) break;
+                String device;
+                try { device=android.system.Os.readlink(file.getPath()); }
+                catch (android.system.ErrnoException | SecurityException denied) { continue; }
+                if (!device.startsWith("/dev/dri/renderD") && !device.startsWith("/dev/dri/card")) continue;
+                String path=base+"/fdinfo/"+file.getName();
+                PerfHudMetrics.EngineTime first=readEngine(path);
+                if (first==null) continue;
+                engineInfo=path; enginePid=pid; lastEngine=first; lastEngineTick=System.nanoTime();
+                break;
+            }
+            return -1;
+        }
+        PerfHudMetrics.EngineTime value=readEngine(engineInfo);
+        if (value==null) { resetEngine(); return -1; }
+        long tick=System.nanoTime();
+        int percent=value.usage(lastEngine,tick-lastEngineTick);
+        lastEngine=value;
+        lastEngineTick=tick;
+        return percent;
+    }
+
     private void sampleGpu() {
+        gpuSource="unavailable";
         long tick=android.os.SystemClock.elapsedRealtime();
         if (renderer.isEmpty() && tick>=nextRendererAttempt) {
             nextRendererAttempt=tick+60000;
@@ -372,6 +482,7 @@ final class PerfHudOverlay extends View {
                     int value=readGpuSample(path);
                     if (value>=0) {
                         gpuPaths=new String[]{path};
+                        gpuSource=path;
                         snapGpu=value+"%";
                         return;
                     }
@@ -381,12 +492,20 @@ final class PerfHudOverlay extends View {
         for (String path:gpuPaths) {
             int usage=readGpuSample(path);
             if (usage>=0) {
+                gpuSource=path;
                 snapGpu=usage+"%";
                 gpuFailures=0;
                 return;
             }
         }
         gpuFailures++;
+        try {
+            int gameUsage=sampleGameEngine(tick);
+            if (gameUsage>=0) {
+                gpuSource="game_drm_engine"; snapGpu="GAME "+gameUsage+"%";
+                return;
+            }
+        } catch (RuntimeException unavailable) { resetEngine(); nextEngineScan=tick+30000; }
         // Android headroom estimates spare capacity. It is NOT GPU utilization.
         if (android.os.Build.VERSION.SDK_INT>=36 && !noHeadroom) {
             long now=android.os.SystemClock.elapsedRealtime();
@@ -396,21 +515,25 @@ final class PerfHudOverlay extends View {
                     nextHeadroom=now+Math.max(TICK_MS,service.getGpuHeadroomMinIntervalMillis());
                     int spare=PerfHudMetrics.validHeadroom(service.getGpuHeadroom(null));
                     lastHeadroom=spare>=0 ? context.getString(R.string.gpu_spare)+" "+spare+"%" : null;
-                } catch (RuntimeException error) { noHeadroom=true; lastHeadroom=null; }
+                } catch (UnsupportedOperationException | SecurityException error) {
+                    noHeadroom=true; lastHeadroom=null;
+                } catch (RuntimeException temporary) { nextHeadroom=now+30000; lastHeadroom=null; }
             }
-            if (lastHeadroom!=null) { snapGpu=lastHeadroom; return; }
+            if (lastHeadroom!=null) { gpuSource="headroom"; snapGpu=lastHeadroom; return; }
         }
         if (clockPath!=null) {
             int mhz=PerfHudMetrics.clockMhz(PerfHudMetrics.readFirstLine(clockPath),clockPath.endsWith("_mhz"));
-            if (mhz>=0) { snapGpu=mhz+" MHz"; return; }
+            if (mhz>=0) { gpuSource=clockPath; snapGpu=mhz+" MHz"; return; }
         }
         snapGpu=null;
     }
 
     /** 按路径形态选解析器：gpubusy 是 busy/total 即时比值，MTK 是 ACTIVE= token，其余取首个数字。 */
     private int readGpuSample(String path) {
-        if (path.endsWith("/gpubusy")) {
-            return PerfHudMetrics.gpuBusyRatio(PerfHudMetrics.readFirstLine(path));
+        if (path.endsWith("/gpubusy") || path.endsWith("/gpu_busy")) {
+            String raw=PerfHudMetrics.readFirstLine(path);
+            int ratio=PerfHudMetrics.gpuBusyRatio(raw);
+            return ratio>=0 ? ratio : PerfHudMetrics.gpuPercent(raw);
         }
         if (path.endsWith("/mtk_mali/utilization")) {
             return PerfHudMetrics.mtkActive(PerfHudMetrics.readFirstLine(path));
@@ -425,7 +548,7 @@ final class PerfHudOverlay extends View {
         gpuPaths = null;
     }
 
-    private String gpuText() { return PerfHudMetrics.gpuLine(renderer,snapGpu,"—"); }
+    private String gpuText() { return PerfHudMetrics.gpuLine(renderer,snapGpu==null ? "—" : snapGpu,"—"); }
     private String cpuText() { return snapCpu!=null ? snapCpu : "—"; }
     private String rateText() { return snapFpsSegment==null ? String.valueOf(snapFps) : snapFpsSegment; }
 

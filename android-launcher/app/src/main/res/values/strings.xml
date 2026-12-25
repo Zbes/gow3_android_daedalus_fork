@@ -379,7 +379,12 @@
     <string name="controller_style_classic">Classic</string>
     <string name="about_license_missing">License notices are unavailable in this build.</string>
     <string name="popup_close">Close</string>
-    <string name="fps_target_description">The engine and virtual VBlank follow the selected FPS. The screen shows only the frames its refresh rate allows.</string>
+    <string name="fps_target_description">120 and 240 FPS require a verified patch for this game revision. If validation fails, the game falls back to 60 FPS. With LSFG 2×, 30 source FPS targets 60 and 60 targets 120.</string>
+    <string name="fps_patch_needed">Patch required</string>
+    <string name="fps_recovered">Could not verify the %1$d FPS patch for this revision. Switched to 60 FPS.</string>
+    <string name="fg_rates">Source %1$.1f + generated %2$.1f → output %3$.1f FPS</string>
+    <string name="fg_wait">Waiting for generated frame measurements</string>
+    <string name="fg_target_hint">On a 120 Hz display, try 4× at 30 source FPS or 2× at 60 for a 120 FPS target. Actual display depends on performance and refresh rate.</string>
     <string name="rumble_test">Test gamepad vibration</string>
     <string name="rumble_sent">Vibration sent to %1$s</string>
     <string name="rumble_unavailable">No external gamepad vibration detected. For Kishi V3 Pro, try HID mode.</string>
@@ -395,7 +400,7 @@
     <string name="xinput_input_failed">Controller disconnected or USB read failed.</string>
     <string name="xinput_write_failed">USB output failed. Reconnect the controller or use HID.</string>
     <string name="xinput_sent">Vibration command sent. Check both grips.</string>
-    <string name="gpu_spare">headroom</string>
+    <string name="gpu_spare">HEADROOM</string>
     <string name="gpu_locked">unavailable</string>
     <string name="stopped_23">Game stopped (23). Export logs in Settings for diagnosis.</string>
     <string name="stopped_debug">Game stopped (23). Game debug exception. Export logs in Settings.</string>
@@ -435,9 +440,9 @@
     <string name="model4_name">LSFG 4.0 · Experimental</string>
     <string name="model4_title">Frame generation (LSFG 4.0)</string>
     <string name="model4_hint">Use Lossless.dll from Steam Lossless Scaling 3.3 or newer. Go to Settings → Import Lossless.dll, choose the file, select a frame multiplier and restart the game. The first run prepares shaders.</string>
-    <string name="hud_charging">Charging</string>
-    <string name="hud_connected">Plugged in</string>
-    <string name="hud_game">Game</string>
-    <string name="hud_battery">BAT</string>
+    <string name="hud_charging">CHG</string>
+    <string name="hud_connected">EXT</string>
+    <string name="hud_game">GAME</string>
+    <string name="hud_battery">BAT TEMP</string>
     <string name="hud_power">PWR</string>
 </resources>

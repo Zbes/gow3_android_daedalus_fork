@@ -249,6 +249,7 @@ public final class GameActivity extends Activity {
         });
         surface.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override public void surfaceCreated(SurfaceHolder h) {
+                surfaceRequest=-1;
                 if (!hasGame()) {
                     pendingHolder=h;
                     error("Game folder is unavailable. Return to the launcher and choose it again.");
@@ -907,11 +908,71 @@ public final class GameActivity extends Activity {
         startRuntime(h);
     }
 
+    private int surfaceRequest=-1, requestDisplay=-1, requestWidth=-1, requestHeight=-1;
+    private int fgRequested;
+    private long nextFgReport;
+    private final AtomicBoolean reportingFg=new AtomicBoolean();
+
     private void updatePresentationRate() {
-        // HUD and presentation use the same ini snapshot, even with the HUD hidden.
-        int target=targetFps>0 ? targetFps : 60;
-        int refresh=Math.max(1,Math.round(getWindowManager().getDefaultDisplay().getRefreshRate()));
-        Gow3Present.updateFramePacing(target,refresh);
+        // Engine FPS and interpolation are independent. Only hint the Android surface.
+        int source=targetFps>0 ? targetFps : 60;
+        fgRequested=getSharedPreferences("gow3",MODE_PRIVATE).getInt("framegen_multiplier",0);
+        int target=FpsSelection.outputTarget(source,fgRequested);
+        android.view.Display display=getWindowManager().getDefaultDisplay();
+        int refresh=Math.max(1,Math.round(display.getRefreshRate()));
+        // Never drop interpolated output based on an assumed multiplier.
+        Gow3Present.updateFramePacing(Math.max(source,Math.min(target,refresh)),refresh);
+        if (Build.VERSION.SDK_INT<30 || surface==null) return;
+        android.view.Surface layer=surface.getHolder().getSurface();
+        if (!layer.isValid()) return;
+        int request=target>60 ? target : 0;
+        android.view.Display.Mode current=display.getMode();
+        int width=current.getPhysicalWidth(), height=current.getPhysicalHeight();
+        if (request==surfaceRequest && requestDisplay==display.getDisplayId() &&
+            requestWidth==width && requestHeight==height) return;
+        float rate=0;
+        if (request>0) {
+            for (android.view.Display.Mode m:display.getSupportedModes()) {
+                if (m.getPhysicalWidth()!=width || m.getPhysicalHeight()!=height) continue;
+                float hz=m.getRefreshRate();
+                if (rate==0 || (rate+0.5f<request && hz>rate) ||
+                    (hz+0.5f>=request && hz<rate)) rate=hz;
+            }
+        }
+        try {
+            layer.setFrameRate(rate,android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+            android.view.WindowManager.LayoutParams attrs=getWindow().getAttributes();
+            if (attrs.preferredRefreshRate!=rate) {
+                attrs.preferredRefreshRate=rate;
+                getWindow().setAttributes(attrs);
+            }
+            surfaceRequest=request; requestDisplay=display.getDisplayId();
+            requestWidth=width; requestHeight=height;
+        } catch (IllegalStateException | IllegalArgumentException ignored) {
+            // Surface can disappear between isValid() and setFrameRate().
+        }
+    }
+
+    private void logFrameGeneration() {
+        long now=android.os.SystemClock.elapsedRealtime();
+        if (fgRequested<2 || game==null || now<nextFgReport || !reportingFg.compareAndSet(false,true)) return;
+        nextFgReport=now+5000;
+        int source=targetFps, requested=fgRequested;
+        float hz=getWindowManager().getDefaultDisplay().getRefreshRate();
+        Process owner=game;
+        worker.execute(() -> {
+            try {
+                if (destroyed || game!=owner) return;
+                long time=System.currentTimeMillis();
+                PerfHudMetrics.FrameRates rates=PerfHudMetrics.FrameRates.read(new File(BASE,"framegen.stats"),time);
+                File log=new File(BASE,"logs/framegen-rates.log");
+                try (PrintWriter out=new PrintWriter(new java.io.FileOutputStream(log,log.length()<16384))) {
+                    out.println("timeMs="+time+" engineTarget="+source+" displayHz="+hz+" requested="+requested+" "+
+                        (rates!=null && rates.multiplier==requested ? rates.diagnostic() : "waiting"));
+                }
+            } catch (java.io.IOException | RuntimeException ignored) {
+            } finally { reportingFg.set(false); }
+        });
     }
 
     private final FrameWatch frameWatch=new FrameWatch();
@@ -953,7 +1014,7 @@ public final class GameActivity extends Activity {
         if (destroyed) return;
         if (resumed) {
             boolean nativeGame=bionicRuntime();
-            if (nativeGame) updatePresentationRate();
+            if (nativeGame) { updatePresentationRate(); logFrameGeneration(); }
             long frames=nativeGame ? Gow3Present.framesIfLoaded() : DisplayBridge.directFrames();
             if (!hadError && status.getVisibility()!=View.GONE && frames>0) status.setVisibility(View.GONE);
             if (nativeGame && game!=null && hasWindowFocus() && !hadError && !drawerOpen &&
@@ -1207,6 +1268,7 @@ public final class GameActivity extends Activity {
     private void startGame() {
         if (destroyed) return;
         hadError=false;
+        new File(BASE,"framegen.stats").delete(); // no previous-session FG readings
         new File(BASE,"save-list.ui").delete();
         new File(BASE,"save-list.ui.reply").delete();
         new File(BASE,"ime.request").delete(); new File(BASE,"ime.request.result").delete();
@@ -1221,10 +1283,14 @@ public final class GameActivity extends Activity {
                 try (BufferedReader r=new BufferedReader(new InputStreamReader(launched.getInputStream()));
                      PrintWriter out=new PrintWriter(new File(BASE,"logs/android-game.log"))) {
                     GameExitLog diagnostic=new GameExitLog();
+                    int rejected=0;
+                    boolean validatedLaunch=false;
                     long nextFlush=0;
                     String line;
                     while ((line=r.readLine())!=null) {
                         diagnostic.add(line);
+                        if (rejected==0 && !validatedLaunch) rejected=FpsSelection.rejected(line);
+                        if (!validatedLaunch && line.startsWith("FPS policy:")) validatedLaunch=true;
                         out.println(line);
                         long now=android.os.SystemClock.uptimeMillis();
                         if (now>=nextFlush || line.contains("STOP:") || line.startsWith("ERROR:")) {
@@ -1261,7 +1327,17 @@ public final class GameActivity extends Activity {
                         main.post(() -> { if (game==null && rumble!=null) rumble.cancel(); });
                         // run-gow3.sh exits 4 when Vulkan/Turnip cannot initialize: the driver
                         // failure must not be reported as validated texture integrity.
-                        if (code==4) error("Graphics initialization failed (Vulkan/Turnip). See logs/android-game.log.");
+                        final int failedFps=rejected;
+                        if (code!=0 && !validatedLaunch && failedFps!=0 && !destroyed &&
+                                HudConfig.recoverFps(new File(BASE,"gow3.ini"),failedFps)) {
+                            main.post(() -> {
+                                if (destroyed || game!=null) return;
+                                android.widget.Toast.makeText(this,getString(R.string.fps_recovered,failedFps),
+                                    android.widget.Toast.LENGTH_LONG).show();
+                                returnToArm64Launcher();
+                            });
+                        }
+                        else if (code==4) error("Graphics initialization failed (Vulkan/Turnip). See logs/android-game.log.");
                         else if (code==7 && GpuDriverManager.isUb2(this))
                             main.post(this::returnToArm64Launcher);
                         else if (code==6) error("ARM64 AOT requires a compatible ARMv8.2 CPU.");

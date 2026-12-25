@@ -40,6 +40,22 @@ final class PerfHudMetrics {
         "/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/devfreq/3d00000.qcom,kgsl-3d0/gpu_busy_percentage",
         "/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/kgsl/kgsl-3d0/gpubusy",
         "/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/kgsl/kgsl-3d0/gpu_busy_percentage",
+        "/sys/class/kgsl/kgsl-3d0/gpu_busy",
+        "/sys/class/kgsl/kgsl-3d0/device/gpu_busy",
+        "/sys/class/kgsl/kgsl-3d0/device/gpu_busy_percentage",
+        "/sys/class/kgsl/kgsl-3d0/device/gpubusy",
+        "/sys/class/kgsl/kgsl-3d0/devfreq/gpu_busy",
+        "/sys/class/kgsl/kgsl-3d0/devfreq/utilization",
+        "/sys/class/devfreq/3d00000.qcom,kgsl-3d0/gpu_busy",
+        "/sys/class/devfreq/3d00000.qcom,kgsl-3d0/gpu_busy_percentage",
+        "/sys/class/devfreq/3d00000.qcom,kgsl-3d0/device/gpu_busy_percentage",
+        "/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/gpubusy",
+        "/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/gpu_busy",
+        "/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/gpu_busy_percentage",
+        "/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/devfreq/3d00000.qcom,kgsl-3d0/gpu_busy",
+        "/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/kgsl/kgsl-3d0/gpu_busy",
+        "/sys/class/gpu/gpu_busy",
+        "/sys/class/gpu/gpu_busy_percentage",
         "/sys/class/misc/mali0/device/utilisation",
         "/sys/class/drm/card0/device/gpu_busy_percent",
         // MTK/Exynos 的常见 GPU 计数节点：部分固件对应用可读（严格 SELinux 设备仍会全部拒绝）
@@ -52,6 +68,9 @@ final class PerfHudMetrics {
     /** 动态扫描 GPU 计数节点的目录（对齐 WinlatorHUD detectGpuPathsOnce 的扫描面）。 */
     static final String[] SCAN_ROOTS = {
         "/sys/class/devfreq",
+        "/sys/class/kgsl",
+        "/sys/class/kgsl/kgsl-3d0/devfreq",
+        "/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/devfreq",
         "/sys/devices/virtual/devfreq",
         "/sys/devices/platform",
     };
@@ -109,6 +128,8 @@ final class PerfHudMetrics {
         String t=text.trim();
         int pc=t.indexOf('%');
         if (pc>=0) t=t.substring(0,pc).trim();
+        else if (t.indexOf('@')>0 && t.toLowerCase(Locale.ROOT).endsWith("hz"))
+            t=t.substring(0,t.indexOf('@')).trim();
         try {
             double value=Double.parseDouble(t);
             return value>=0 && value<=100 ? (int)Math.round(value) : INVALID;
@@ -128,17 +149,132 @@ final class PerfHudMetrics {
         return String.format(Locale.ROOT,"%.1f°C",tenths/10.0);
     }
 
-    // Net battery current in microamps times millivolts gives nanowatts.
-    // USB power, idle charging, and reversed or missing readings cannot
-    // measure total device consumption. Never report them as zero watts.
-    static String power(int microamps,int millivolts,boolean plugged,boolean charging,
-                        String external,String charge) {
+    static int voltageMv(int v) {
+        if (v>=2_000_000 && v<=20_000_000) v/=1000;
+        return v>=2000 && v<=20000 ? v : INVALID;
+    }
+
+    static double measuredWatts(int ua,int mv,boolean discharging) {
+        if (ua==Integer.MIN_VALUE || ua==0 || (ua>0 && !discharging) || voltageMv(mv)<0) return Double.NaN;
+        return validPower(Math.abs((double)ua)*voltageMv(mv)/1e9);
+    }
+
+    private static double validPower(double watts) {
+        return watts>=0.05 && watts<=200 ? watts : Double.NaN;
+    }
+
+    static String wattsText(double watts) {
+        return Double.isNaN(validPower(watts)) ? "—" : String.format(Locale.ROOT,"≈%.1f W",watts);
+    }
+
+    static String power(int ua,int mv,boolean plugged,boolean charging,String external,String charge) {
         if (charging) return charge;
         if (plugged) return external;
-        if (microamps>=0 || microamps==Integer.MIN_VALUE || millivolts<2000 || millivolts>20000)
-            return "—";
-        double watts=-(double)microamps*millivolts/1_000_000_000.0;
-        return watts>=0.05 && watts<=200.0 ? String.format(Locale.ROOT,"≈%.1f W",watts) : "—";
+        return wattsText(measuredWatts(ua,mv,false));
+    }
+
+    // A counter may update in large steps. Discard the first partial interval,
+    // then integrate between counter changes, keeping only a recent reading.
+    static final class CounterWindow {
+        private long base=-1,previous=-1,start,lastValueAt;
+        private int startMv;
+        private double watts=Double.NaN;
+        void reset() {
+            base=previous=-1;
+            watts=Double.NaN;
+        }
+        double sample(long ms,long units,int mv,boolean energy) {
+            if (units<=0 || (!energy && mv<=0)) { reset(); return watts; }
+            if (previous<0 || units>previous || ms<start || ms-start>120_000) {
+                reset(); previous=units; start=ms; return watts;
+            }
+            if (units<previous) {
+                if (base<0) { base=units; start=ms; startMv=mv; }
+                else if (ms-start>=10_000) {
+                    // nWh or microamp-hours times mV. Convert to W with elapsed milliseconds.
+                    double nwh=(double)(base-units)*(energy ? 1.0 : (startMv+mv)*0.5);
+                    watts=validPower(nwh*0.0036/(ms-start));
+                    lastValueAt=ms; base=units; start=ms; startMv=mv;
+                }
+                previous=units;
+            }
+            if (ms-lastValueAt>45_000) watts=Double.NaN;
+            return watts;
+        }
+    }
+
+    static final class Discharge {
+        private final CounterWindow energy=new CounterWindow(), charge=new CounterWindow();
+        private long last=-1;
+        String source="none";
+        void reset() { energy.reset(); charge.reset(); last=-1; source="none"; }
+
+        String reading(long ms,boolean discharging,int mv,int instant,int average,long nwh,long uah) {
+            if (last>=0 && (ms<last || ms-last>15_000)) reset();
+            last=ms;
+            mv=voltageMv(mv);
+            double now=measuredWatts(instant,mv,discharging);
+            if (!Double.isNaN(now)) {
+                source=instant>0 ? "current_now_inverted" : "current_now";
+                return wattsText(now);
+            }
+            double avg=measuredWatts(average,mv,discharging);
+            if (!Double.isNaN(avg)) {
+                source=average>0 ? "current_avg_inverted" : "current_avg";
+                return wattsText(avg);
+            }
+            double e=energy.sample(ms,nwh,mv,true);
+            double q=charge.sample(ms,uah,mv,false);
+            if (!Double.isNaN(e)) { source="energy_delta"; return wattsText(e); }
+            if (!Double.isNaN(q)) { source="charge_delta"; return wattsText(q); }
+            source=nwh>0 || (uah>0 && mv>0) ? "sampling" : "unavailable";
+            return source.equals("sampling") ? "…" : "—";
+        }
+    }
+
+    /** Per-client DRM engine time, if the driver exposes it. Never infer GPU load from clock speed. */
+    static final class EngineTime {
+        final String key;
+        final long nanos;
+        final int capacity;
+        EngineTime(String key,long nanos,int capacity) {
+            this.key=key; this.nanos=nanos; this.capacity=capacity;
+        }
+        static EngineTime read(BufferedReader input) throws java.io.IOException {
+            String engine=null,driver=null,client=null;
+            long busy=-1;
+            java.util.Map<String,Integer> capacities=null;
+            for (int i=0;i<128;i++) {
+                String line=input.readLine();
+                if (line==null) break;
+                int sep=line.indexOf(':');
+                if (sep<0 || !line.startsWith("drm-")) continue;
+                String k=line.substring(0,sep),v=line.substring(sep+1).trim();
+                try {
+                    if (k.equals("drm-driver")) driver=v;
+                    else if (k.equals("drm-client-id")) client=v;
+                    else if (k.startsWith("drm-engine-capacity-")) {
+                        if (capacities==null) capacities=new java.util.HashMap<>();
+                        capacities.put(k.substring("drm-engine-capacity-".length()),Integer.parseInt(v));
+                    } else if (engine==null && k.startsWith("drm-engine-") && v.endsWith(" ns")) {
+                        String kind=k.substring("drm-engine-".length());
+                        if (kind.equals("gpu") || kind.equals("render") || kind.equals("3d") || kind.equals("gfx")) {
+                            busy=Long.parseLong(v.substring(0,v.length()-3).trim());
+                            engine=kind;
+                        }
+                    }
+                } catch (NumberFormatException e) { return null; }
+            }
+            if (engine==null || busy<0 || driver==null || client==null) return null;
+            int count=capacities==null ? 1 : capacities.getOrDefault(engine,1);
+            return count>0 ? new EngineTime(driver+"/"+client+"/"+engine,busy,count) : null;
+        }
+        int usage(EngineTime previous,long elapsed) {
+            if (previous==null || !key.equals(previous.key) || capacity!=previous.capacity ||
+                elapsed<=0 || nanos<previous.nanos) return INVALID;
+            double percent=100.0*(nanos-previous.nanos)/elapsed/capacity;
+            return percent<=100.5 ? Math.min(100,(int)Math.round(percent)) : INVALID;
+        }
     }
 
     static int validHeadroom(float value) {
@@ -195,16 +331,38 @@ final class PerfHudMetrics {
         return d > 0 ? (int)Math.min(d, Integer.MAX_VALUE) : 0;
     }
 
-    /**
-     * 帧生成生效时的帧率段（change add-native-frame-generation，spec「HUD 区分源/上屏」）：
-     * multiplier>=2 且上屏率与源率不同（插帧确实在产出）时「源→上屏 LSFG Nx」
-     * （如 59→118 LSFG 2x）；否则退回单一帧率——warm-up 期（上屏==源）与关闭/未生效
-     * 的显示语义与无帧生成能力时一致。纯字符串函数，宿主 JUnit 直接覆盖。
-     */
+    /** Both rates are counted by the renderer in the same window. Never multiply by a setting. */
+    static final class FrameRates {
+        final float source,generated,output;
+        final int multiplier;
+        private FrameRates(float src,float out,int mult) {
+            source=src; output=out; generated=out-src; multiplier=mult;
+        }
+        static FrameRates read(File file,long now) {
+            long age=now-file.lastModified();
+            if (age<0 || age>3500 || file.length()>1024) return null;
+            try (java.io.FileInputStream in=new java.io.FileInputStream(file)) {
+                java.util.Properties p=new java.util.Properties();
+                p.load(in);
+                float src=Float.parseFloat(p.getProperty("source_fps","0"));
+                float out=Float.parseFloat(p.getProperty("presented_fps","0"));
+                int mult=Integer.parseInt(p.getProperty("multiplier","0"));
+                if (mult<2 || mult>4 || !(src>0 && out>=src && out<=src*mult+0.3f && out<=1200)) return null;
+                return new FrameRates(src,out,mult);
+            } catch (java.io.IOException | RuntimeException ignored) { return null; }
+        }
+        String hud() {
+            return fpsSegment(Math.round(source),Math.round(output),multiplier);
+        }
+        String diagnostic() {
+            return String.format(Locale.ROOT,"source=%.1f generated=%.1f output=%.1f multiplier=%d",
+                                 source,generated,output,multiplier);
+        }
+    }
+
     static String fpsSegment(int sourceFps, int presentedFps, int multiplier) {
-        if (multiplier < 2 || presentedFps <= 0 || presentedFps == sourceFps)
-            return String.valueOf(sourceFps);
-        return sourceFps + "→" + presentedFps + " LSFG " + multiplier + "x";
+        if (multiplier < 2 || presentedFps < sourceFps || sourceFps <= 0) return String.valueOf(sourceFps);
+        return sourceFps + "+" + (presentedFps-sourceFps) + "→" + presentedFps + " LSFG " + multiplier + "x";
     }
 
     /**
@@ -323,8 +481,8 @@ final class PerfHudMetrics {
         try { busy = Long.parseLong(f[0]); total = Long.parseLong(f[1]); }
         catch (NumberFormatException ex) { return INVALID; }
         if (total <= 0) return INVALID;
-        if (busy < 0) busy = 0;
-        return (int)Math.max(0, Math.min(100, busy * 100 / total));
+        if (busy<0 || busy>total) return INVALID;
+        return (int)(busy*100.0/total);
     }
 
     /** MTK `mtk_mali/utilization` 的 ACTIVE= token（行内可能还有 CLK 等其他字段）。 */

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep the exact signed 0.23 runtime in an Android controller update."""
+"""Keep the exact signed 0.24 runtime in an Android HUD and display update."""
 from pathlib import Path
 from zipfile import ZipFile
 import sys
@@ -7,8 +7,8 @@ import sys
 from rumble_payload import ASSETS, TARGETS, prepare, payload
 from stage_dual_release import digest, pin
 
-BASE = Path('out/port-0.23.apk')
-SHA256 = '5751caa25f2c2ba78266532c93f09d5e9710646f8c9ccd065071d0805d317552'
+BASE = Path('out/port-0.24.apk')
+SHA256 = '06914fea851d19fe67f7ad339233cc41a167fdacc323411e9a4391a5b993e0ba'
 
 
 def contents(z):
@@ -38,7 +38,7 @@ def main():
                 changed = [name for name in a.keys() | b.keys() if a.get(name) != b.get(name)]
                 if changed:
                     raise ValueError('Unexpected packaged changes: '+str(changed))
-                print('PASS: all',len(a),'native libraries, runtime payloads and assets match signed 0.23')
+                print('PASS: all',len(a),'native libraries, runtime payloads and assets match signed 0.24')
         else:
             raise ValueError('Expected prepare or verify APK')
 

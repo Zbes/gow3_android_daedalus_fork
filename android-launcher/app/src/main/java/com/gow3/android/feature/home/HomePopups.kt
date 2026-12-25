@@ -139,7 +139,8 @@ internal fun HomePopup(
             when (kind) {
                 HomePopupKind.FPS -> {
                     fpsLimits.forEach { value ->
-                        OptionRow("$value FPS", fps == value) { fps = value }
+                        val hint = if (value.toInt() > 60) " · " + stringResource(R.string.fps_patch_needed) else ""
+                        OptionRow("$value FPS$hint", fps == value) { fps = value }
                     }
                     Text(stringResource(R.string.fps_target_description), color = LauncherColors.textMuted,
                         fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))

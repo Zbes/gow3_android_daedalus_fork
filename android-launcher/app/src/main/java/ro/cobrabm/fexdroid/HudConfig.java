@@ -56,6 +56,10 @@ final class HudConfig {
                 number(m.get(ANCHOR), 4), number(m.get(VERTICAL), 0), 0, 0,
                 Integer.parseInt(FpsSelection.selected(m)));
     }
+    static synchronized boolean recoverFps(File ini,int rejected) {
+        if ((rejected!=120 && rejected!=240) || load(ini).targetFps!=rejected) return false;
+        return update(ini,FpsSelection.settings("60")) && load(ini).targetFps==60;
+    }
     static synchronized boolean update(File file, Map<String,String> changes) {
         ArrayList<String> original = new ArrayList<>();
         if (file.isFile()) {
@@ -73,7 +77,7 @@ final class HudConfig {
                     ? line.substring(0, equals).trim() : "";
             if (pending.containsKey(key)) {
                 lines.add(key + "=" + pending.remove(key));
-            } else {
+            } else if (!changes.containsKey(key)) {
                 lines.add(line);
             }
         }

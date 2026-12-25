@@ -216,6 +216,10 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 if (aotTask === task && !isFinishing && !isDestroyed) {
                     aotTask = null
+                    if (task.recoveredFps() > 0) {
+                        android.widget.Toast.makeText(this, getString(R.string.fps_recovered, task.recoveredFps()),
+                            android.widget.Toast.LENGTH_LONG).show()
+                    }
                     aotBusy.value = false
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     if (code == 0) {

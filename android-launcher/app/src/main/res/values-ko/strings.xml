@@ -339,7 +339,12 @@
     <string name="controller_style_classic">클래식</string>
     <string name="about_license_missing">이 버전에서는 라이선스 정보를 볼 수 없습니다.</string>
     <string name="popup_close">닫기</string>
-    <string name="fps_target_description">게임 엔진과 가상 수직 동기는 선택한 FPS를 따릅니다. 실제 표시되는 프레임 수는 화면 주사율에 따라 달라집니다.</string>
+    <string name="fps_target_description">120·240 FPS는 해당 게임 버전의 패치를 실행 전에 검증합니다. 검증할 수 없으면 60 FPS로 돌아갑니다. LSFG 2배는 원본 30에서 60, 원본 60에서 120 FPS를 목표로 합니다.</string>
+    <string name="fps_patch_needed">패치 필요</string>
+    <string name="fps_recovered">이 게임 버전에서 %1$d FPS 패치를 확인할 수 없어 60 FPS로 변경했습니다.</string>
+    <string name="fg_rates">원본 %1$.1f + 생성 %2$.1f → 출력 %3$.1f FPS</string>
+    <string name="fg_wait">생성 프레임 측정 대기 중</string>
+    <string name="fg_target_hint">120Hz에서 원본이 30 FPS라면 4배, 60 FPS라면 2배로 120 FPS를 목표로 합니다. 실제 표시량은 성능과 화면 주사율에 따라 달라집니다.</string>
     <string name="rumble_test">게임패드 진동 테스트</string>
     <string name="rumble_sent">%1$s에 진동 명령을 보냈습니다.</string>
     <string name="rumble_unavailable">진동 가능한 외장 패드를 찾지 못했습니다. 키시 V3 Pro는 HID 모드도 확인하세요.</string>
@@ -355,7 +360,7 @@
     <string name="xinput_input_failed">패드 연결이 끊겼거나 USB 입력을 읽지 못했습니다.</string>
     <string name="xinput_write_failed">진동 신호 전송에 실패했습니다. 다시 연결하거나 HID 모드를 사용하세요.</string>
     <string name="xinput_sent">진동 명령을 보냈습니다. 양쪽 손잡이의 진동을 확인하세요.</string>
-    <string name="gpu_spare">여유</string>
+    <string name="gpu_spare">HEADROOM</string>
     <string name="gpu_locked">측정 불가</string>
     <string name="stopped_23">게임이 중지됐습니다(23). 설정에서 로그를 내보내면 원인을 확인할 수 있습니다.</string>
     <string name="stopped_debug">게임이 디버그 예외로 중지됐습니다(23). 설정에서 로그를 내보내세요.</string>
@@ -395,9 +400,9 @@
     <string name="model4_name">LSFG 4.0 · 실험</string>
     <string name="model4_title">프레임 생성 (LSFG 4.0)</string>
     <string name="model4_hint">Steam판 Lossless Scaling 3.3 이상의 Lossless.dll이 필요합니다. 설정 → Lossless.dll 가져오기에서 파일을 선택하고 프레임 생성 배율을 켠 뒤 게임을 재시작하세요. 첫 실행 때 셰이더를 준비합니다.</string>
-    <string name="hud_charging">충전 중</string>
-    <string name="hud_connected">외부 전원</string>
-    <string name="hud_game">게임</string>
-    <string name="hud_battery">배터리</string>
-    <string name="hud_power">전력</string>
+    <string name="hud_charging">CHG</string>
+    <string name="hud_connected">EXT</string>
+    <string name="hud_game">GAME</string>
+    <string name="hud_battery">BAT TEMP</string>
+    <string name="hud_power">PWR</string>
 </resources>

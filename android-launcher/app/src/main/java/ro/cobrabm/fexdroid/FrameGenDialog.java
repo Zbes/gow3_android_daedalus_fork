@@ -59,14 +59,15 @@ final class FrameGenDialog {
         return props;
     }
     private String engineStatus() {
-        Properties stats=read(new File(base,"framegen.stats"));
-        int mult=0;
-        try { mult=Integer.parseInt(stats.getProperty("multiplier","0")); }
-        catch(Exception ignored) {}
-        if(mult>=2 && mult<=4) {
-            return UiText.get(activity,"Engine active: ")+mult+"× · "+stats.getProperty("source_fps","0")+
-                   UiText.get(activity," real FPS / ")+stats.getProperty("presented_fps","0")+UiText.get(activity," displayed FPS");
+        PerfHudMetrics.FrameRates rates=PerfHudMetrics.FrameRates.read(
+            new File(base,"framegen.stats"),System.currentTimeMillis());
+        int requested=prefs.getInt("framegen_multiplier",0);
+        if (rates!=null && rates.multiplier==requested) {
+            int hz=Math.round(activity.getWindowManager().getDefaultDisplay().getRefreshRate());
+            return activity.getString(com.gow3.android.R.string.fg_rates,
+                rates.source,rates.generated,rates.output)+" · "+hz+" Hz";
         }
+        if (requested<2) return UiText.get(activity,"Off");
         File log=new File(base,"logs/android-game.log");
         if(log.isFile()) {
             // Logs can be large. Read only the tail, not the whole file on the
@@ -85,7 +86,7 @@ final class FrameGenDialog {
                 }
             } catch(Exception ignored) {}
         }
-        return "Not active yet: enable it and start the game with your own Lossless.dll.";
+        return activity.getString(com.gow3.android.R.string.fg_wait);
     }
     void show() {
         final boolean model4=prefs.getBoolean("port_lsfg4",false);
@@ -143,14 +144,16 @@ final class FrameGenDialog {
         File dll=new File(base,"Lossless.dll");
         note(box,dll.isFile() && dll.length()>0 ? "Lossless.dll found" :
             "Lossless.dll missing: import it in Settings → General. The engine cannot start without it.",1f);
-        note(box,engineStatus(),0.9f);
+        TextView rates=note(box,engineStatus(),1f);
+        rates.setTextColor(ConsoleUi.ICE);
+        note(box,activity.getString(com.gow3.android.R.string.fg_target_hint),0.86f);
         final Runnable enabled=() -> {
             boolean on=selected(mult)>0; flow.setEnabled(on);
             performance.setEnabled(on);half.setEnabled(on);
         };
         mult.setOnCheckedChangeListener((g,id)->enabled.run());enabled.run();
         ScrollView scroll=new ScrollView(activity);scroll.addView(box);
-        ConsoleUi.dialog(activity).setTitle(model4?activity.getString(com.gow3.android.R.string.model4_title):UiText.get(activity,"Bloodframe · Native frame generation"))
+        AlertDialog shown=ConsoleUi.dialog(activity).setTitle(model4?activity.getString(com.gow3.android.R.string.model4_title):UiText.get(activity,"Bloodframe · Native frame generation"))
           .setView(scroll).setNegativeButton(UiText.get(activity,"Cancel"),null)
           .setPositiveButton(UiText.get(activity,"Apply live"),(dialog,ignored)->{
             int value=Integer.parseInt(VALUES[selected(mult)]);
@@ -171,6 +174,25 @@ final class FrameGenDialog {
                 value>0?(model4?"LSFG 4.0 ":"Bloodframe ")+value+"× requested; verify FPS and status in this menu":
                 (model4?"LSFG 4.0 off":"Bloodframe disabled"),Toast.LENGTH_LONG).show();
           }).show();
+        Runnable refresh=new Runnable() {
+            public void run() {
+                if (!shown.isShowing()) return;
+                // Avoid repeatedly scanning a log on the UI thread while waiting.
+                PerfHudMetrics.FrameRates fresh=PerfHudMetrics.FrameRates.read(
+                    new File(base,"framegen.stats"),System.currentTimeMillis());
+                int requestedNow=prefs.getInt("framegen_multiplier",0);
+                if (fresh!=null && fresh.multiplier==requestedNow) {
+                    int hz=Math.round(activity.getWindowManager().getDefaultDisplay().getRefreshRate());
+                    rates.setText(activity.getString(com.gow3.android.R.string.fg_rates,
+                        fresh.source,fresh.generated,fresh.output)+" · "+hz+" Hz");
+                } else if (requestedNow>=2 && !rates.getText().toString().startsWith("LSFG: off")) {
+                    rates.setText(com.gow3.android.R.string.fg_wait);
+                }
+                rates.postDelayed(this,1000);
+            }
+        };
+        shown.setOnDismissListener(dialog -> rates.removeCallbacks(refresh));
+        rates.postDelayed(refresh,1000);
     }
     private boolean saveState(int multiplier,String flow,boolean performance,boolean fp16) {
         File state=new File(base,"framegen.state"),tmp=new File(base,"framegen.state.tmp");

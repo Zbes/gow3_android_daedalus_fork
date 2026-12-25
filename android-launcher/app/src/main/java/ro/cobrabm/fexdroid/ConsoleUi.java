@@ -131,11 +131,17 @@ public final class ConsoleUi {
         button.setTextSize(15);
         button.setGravity(Gravity.CENTER);
         button.setMinWidth(dp(c,92));
-        button.setBackground(focus(c,which==AlertDialog.BUTTON_POSITIVE));
+        // Keep the focus stroke inside the OEM button panel even if its height is fixed.
+        button.setMinHeight(dp(c,48));
+        button.setIncludeFontPadding(true);
+        button.setStateListAnimator(null);
+        button.setBackground(new android.graphics.drawable.InsetDrawable(
+            focus(c,which==AlertDialog.BUTTON_POSITIVE),0,dp(c,4),0,dp(c,4)));
         button.setPadding(dp(c,16),dp(c,6),dp(c,16),dp(c,6));
         if(button.getLayoutParams() instanceof LinearLayout.LayoutParams) {
             LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)button.getLayoutParams();
-            lp.setMargins(dp(c,4),dp(c,5),dp(c,4),dp(c,5));
+            lp.height=android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+            lp.setMargins(dp(c,4),0,dp(c,4),0);
             button.setLayoutParams(lp);
         }
     }

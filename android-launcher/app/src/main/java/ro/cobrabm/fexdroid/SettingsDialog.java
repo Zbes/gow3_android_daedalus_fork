@@ -259,9 +259,12 @@ final class SettingsDialog {
         }
 
         heading(box,"Target FPS");
-        final RadioGroup fpsLimit=choices(box,FPS_NAMES,indexOf(FPS_VALUES,FpsSelection.selected(values),1));
+        String[] labels=FPS_NAMES.clone();
+        for (int i=2;i<labels.length;i++)
+            labels[i]+=" · "+activity.getString(com.gow3.android.R.string.fps_patch_needed);
+        final RadioGroup fpsLimit=choices(box,labels,indexOf(FPS_VALUES,FpsSelection.selected(values),1));
         TextView fpsNote=new TextView(activity); fpsNote.setTextSize(13); fpsNote.setAlpha(0.7f);
-        fpsNote.setText(UiText.get(activity, "The engine and virtual VBlank follow the selected FPS. Screen refresh does not lower the rendering target."));
+        fpsNote.setText(com.gow3.android.R.string.fps_target_description);
         box.addView(fpsNote);
 
         /* 以下三段已注释掉：写入 gow3.ini 的键在本仓库的 fexdroid 启动链路里没有消费方，勾选后
