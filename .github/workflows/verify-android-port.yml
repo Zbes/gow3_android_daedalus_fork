@@ -65,6 +65,11 @@ jobs:
       - name: Build pinned Android dependencies
         if: steps.native-deps.outputs.cache-hit != 'true'
         run: bash tools/android/bionic/build_deps.sh
+      - uses: actions/cache/save@v4
+        if: steps.native-deps.outputs.cache-hit != 'true'
+        with:
+          path: .local-deps/android/bionic-prefix
+          key: bionic-ndk29-api30-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -86,7 +91,7 @@ jobs:
           "$bt/zipalign" -f 4 /tmp/qa/fixture.apk /tmp/qa/aligned.apk
           "$bt/apksigner" sign --ks "$RUNNER_TEMP/test.p12" --ks-pass env:KEY_PASS --v4-signing-enabled false --out /tmp/picker.apk /tmp/qa/aligned.apk
           unset KEY_PASS
-          if ! command -v convert && ! command -v magick; then sudo apt-get install -qy imagemagick; fi
+          if ! command -v convert && ! command -v magick; then (sudo apt-get update -qq && sudo apt-get install -qy --no-install-recommends imagemagick) || true; fi
       - name: Exercise the runner-local test package on Android 14
         run: |
           set -euo pipefail

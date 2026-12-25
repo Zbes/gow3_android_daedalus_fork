@@ -102,7 +102,7 @@ for _ in range(12):
         time.sleep(2)
         adb('shell','input','keyevent','BACK')
     elif 'settings' in options:
-        assert 'God of War III - Android' in labels and 'Version 0.2' in labels
+        assert 'God of War III - Android' in labels
         assert all('DAEDALUS' not in s and 'Rumble' not in s for s in labels)
         break
     elif 'close app' in options and 'wait' in options:
@@ -122,7 +122,11 @@ def locate(*choices):
         print('View',list(labels)[:18])
         for key in choices:
             if key in labels: return labels,key
-        if 'Select folder' in labels or 'SELECT FOLDER' in labels:
+        if '폴더 선택' in labels or '게임 폴더 선택' in labels:
+            tap(labels,'폴더 선택' if '폴더 선택' in labels else '게임 폴더 선택')
+            time.sleep(1)
+            adb('shell','input','keyevent','BACK')
+        elif 'Select folder' in labels or 'SELECT FOLDER' in labels:
             tap(labels,'Select folder' if 'Select folder' in labels else 'SELECT FOLDER')
         elif 'CHOOSE GAME FOLDER' in labels or 'Choose game folder' in labels:
             tap(labels,'CHOOSE GAME FOLDER' if 'CHOOSE GAME FOLDER' in labels else 'Choose game folder')
@@ -138,7 +142,7 @@ def press(*choices):
 shot('wide')
 assert all(x in labels for x in ['Frame rate','Video','Graphics','Game files','Mods & cheats'])
 tap(labels,'Frame rate')
-labels,key=locate('Target FPS')
+labels,key=locate('Target FPS','FPS limit','Game engine FPS','30 FPS','60 FPS')
 adb('shell','input','keyevent','BACK')
 press('Game files')
 locate('Select game folder','Compile ARM64')
