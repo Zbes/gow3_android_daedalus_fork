@@ -4,7 +4,7 @@
 
 An unofficial Android port of **God of War III Remastered** with support for the Korean edition (`CUSA01741`). The app compiles the game code to ARM64 on your device and runs it with Bionic and Vulkan.
 
-**[Download the 0.29 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.29/gow3-android-port-0.29.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.29) · [0.29 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.29)
+**[Download the 0.40 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.40/gow3-android-port-0.40.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.40) · [0.40 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.40)
 
 Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
@@ -31,7 +31,9 @@ For quick access after the first launch, turn on **Settings → Launch directly 
 
 Press a button on the desired controller, then select **Settings → Test gamepad vibration**. After the first USB permission prompt, run the test again. Rumble goes to the external controller.
 
-Since 0.27, the app uses SDL3 face positions. Bottom, right, left and top correspond to ×, ○, □ and △. The old global swap is ignored. Press a controller button and use **Swap Square/Triangle** in the side menu for a manual override. Android controllers have separate settings, with one additional profile for USB XInput.
+Since 0.27, the app uses SDL3 face positions. Bottom, right, left and top correspond to ×, ○, □ and △. The old global swap is ignored. Press a controller button and use **Swap Square/Triangle** in the side menu for a manual override. Android and direct USB input use separate profiles.
+
+Open **Settings → Gamepad button mapping**. Choose a connected pad, then a source button and a new action. The assignments swap. Select **Save**, or **Reset SDL → Save** to restore the default layout. The 14 digital controls include the D-pad. Analog triggers and stick axes stay unchanged. For direct USB input, choose the USB entry. Controllers sharing the same USB protocol, vendor ID and product ID share a profile.
 
 The app combines continuous wired stick and trigger changes, keeps button and direction transitions in order and clears pending input when the controller disconnects.
 
@@ -47,7 +49,18 @@ The app combines continuous wired stick and trigger changes, keeps button and di
 
 **BAT TEMP** shows battery temperature. **PWR** estimates whole-device power on battery. A counter-based estimate shows `…` while sampling. A dash means the device has no usable reading. **GPU %** indicates usage and **GAME %** is process-specific. **HEADROOM** indicates spare capacity. **MHz** and **CLK** indicate clock speed. Availability depends on the device.
 
-## What to check in 0.29
+## Check graphics patches
+
+1. Choose your game and update folders, then open **Patches → Check compatibility** on the Snapdragon ARM64 runtime. This checks local game files without starting the game.
+2. Choose compatible effects individually. All seven optional effects start off for CUSA01741. Existing settings for other editions remain separate.
+3. Restart the game. Use **Home → Game files → Compile ARM64** if prompted. The patch list distinguishes pending changes from effects applied on the last launch.
+
+Each switch can disable SSAO, motion blur, depth of field, bloom, soft particles or dynamic shadows, or request MSAA 1x for supported scene passes. Turning a disable switch on reduces that effect. The texture corruption fix has its own setting. Compatibility depends on the installed executable. Recheck after changing Korean game revisions. Other editions retain their existing settings and selection behavior.
+
+## Rendering and performance HUD
+
+- The renderer checks the pipeline warm-up queue at 4 ms intervals. Exact texture address searches inspect the starting page. General range searches are unchanged.
+- CPU usage appears as **CPU 25%**. **CLK** still labels frequency estimates.
 
 - **Korean edition CUSA01741** checks the installed game for a unique texture patch site when **Expand video arena** is on. The game memory limit increases from 5,056 to 7,104 MiB only after the site and memory checks pass. Otherwise it stays at 5,056 MiB. The original files stay intact.
 - If the patch plan changes, run **Compile ARM64** once from Home. Keep your saves and shader cache.
@@ -99,6 +112,6 @@ Open these controls under **Auto (recommended)**. All four default to on and app
 
 ## Project
 
-[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.29/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
+[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.40/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
 
 This independent project is unaffiliated with Sony Interactive Entertainment and Santa Monica Studio. Third-party components retain their respective licenses.
