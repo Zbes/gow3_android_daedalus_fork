@@ -61,17 +61,19 @@ jobs:
           after=entries('delivery')
           diff={n for n in before.keys()|after.keys() if before.get(n)!=after.get(n)}
           print('Signing metadata difference:',sorted(diff)[:12],len(diff))
-          # Android apksig can strip a stale JAR manifest from an input signed
-          # using the SDK test certificate. No application entry may change.
-          if diff=={'META-INF/MANIFEST.MF'}:
-              for d in ['input','delivery']:
-                  with zipfile.ZipFile(d+'/gow3-android-port-0.1.apk') as archive:
-                      if 'META-INF/MANIFEST.MF' in archive.namelist():
-                          m=archive.read('META-INF/MANIFEST.MF')
-                          print(d,'JAR manifest',len(m),m[:95])
-                          assert m.startswith(b'Manifest-Version: 1.0')
-          else:
-              assert not diff,diff
+          # The test build also contains v1 JAR metadata. The release targets
+          # API 30+ with v3 and must not contain the CI test signature.
+          legacy={'META-INF/TEST.SF','META-INF/TEST.RSA','META-INF/MANIFEST.MF'}
+          assert not {'META-INF/TEST.SF','META-INF/TEST.RSA'}.intersection(after)
+          assert diff.issubset(legacy),diff
+          assert not (after.keys()-before.keys())
+          for d in ['input','delivery']:
+              with zipfile.ZipFile(d+'/gow3-android-port-0.1.apk') as archive:
+                  if 'META-INF/MANIFEST.MF' in archive.namelist():
+                      m=archive.read('META-INF/MANIFEST.MF')
+                      print(d,'JAR manifest',len(m),m[:70])
+                      assert m.startswith(b'Manifest-Version: 1.0')
+          assert before['AndroidManifest.xml']==after['AndroidManifest.xml']
           print('PASS: all APK application entries byte-identical after release signing')
           PY
           (cd delivery && sha256sum gow3-android-port-0.1.apk | tee SHA256SUMS)
