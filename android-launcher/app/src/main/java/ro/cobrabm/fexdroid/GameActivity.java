@@ -89,6 +89,8 @@ public final class GameActivity extends Activity {
     private SaveListPanel saveList;
     private SurfaceView surface;
     private View scrim, handle;
+    private LinearLayout handleItem;
+    private static final String HANDLE_OPACITY="drawer_handle_opacity";
     private LinearLayout drawer;
     private LinearLayout drawerItems;
     private TextView status;
@@ -285,7 +287,8 @@ public final class GameActivity extends Activity {
                 : getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("performance_hud",false));
 
         handle=new View(this);
-        GradientDrawable grip=new GradientDrawable(); grip.setColor(0xb287deff); grip.setCornerRadius(dp(4));
+        GradientDrawable grip=new GradientDrawable(); grip.setColor(0xff87deff); grip.setCornerRadius(dp(4));
+        handle.setAlpha(handleOpacity()/100f);
         handle.setBackground(grip); handle.setContentDescription(UiText.get(this,"Open game menu"));
         screen.addView(handle,frame(dp(4),dp(44),Gravity.LEFT|Gravity.CENTER_VERTICAL));
         handle.setOnClickListener(v -> openDrawer());
@@ -377,6 +380,8 @@ public final class GameActivity extends Activity {
             }
         });
 
+        handleItem=menuItem("ic_tune",getString(R.string.drawer_opacity),"",this::chooseHandleOpacity);
+
         // GSR2 is currently a spatial-only filter. Hide temporal/stage
         // capture controls: they cannot complete a temporal history capture
         // and must not mislead the user. Their diagnostic code is retained
@@ -419,6 +424,57 @@ public final class GameActivity extends Activity {
         drawer.addView(swipe,new LinearLayout.LayoutParams(-1,-2));
         screen.addView(drawer,frame(Math.min(dp(352),getResources().getDisplayMetrics().widthPixels),-1,Gravity.LEFT));
         setContentView(screen);
+    }
+
+    private int handleOpacity() {
+        int value=getSharedPreferences("gow3",MODE_PRIVATE).getInt(HANDLE_OPACITY,70);
+        return Math.max(0,Math.min(value,100));
+    }
+
+    private void chooseHandleOpacity() {
+        LinearLayout box=new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24),dp(12),dp(24),dp(14));
+        LinearLayout preview=new LinearLayout(this);
+        preview.setGravity(Gravity.CENTER_VERTICAL);
+        View swatch=new View(this);
+        GradientDrawable grip=new GradientDrawable();
+        grip.setColor(0xff87deff);
+        grip.setCornerRadius(dp(4));
+        swatch.setBackground(grip);
+        preview.addView(swatch,new LinearLayout.LayoutParams(dp(4),dp(44)));
+        TextView percent=text("",19,ConsoleUi.ICE);
+        percent.setPadding(dp(16),0,0,0);
+        preview.addView(percent);
+        box.addView(preview);
+        android.widget.SeekBar bar=new android.widget.SeekBar(this);
+        bar.setMax(100);
+        bar.setKeyProgressIncrement(5);
+        bar.setContentDescription(getString(R.string.drawer_opacity));
+        bar.setMinHeight(dp(48));
+        int start=handleOpacity();
+        bar.setProgress(start);
+        swatch.setAlpha(start/100f);
+        percent.setText(start+"%");
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar slider,int value,boolean user) {
+                swatch.setAlpha(value/100f);
+                percent.setText(value+"%");
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar slider) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar slider) {}
+        });
+        box.addView(bar,new LinearLayout.LayoutParams(-1,dp(52)));
+        box.addView(text(getString(R.string.drawer_opacity_hint),14,ConsoleUi.SECONDARY));
+        ConsoleUi.dialog(this).setTitle(getString(R.string.drawer_opacity)).setView(box)
+            .setNegativeButton(getString(R.string.popup_cancel),null)
+            .setPositiveButton(getString(R.string.popup_apply),(dialog,which) -> {
+                int value=bar.getProgress();
+                getSharedPreferences("gow3",MODE_PRIVATE).edit().putInt(HANDLE_OPACITY,value).apply();
+                handle.setAlpha(value/100f);
+                setDetail(handleItem,value+"%");
+            }).show();
+        bar.requestFocus();
     }
 
     private void chooseControllerStyle() {
@@ -533,6 +589,7 @@ public final class GameActivity extends Activity {
     }
 
     private void refreshDrawer() {
+        setDetail(handleItem,handleOpacity()+"%");
         setDetail(displayModeItem,"1".equals(setting("android_fullscreen")) ? "Stretch to fill" : "Centered 16:9");
         /* gameSettingsItem / cheatsItem 的摘要随上面两个入口一起注释掉了（接回来时一起放开）。
         java.util.List<String> game=new java.util.ArrayList<>();
@@ -756,7 +813,14 @@ public final class GameActivity extends Activity {
             if (rumble!=null) env.put("GOW3_PAD_RUMBLE_SOCKET",rumble.path());
             if (pad!=null && pad.page!=null) env.put("GOW3_PAD_PAGE",pad.page.prepareReader());
             if (saveList!=null) env.put("GOW3_ANDROID_SAVE_LIST",BASE+"/save-list.ui");
-            if (lsfg4()) env.put("GOW3_PORT_LSFG4","1");
+            if (lsfg4()) {
+                env.put("GOW3_PORT_LSFG4","1");
+                int multiplier=getSharedPreferences("gow3",MODE_PRIVATE).getInt("framegen_multiplier",0);
+                int source=HudConfig.load(new File(BASE,"gow3.ini")).targetFps;
+                int depth=FpsSelection.queuedFrames(source,multiplier,maxDisplayHz(),true);
+                env.put("GOW3_LSFG_FRAMES",String.valueOf(depth));
+                env.put("GOW3_LSFG_STATS","1");
+            }
             env.put("GOW3_DISPLAY_HZ",String.valueOf(Math.round(getWindowManager().getDefaultDisplay().getRefreshRate())));
             return b.start();
         }
@@ -906,6 +970,17 @@ public final class GameActivity extends Activity {
         SurfaceHolder h=pendingHolder!=null ? pendingHolder : surface.getHolder();
         pendingHolder=null;
         startRuntime(h);
+    }
+
+    private float maxDisplayHz() {
+        android.view.Display display=getWindowManager().getDefaultDisplay();
+        android.view.Display.Mode active=display.getMode();
+        float peak=display.getRefreshRate();
+        for (android.view.Display.Mode mode:display.getSupportedModes()) {
+            if (mode.getPhysicalWidth()==active.getPhysicalWidth() &&
+                mode.getPhysicalHeight()==active.getPhysicalHeight()) peak=Math.max(peak,mode.getRefreshRate());
+        }
+        return peak;
     }
 
     private int surfaceRequest=-1, requestDisplay=-1, requestWidth=-1, requestHeight=-1;

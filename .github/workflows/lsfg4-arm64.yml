@@ -57,6 +57,24 @@ jobs:
           curl -fsSL --retry 4 --max-time 240 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.24/gow3-android-port-0.24.apk' -o /tmp/prev.apk
           echo '06914fea851d19fe67f7ad339233cc41a167fdacc323411e9a4391a5b993e0ba  /tmp/prev.apk' | sha256sum -c -
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 30 --print-certs /tmp/prev.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574'
+          python3 - <<'PY'
+          import io, tarfile, zipfile
+          with zipfile.ZipFile('/tmp/prev.apk') as apk:
+              data = apk.read('assets/runtime.payload')
+              with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as package:
+                  start = package.extractfile('gow3port/run-bionic.sh').read()
+                  assert b'GOW3_LSFG_SYNC=host' in start
+                  assert b'unset GOW3_LSFG_FRAMES' not in start
+                  wanted = {b'GOW3_LSFG_FRAMES', b'GOW3_LSFG_STATS', b'framegen.stats'}
+                  for member in package.getmembers():
+                      if not member.isfile() or '/arm64/' not in member.name or member.size<100000: continue
+                      blob = package.extractfile(member).read()
+                      if blob[:4]==b'\x7fELF':
+                          wanted={key for key in wanted if key not in blob}
+                          if not wanted: break
+                  if wanted: raise SystemExit("Unsupported LSFG controls: "+str(wanted))
+          print('PASS: packaged ARM64 renderer contains live LSFG frame depth, telemetry and host fence support')
+          PY
           cp /tmp/prev.apk out/port-0.24.apk
           echo "GOW3_UI_ONLY=1" >> "$GITHUB_ENV"
       - name: Build and test the APK

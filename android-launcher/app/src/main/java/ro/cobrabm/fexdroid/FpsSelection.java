@@ -36,5 +36,12 @@ public final class FpsSelection {
         return multiplier>=2 && multiplier<=4 ? Math.min(240,source*multiplier) : source;
     }
 
+    // LSFG 4 waits for both copy and generation on the host. Let the next
+    // game frame start during these waits on high refresh displays. The
+    // presenter still owns all fences. Never remove the queue bound.
+    static int queuedFrames(int source,int multiplier,float maxHz,boolean lsfg4) {
+        return lsfg4 && source==60 && (multiplier==2 || multiplier==0) && maxHz>=119f ? 2 : 1;
+    }
+
     private FpsSelection() {}
 }

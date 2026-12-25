@@ -344,7 +344,7 @@
     <string name="fps_recovered">이 게임 버전에서 %1$d FPS 패치를 확인할 수 없어 60 FPS로 변경했습니다.</string>
     <string name="fg_rates">원본 %1$.1f + 생성 %2$.1f → 출력 %3$.1f FPS</string>
     <string name="fg_wait">생성 프레임 측정 대기 중</string>
-    <string name="fg_target_hint">120Hz에서 원본이 30 FPS라면 4배, 60 FPS라면 2배로 120 FPS를 목표로 합니다. 실제 표시량은 성능과 화면 주사율에 따라 달라집니다.</string>
+    <string name="fg_target_hint">60 FPS와 LSFG 2배로 120 FPS 출력을 목표로 합니다. 원본이 60에 못 미치면 모션 흐름 값을 낮춰 보세요. 실제 표시량은 기기 성능과 주사율에 따라 달라집니다.</string>
     <string name="rumble_test">게임패드 진동 테스트</string>
     <string name="rumble_sent">%1$s에 진동 명령을 보냈습니다.</string>
     <string name="rumble_unavailable">진동 가능한 외장 패드를 찾지 못했습니다. 키시 V3 Pro는 HID 모드도 확인하세요.</string>
@@ -405,4 +405,6 @@
     <string name="hud_game">GAME</string>
     <string name="hud_battery">BAT TEMP</string>
     <string name="hud_power">PWR</string>
+    <string name="drawer_opacity">메뉴 손잡이 불투명도</string>
+    <string name="drawer_opacity_hint">0%로 숨겨도 화면 왼쪽 가장자리에서 안으로 밀면 메뉴가 열립니다.</string>
 </resources>

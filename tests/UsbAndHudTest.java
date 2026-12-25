@@ -92,6 +92,12 @@ final class UsbAndHudTest {
         assert first.usage(last,100000000)==-1;
         assert last.usage(new PerfHudMetrics.EngineTime("other",0,1),100000000)==-1;
         System.out.println("PASS: Android discharge current, energy and charge windows, KGSL and per-client DRM");
+        assert FpsSelection.queuedFrames(60,2,119.88f,true)==2;
+        assert FpsSelection.queuedFrames(60,0,165,true)==2;
+        assert FpsSelection.queuedFrames(60,2,90,true)==1;
+        assert FpsSelection.queuedFrames(30,2,120,true)==1;
+        assert FpsSelection.queuedFrames(60,2,120,false)==1;
+        assert FpsSelection.queuedFrames(60,4,165,true)==1;
         assert FpsSelection.outputTarget(30,2)==60 && FpsSelection.outputTarget(60,2)==120;
         assert FpsSelection.outputTarget(30,4)==120 && FpsSelection.outputTarget(60,0)==60;
         assert FpsSelection.rejected("ValueError: FPS: requested 120 FPS but the regional 120 FPS patch was not validated; select 60 FPS or a compatible game revision")==120;

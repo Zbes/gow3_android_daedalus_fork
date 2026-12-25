@@ -384,7 +384,7 @@
     <string name="fps_recovered">Could not verify the %1$d FPS patch for this revision. Switched to 60 FPS.</string>
     <string name="fg_rates">Source %1$.1f + generated %2$.1f → output %3$.1f FPS</string>
     <string name="fg_wait">Waiting for generated frame measurements</string>
-    <string name="fg_target_hint">On a 120 Hz display, try 4× at 30 source FPS or 2× at 60 for a 120 FPS target. Actual display depends on performance and refresh rate.</string>
+    <string name="fg_target_hint">For 120 FPS output, select 60 FPS and LSFG 2×. If the source falls below 60, try a lower motion flow scale. Actual display depends on performance and refresh rate.</string>
     <string name="rumble_test">Test gamepad vibration</string>
     <string name="rumble_sent">Vibration sent to %1$s</string>
     <string name="rumble_unavailable">No external gamepad vibration detected. For Kishi V3 Pro, try HID mode.</string>
@@ -445,4 +445,6 @@
     <string name="hud_game">GAME</string>
     <string name="hud_battery">BAT TEMP</string>
     <string name="hud_power">PWR</string>
+    <string name="drawer_opacity">Menu handle opacity</string>
+    <string name="drawer_opacity_hint">At 0% the handle is hidden. Swipe in from the left edge to open the menu.</string>
 </resources>

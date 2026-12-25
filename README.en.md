@@ -38,6 +38,7 @@ The app combines continuous wired stick and trigger changes, keeps button and di
 | Quick menu | Swipe in from the left edge to adjust the display, graphics, frame generation and touch controls. |
 | Confirm and return | Select with A / Cross and go back with B / Circle. |
 | Save and load | Choose a slot using the D-pad or left stick, or tap the slot directly. The save screen supports Korean text. |
+| Menu handle | Adjust **Menu handle opacity** from 0 to 100% in the side menu. At 0% you can still swipe in from the left edge. |
 | Performance HUD | Enable the HUD in Settings. Open the quick menu and set the horizontal anchor to center and the vertical anchor to top. |
 
 **BAT TEMP** shows battery temperature. **PWR** estimates whole-device power on battery. A counter-based estimate shows `…` while sampling. A dash means the device has no usable reading. **GPU %** indicates usage and **GAME %** is process-specific. **HEADROOM** indicates spare capacity. **MHz** and **CLK** indicate clock speed. Availability depends on the device.
@@ -53,7 +54,7 @@ The app combines continuous wired stick and trigger changes, keeps button and di
 
 **Using a 120 Hz display**
 
-- Leave the engine at 60 FPS. At 60 source FPS, 2× targets 120 FPS. At 30 source FPS, 2× targets 60 and 4× targets 120. Higher multipliers increase GPU work.
+- Leave the engine at 60 FPS. At 60 source FPS, 2× targets 120 FPS. At 30 source FPS, 2× targets 60. On displays supporting at least 120 Hz, starting LSFG 4.0 at 2× allows two source frames in flight. If the source rate falls below 60 FPS, try lowering motion flow scale.
 - Engine settings of **120 or 240 FPS** require a verified patch for your game revision. The app notifies you and returns to 60 FPS when patch validation fails. You can target 120 FPS with LSFG without a 120 FPS engine patch.
 - The HUD shows `30+30→60` for 30 source frames plus 30 generated frames per second. Open **Frame generation** during play to see the measured rates and display refresh. The panel may show fewer frames depending on performance and refresh rate.
 
