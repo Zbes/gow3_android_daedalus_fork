@@ -104,8 +104,15 @@ def main():
     if a.rumble:
         if not a.dual_release or 'android.permission.VIBRATE' not in badging:
             raise ValueError('Missing dual release or gamepad vibration permission')
-        package += '.rumble.usb'
-    version = '3.0.0 - Bionic' if a.dual_release else '2.1.8-bionic'
+        package = 'com.gow3.android.port'
+        if "application: label='God of War III - Android'" not in badging:
+            raise ValueError('Unexpected Android app label')
+        configs = subprocess.check_output([a.aapt,'dump','configurations',str(a.apk)],text=True)
+        labels = [c.strip().split('-')[0] for c in configs.splitlines()]
+        if 'ko' not in labels or 'pt' in labels or 'zh' in labels:
+            raise ValueError('Unexpected language resources')
+        print('Port 0.1 name and English/Korean resources verified')
+    version = '0.1' if a.rumble else '3.0.0 - Bionic' if a.dual_release else '2.1.8-bionic'
     for expected in [f"name='{package}'","sdkVersion:'30'","targetSdkVersion:'28'",
                      "native-code: 'arm64-v8a'",f"versionName='{version}'"]:
         if expected not in badging:raise ValueError('APK identity mismatch: '+expected)
@@ -113,7 +120,8 @@ def main():
         apk.getinfo('lib/arm64-v8a/libgow3present.so')
         validate_payload(apk.read('assets/runtime.payload'),apk.read('assets/runtime.sha256').decode(),native_only=a.ubo_test or a.dual_release)
         if a.dual_release:
-            if "versionCode='2010839'" not in badging or 'Daedalus UB2 Test' in badging:
+            code = 1 if a.rumble else 2010839
+            if f"versionCode='{code}'" not in badging or 'Daedalus UB2 Test' in badging:
                 raise ValueError('Release version or app label mismatch')
             apk.getinfo('lib/arm64-v8a/libgow3present_mali.so')
             validate_payload(apk.read('assets/runtime.mali.payload'),apk.read('assets/runtime.mali.sha256').decode(),native_only=True,application_id='com.gow3.android.bionic.malitest')

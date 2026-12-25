@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">God of War III — Daedalus Fork</string>
+    <string name="app_name">God of War III - Android</string>
 
     <!-- 品牌与关键动作按钮：双语同值，不翻译 -->
     <string name="title_god_of_war_iii">GOD OF WAR III</string>
@@ -98,13 +98,11 @@
     <!-- 帧生成卡片 -->
 
     <!-- About 页 -->
-    <string name="about_title">God of War III — Daedalus Fork</string>
+    <string name="about_title">God of War III - Android</string>
     <string name="about_version_fmt">Version %1$s</string>
-    <string name="about_description">Daedalus fork of God of War III Remastered for Android, maintained by erickmendes22. Uses an Android/Bionic runtime. Base project: zFitness and contributors.</string>
+    <string name="about_description">Android ARM64 launcher for God of War III Remastered, based on Daedalus Bionic 3.0.0. Game files are not included.</string>
     <string name="about_third_party_licenses">Third-party licenses</string>
     <string name="language_setting">Language</string>
-    <string name="language_follow_system">Follow system</string>
-    <string name="language_zh">简体中文</string>
     <string name="language_en">English</string>
 
     <!-- 存档卡片 -->
@@ -125,22 +123,22 @@
     <string name="log_export_footer">Exporting only reads the runtime log files; it never modifies them or grabs the system logcat.</string>
 
     <!-- 联系卡片 -->
-    <string name="contact_title">AUTHOR &amp; SUPPORT</string>
-    <string name="contact_author_label">Fork and modifications</string>
+    <string name="contact_title">CREDITS</string>
+    <string name="contact_author_label">Daedalus fork</string>
     <string name="contact_qq_label">QQ group</string>
     <string name="contact_telegram_label">Telegram</string>
     <string name="contact_open">OPEN</string>
     <string name="copied_fmt">%1$s copied</string>
     <string name="contact_qq_not_installed">QQ not installed, group number copied</string>
     <string name="contact_no_app_fmt">No app can open %1$s</string>
-    <string name="contact_description">Bug reports, crashes and feature requests are all welcome — attach the exported logs when you report an issue so it can be reproduced.</string>
+    <string name="contact_description">Thanks to the Android port and Bionic contributors. Kishi HID feedback is based on rumblebridge by Mokomis.</string>
 
     <!-- GitHub 卡片 -->
     <string name="github_title">GITHUB</string>
-    <string name="github_star_label">Star us</string>
-    <string name="github_star_description">Enjoying the project? Give it a star to support development.</string>
-    <string name="github_issue_label">Issues &amp; feedback</string>
-    <string name="github_issue_description">Report bugs, crashes or feature requests on the Issues page.</string>
+    <string name="github_star_label">Source code</string>
+    <string name="github_star_description">View the source and build instructions for this version.</string>
+    <string name="github_issue_label">Releases</string>
+    <string name="github_issue_description">Download the latest APK from GitHub.</string>
     <string name="github_open">OPEN</string>
 
     <!-- Mods 页 -->
@@ -191,7 +189,6 @@
     <string name="folder_choose_update">CHOOSE UPDATE FOLDER</string>
     <string name="folder_choose_game">CHOOSE GAME FOLDER</string>
     <string name="no_folder_picker_fmt">No folder picker: %1$s</string>
-    <string name="language_pt">Português (Brasil)</string>
     <string name="pkg_install">Install PKG</string>
     <string name="pkg_update">Install update PKG</string>
     <string name="setup_title">Set up God of War III</string>
@@ -220,7 +217,7 @@
     <string name="fps_size_200" formatted="false">200%</string>
     <string name="fps_size_250" formatted="false">250%</string>
     <string name="fps_size_300" formatted="false">300%</string>
-    <string name="contact_base_label">Base project</string>
+    <string name="contact_base_label">Original Android port</string>
     <string name="contact_youtube_label">YouTube</string>
     <string name="param_anisotropy">Anisotropic filtering</string>
     <string name="param_option_game_default">Game default</string>

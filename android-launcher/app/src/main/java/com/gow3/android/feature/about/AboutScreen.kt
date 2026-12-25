@@ -138,16 +138,14 @@ internal fun AboutScreen(
     }
 }
 
-/** 语言 / Language 设置：跟随系统 / 简体中文 / English，切换后由调用方持久化并重建。 */
+/** English is the default even on devices configured for another locale. */
 @Composable
 internal fun LanguageSetting(onChange: (String) -> Unit) {
     val context = LocalContext.current
     val current = LanguageManager.read(context)
     val options = listOf(
-        R.string.language_follow_system to LanguageManager.FOLLOW_SYSTEM,
-        R.string.language_ko to LanguageManager.KO,
         R.string.language_en to LanguageManager.EN,
-        R.string.language_pt to LanguageManager.PT,
+        R.string.language_ko to LanguageManager.KO,
     )
     Column(
         modifier = Modifier

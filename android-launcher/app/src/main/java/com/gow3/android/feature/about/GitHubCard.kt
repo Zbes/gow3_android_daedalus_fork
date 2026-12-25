@@ -28,10 +28,10 @@ import com.gow3.android.R
 import com.gow3.android.ui.components.ActionButton
 import com.gow3.android.ui.components.LauncherColors
 
-private const val GITHUB_URL = "https://github.com/erickmendes22/gow3_android_daedalus_fork"
-private const val ISSUES_URL = "https://github.com/erickmendes22/gow3_android_daedalus_fork/issues"
+private const val GITHUB_URL = "https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.1"
+private const val RELEASES_URL = "https://github.com/Zbes/gow3_android_daedalus_fork/releases"
 
-/** 求 Star 与问题反馈，跳转到作者的 GitHub 仓库 / Issues 页面。 */
+/** Use this port's source tag and published Android builds. */
 @Composable
 internal fun GitHubCard() {
     val context = LocalContext.current
@@ -69,7 +69,7 @@ internal fun GitHubCard() {
                 description = stringResource(R.string.github_issue_description),
                 action = stringResource(R.string.github_open),
             ) {
-                openGitHub(context, ISSUES_URL)
+                openGitHub(context, RELEASES_URL)
             }
         }
     }

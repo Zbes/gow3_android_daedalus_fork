@@ -32,13 +32,19 @@ android {
                 manifestPlaceholders["appLabel"] = "God of War III — Daedalus Fork"
                 // Install beside the upstream build without touching its saves or signature.
                 if (providers.gradleProperty("gow3Rumble").orNull == "true") {
-                    applicationIdSuffix = ".rumble.usb"
-                    manifestPlaceholders["appLabel"] = "God of War III — HID + XInput"
+                    applicationId = "com.gow3.android.port"
+                    versionCode = 1
+                    versionName = "0.1"
+                    manifestPlaceholders["appLabel"] = "@string/app_name"
                 }
             }
         }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    androidResources {
+        localeFilters += listOf("en", "ko")
     }
 
     buildTypes {

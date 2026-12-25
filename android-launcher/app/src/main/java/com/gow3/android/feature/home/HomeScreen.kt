@@ -97,9 +97,10 @@ internal fun HomeScreen(
         return true
     }
     ScreenColumn {
-        Text(stringResource(R.string.title_god_of_war_iii), color = LauncherColors.textPrimary,
+        Text(stringResource(R.string.app_name), color = LauncherColors.textPrimary,
             fontFamily = FontFamily.Serif, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Text("DAEDALUS · " + (context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""), color = LauncherColors.gold,
+        Text(stringResource(R.string.about_version_fmt,
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""), color = LauncherColors.gold,
             fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {

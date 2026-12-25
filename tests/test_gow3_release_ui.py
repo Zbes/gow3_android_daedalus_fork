@@ -35,8 +35,7 @@ class ReleaseUI(unittest.TestCase):
             names=[node.get('name') for node in nodes]
             self.assertEqual(len(names),len(set(names)),folder)
             return {node.get('name'):node.text or '' for node in nodes}
-        en,pt=strings('values'),strings('values-pt-rBR')
-        self.assertEqual(set(en),set(pt))
+        en=strings('values')
         ko=strings('values-ko')
         self.assertEqual(set(en),set(ko))
         self.assertEqual(ko['language_ko'],'한국어')
@@ -44,15 +43,27 @@ class ReleaseUI(unittest.TestCase):
         self.assertEqual(ko['nav_settings'],'설정')
         for key in en:
             fmt=lambda s:sorted(re.findall(r'%\d+\$[dsf]',s))
-            self.assertEqual(fmt(en[key]),fmt(pt[key]),key)
             self.assertEqual(fmt(en[key]),fmt(ko[key]),key)
-        self.assertEqual(pt['controller_style_classic'],'Clássico')
-        self.assertEqual(pt['controller_style_actions'],'Ações')
-        self.assertEqual(pt['popup_cheats_title'],'Trapaças')
-        self.assertEqual(pt['home_vsync_on'],'VSync ativado')
-        self.assertIn('ARM64',pt['settings_direct_game_desc'])
+        for lang in (en,ko):
+            self.assertEqual(lang['app_name'],'God of War III - Android')
+            self.assertEqual(lang['about_title'],lang['app_name'])
+            self.assertEqual(lang['language_en'],'English')
+            self.assertEqual({k for k in lang if k.startswith('language_')},
+                             {'language_en','language_ko','language_setting'})
+            self.assertIn('ARM64',lang['settings_direct_game_desc'])
+        self.assertEqual(ko['controller_style_classic'],'클래식')
+        about=(JAVA/'com/gow3/android/feature/about/AboutScreen.kt').read_text()
+        self.assertEqual(re.findall(r'R\.string\.language_(\w+) to LanguageManager',about),['en','ko'])
+        home=(JAVA/'com/gow3/android/feature/home/HomeScreen.kt').read_text()
+        self.assertNotIn('DAEDALUS',home)
+        self.assertIn('R.string.app_name',home)
+        self.assertIn('R.string.about_version_fmt',home)
+        contact=(JAVA/'com/gow3/android/feature/about/ContactCard.kt').read_text()
+        for name in ('erickmendes22', 'zFitness', 'ducvd89'):
+            self.assertIn(name,contact)
+            self.assertNotIn(name,home)
         language=(JAVA/'com/gow3/android/data/LanguageManager.kt').read_text()
-        self.assertIn('getString(KEY_LANGUAGE, FOLLOW_SYSTEM)',language)
+        self.assertIn('getString(KEY_LANGUAGE, EN)',language)
         self.assertIn('else Locale.ENGLISH',language)
     def test_release_appearance_and_real_notices(self):
         theme=(JAVA/'com/gow3/android/ui/theme/Theme.kt').read_text()

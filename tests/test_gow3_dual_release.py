@@ -14,6 +14,7 @@ class DualRelease(unittest.TestCase):
         prep=(FEX/'Arm64Preparation.java').read_text()
         self.assertIn('maliRuntime=!adrenoCandidate() && maliCandidate()',manager)
         self.assertIn('if (!isUb2(context)) return false;',manager)
+        self.assertIn('"com.gow3.android.port".equals(name)',manager)
         for suffix in ('', '.rumble', '.rumble.usb'):
             self.assertIn('"com.gow3.android.bionic.ub2'+suffix+'".equals(name)',manager)
         self.assertIn('mali ? "runtime.mali" : "runtime"',installer)
@@ -29,6 +30,9 @@ class DualRelease(unittest.TestCase):
         hud=(FEX/'PerfHudOverlay.java').read_text()
         self.assertIn('applicationId = "com.gow3.android.bionic.ub2"',g)
         self.assertIn('versionCode = 2010839',g)
+        self.assertIn('applicationId = "com.gow3.android.port"',g)
+        self.assertIn('versionName = "0.1"',g)
+        self.assertIn('localeFilters += listOf("en", "ko")',g)
         self.assertIn('versionName = "3.0.0 - Bionic"',g)
         self.assertNotIn('Daedalus UB2 Test',g)
         self.assertIn('vertical == 0 ? 0f',hud)

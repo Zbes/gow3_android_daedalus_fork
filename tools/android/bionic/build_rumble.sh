@@ -46,16 +46,17 @@ bash android-launcher/gradlew -p android-launcher :app:assembleRelease :app:test
     -Pgow3Bionic=true -Pgow3BionicUboTest=true -Pgow3Rumble=true \
     -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --no-daemon --max-workers=2
 mkdir -p out/rumble-delivery
-apk=out/rumble-delivery/Daedalus-3.0.0-HID-XInput-KO-arm64.apk
+apk=out/rumble-delivery/gow3-android-port-0.1.apk
 "$bt/zipalign" -P 16 -f 4 android-launcher/app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk out/aligned.apk
 # Disposable test signature. Never retain or publish a keystore or its password.
 export KEY_PASS="$(openssl rand -hex 24)"
 keytool -genkeypair -keystore "$RUNNER_TEMP/test.p12" -storetype PKCS12 \
     -storepass:env KEY_PASS -alias test -keyalg RSA -keysize 3072 -validity 3650 \
-    -dname "CN=Daedalus Rumble Test"
+    -dname "CN=God of War III Android CI"
 "$bt/apksigner" sign --ks "$RUNNER_TEMP/test.p12" --ks-pass env:KEY_PASS \
     --v4-signing-enabled false --out "$apk" out/aligned.apk
 "$bt/apksigner" verify --verbose --print-certs "$apk"
+sha256sum "$bt/lib/apksigner.jar"
 "$bt/zipalign" -P 16 -c 4 "$apk"
 python3 "$base/validate_apk.py" "$apk" --aapt "$bt/aapt" --dual-release --rumble
 python3 "$base/rumble_payload.py" verify "$apk"

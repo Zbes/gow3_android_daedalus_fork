@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class GameLanguageTests(unittest.TestCase):
-    def test_english_and_portuguese_menu_and_game_language(self):
+    def test_english_default_and_opt_in_korean_keep_game_language(self):
         java = shutil.which('java') or '/usr/lib/jvm/java-17-openjdk-amd64/bin/java'
         if not Path(java).exists():
             self.skipTest('Host JVM unavailable')
@@ -17,17 +17,6 @@ class GameLanguageTests(unittest.TestCase):
         if 'jdk.compiler@' not in modules.stdout:
             self.skipTest('JVM compiler module unavailable')
         sources = {
-            'android/content/res/Resources.java': '''package android.content.res;
-public class Resources {
- public static Resources getSystem() { return new Resources(); }
- public Configuration getConfiguration() { return new Configuration(); }
- public static class Configuration {
-  public Locales getLocales() { return new Locales(); }
- }
- public static class Locales {
-  public java.util.Locale get(int i) { return java.util.Locale.getDefault(); }
- }
-}''',
             'android/content/Context.java': '''package android.content;
 public class Context {
  public static final int MODE_PRIVATE=0;
@@ -46,44 +35,29 @@ import android.content.Context;
 public class LanguageTest {
  public static void main(String[] args) {
   java.util.Locale.setDefault(java.util.Locale.ENGLISH);
-  Context en=new Context(null), pt=new Context("pt");
+  Context en=new Context(null);
   Context ko=new Context("ko");
   assert UiText.get(ko,"Return to launcher").equals("런처로 돌아가기");
   assert UiText.get(ko,"On · Left / Top").equals("켜짐 · 왼쪽 / 위");
   assert UiText.get(ko,"GRAPHICS").equals("그래픽");
   assert UiText.gameLanguage(ko).equals("1");
-  java.util.Locale.setDefault(java.util.Locale.KOREAN);
-  assert UiText.get(new Context("system"),"Classic").equals("클래식");
-  assert UiText.get(new Context("en"),"Classic").equals("Classic");
-  java.util.Locale.setDefault(java.util.Locale.ENGLISH);
-  assert UiText.gameLanguage(en).equals("1");
-  assert UiText.gameLanguage(pt).equals("7");
+  assert UiText.get(ko,"Classic").equals("클래식");
   assert UiText.get(en,"Graphics settings").equals("Graphics settings");
-  assert UiText.get(pt,"Graphics settings").equals("Configurações gráficas");
-  assert UiText.get(pt,"GRAPHICS").equals("GRÁFICOS");
-  assert UiText.get(pt,"Resume game").equals("Continuar jogo");
-  assert UiText.get(pt,"Apply & restart").equals("Aplicar e reiniciar");
-  assert UiText.get(pt,"No upscaling · 120 FPS limit").equals("Sem ampliação · 120 FPS de limite");
-  assert UiText.get(pt,"Sharpness: 50%").equals("Nitidez: 50%");
-  assert UiText.get(pt,"720p").equals("720p");
-  assert UiText.get(pt,"Controller style").equals("Estilo do controle");
-  assert UiText.get(pt,"Actions").equals("Ações");
-  assert UiText.get(pt,"Classic").equals("Clássico");
-  assert UiText.get(pt,"On · Left / Top").equals("Ativado · Esquerda / Topo");
-  java.util.Locale.setDefault(new java.util.Locale("pt","BR"));
-  assert UiText.gameLanguage(new Context(null)).equals("7");
-  assert UiText.gameLanguage(new Context("system")).equals("7");
-  assert UiText.gameLanguage(new Context("en")).equals("1");
-  assert UiText.get(new Context("system"),"Classic").equals("Clássico");
-  java.util.Locale.setDefault(java.util.Locale.JAPANESE);
-  assert UiText.gameLanguage(new Context("system")).equals("1");
-  assert UiText.get(new Context("system"),"Classic").equals("Classic");
+  for (java.util.Locale device : new java.util.Locale[]{java.util.Locale.KOREAN,
+      java.util.Locale.ENGLISH, java.util.Locale.JAPANESE, new java.util.Locale("pt","BR")}) {
+   java.util.Locale.setDefault(device);
+   for (String saved : new String[]{null,"system","en","pt","zh","unknown"}) {
+    Context context=new Context(saved);
+    assert UiText.locale(context).equals(java.util.Locale.ENGLISH);
+    assert UiText.gameLanguage(context).equals("1");
+    assert UiText.get(context,"Classic").equals("Classic");
+   }
+   assert UiText.locale(ko).equals(java.util.Locale.KOREAN);
+   assert UiText.get(ko,"Classic").equals("클래식");
+  }
  }
 }''',
         }
-        sources['com/gow3/android/data/GameSfo.java'] = """package com.gow3.android.data;
-public class GameSfo { public static String portugueseLanguage(String game,String update) { return "7"; } }
-"""
         sources['ro/cobrabm/fexdroid/UiText.java'] = (ROOT / 'android-launcher/app/src/main/java/ro/cobrabm/fexdroid/UiText.java').read_text()
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)

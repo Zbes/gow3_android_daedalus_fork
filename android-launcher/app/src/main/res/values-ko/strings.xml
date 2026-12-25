@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">God of War III — Daedalus Fork</string>
+    <string name="app_name">God of War III - Android</string>
     <string name="title_god_of_war_iii">GOD OF WAR III</string>
     <string name="title_remastered">REMASTERED</string>
     <string name="launch_button">실행</string>
@@ -75,13 +75,11 @@
     <string name="param_desc_vsync">프레임을 화면 주사율에 맞춰 화면이 찢어지는 현상을 줄입니다. 화면이 찢어지거나 끊기지 않으면 켜 두세요.</string>
     <string name="param_desc_frames_queued">표시할 프레임을 몇 장 미리 준비할지 정합니다. 줄이면 입력 지연이 짧아지고, 늘리면 저사양 기기에서 더 부드러워질 수 있습니다.</string>
     <string name="param_desc_free_camera">카메라를 자유롭게 움직여 주변을 둘러볼 수 있는 테스트 기능입니다. 일반 플레이 시에는 꺼 두세요.</string>
-    <string name="about_title">God of War III — Daedalus Fork</string>
+    <string name="about_title">God of War III - Android</string>
     <string name="about_version_fmt">버전 %1$s</string>
-    <string name="about_description">erickmendes22가 관리하는 God of War III Remastered 안드로이드용 Daedalus 포크입니다. Android Bionic 런타임을 사용하며 zFitness와 기여자들의 프로젝트를 기반으로 합니다.</string>
+    <string name="about_description">God of War III Remastered를 실행하는 Android ARM64 앱입니다. Daedalus Bionic 3.0.0을 기반으로 합니다. 게임 파일은 포함되지 않습니다.</string>
     <string name="about_third_party_licenses">오픈소스 라이선스</string>
     <string name="language_setting">언어</string>
-    <string name="language_follow_system">시스템 설정</string>
-    <string name="language_zh">简体中文</string>
     <string name="language_en">English</string>
     <string name="save_data_title">세이브 데이터</string>
     <string name="saves_found">세이브 있음</string>
@@ -96,20 +94,20 @@
     <string name="log_description">문제 분석에 필요한 로그를 ZIP 파일로 내보냅니다. 게임 로그(android-game.log)는 앱 전용 폴더에 있습니다.</string>
     <string name="log_export">로그 내보내기</string>
     <string name="log_export_footer">게임 실행 로그만 읽어 내보냅니다. 로그를 변경하거나 시스템 로그를 수집하지 않습니다.</string>
-    <string name="contact_title">개발자 및 지원</string>
-    <string name="contact_author_label">포크 및 수정</string>
+    <string name="contact_title">원작자 및 기여자</string>
+    <string name="contact_author_label">Daedalus 포크</string>
     <string name="contact_qq_label">QQ 그룹</string>
     <string name="contact_telegram_label">텔레그램</string>
     <string name="contact_open">열기</string>
     <string name="copied_fmt">%1$s 복사됨</string>
     <string name="contact_qq_not_installed">QQ가 설치되어 있지 않아 그룹 번호를 복사했습니다.</string>
     <string name="contact_no_app_fmt">%1$s을(를) 열 앱이 없습니다.</string>
-    <string name="contact_description">버그, 강제 종료 또는 기능 제안을 보내주세요. 오류 재현을 위해 내보낸 로그를 함께 첨부해 주세요.</string>
+    <string name="contact_description">Android 포트와 Bionic 런타임에 참여한 모든 기여자에게 감사드립니다. 키시 HID 진동은 Mokomis의 rumblebridge를 참고했습니다.</string>
     <string name="github_title">GITHUB</string>
-    <string name="github_star_label">별표 남기기</string>
-    <string name="github_star_description">프로젝트가 마음에 들면 GitHub에서 별표로 응원해 주세요.</string>
-    <string name="github_issue_label">문제 신고 및 의견</string>
-    <string name="github_issue_description">GitHub 이슈에서 오류를 신고하거나 기능을 제안할 수 있습니다.</string>
+    <string name="github_star_label">프로젝트 소스</string>
+    <string name="github_star_description">이 버전의 소스 코드와 빌드 방법을 확인합니다.</string>
+    <string name="github_issue_label">릴리즈</string>
+    <string name="github_issue_description">GitHub에서 새 버전의 APK를 내려받습니다.</string>
     <string name="github_open">열기</string>
     <string name="mods_title">모드 및 패치</string>
     <string name="mods_description">게임 파일 모드와 외부 shadPS4 패치를 관리합니다.</string>
@@ -154,7 +152,6 @@
     <string name="folder_choose_update">업데이트 폴더 선택</string>
     <string name="folder_choose_game">게임 폴더 선택</string>
     <string name="no_folder_picker_fmt">폴더 선택 창을 열 수 없습니다. %1$s</string>
-    <string name="language_pt">Português (Brasil)</string>
     <string name="pkg_install">PKG 설치</string>
     <string name="pkg_update">업데이트 PKG 설치</string>
     <string name="setup_title">God of War III 설정</string>
@@ -183,7 +180,7 @@
     <string name="fps_size_200" formatted="false">200%</string>
     <string name="fps_size_250" formatted="false">250%</string>
     <string name="fps_size_300" formatted="false">300%</string>
-    <string name="contact_base_label">원본 프로젝트</string>
+    <string name="contact_base_label">원본 Android 포트</string>
     <string name="contact_youtube_label">YouTube</string>
     <string name="param_anisotropy">비등방성 필터링</string>
     <string name="param_option_game_default">게임 기본값</string>
