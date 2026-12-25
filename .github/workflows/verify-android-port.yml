@@ -1,94 +1,81 @@
-name: Publish verified Android Port 0.26
+name: Test public Android 0.26 download and update UI
 on:
   push:
     branches: [verify-port-0.26]
-    paths: ['.github/workflows/verify-android-port.yml']
-permissions: {}
+permissions:
+  contents: read
 jobs:
-  publish:
-    if: github.repository == 'Zbes/gow3_android_daedalus_fork' && github.actor == 'Zbes'
+  android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      actions: read
-      contents: write
+    timeout-minutes: 18
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          name: verified-port-0.26
-          github-token: ${{ github.token }}
-          run-id: 51812128975
-          path: delivery
-      - name: Verify the approved Android 0.26 binary and pinned signing identity
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-36 build-tools;36.0.0'
+      - name: Fetch the published release without credentials
         run: |
           set -euo pipefail
-          apk=delivery/gow3-android-port-0.26.apk
-          echo '07f41d117ada3f65bd2a4ebaa3a178b591f02baaa62ba67ea7ea7300e3c5752e  delivery/gow3-android-port-0.26.apk' | sha256sum -c -
-          (cd delivery && sha256sum -c SHA256SUMS)
           bt="$ANDROID_HOME/build-tools/36.0.0"
-          if ! test -x "$bt/apksigner"; then
-            bt="$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)")"
-          fi
-          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee /tmp/certs
+          echo "BT=$bt" >> "$GITHUB_ENV"
+          curl -fsSL --retry 4 --max-time 240 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.25/gow3-android-port-0.25.apk' -o /tmp/prev.apk
+          echo '4ddbce39d91542e7264c7e95fcbca60d19b40b955850fb24cd43ef1bc30a7d7f  /tmp/prev.apk' | sha256sum -c -
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 30 --print-certs /tmp/prev.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574'
+          curl -LsS --max-time 30 -D /tmp/feedheaders -H 'Accept: application/vnd.github+json' -H 'User-Agent: gow3-android-port' -H 'Accept-Encoding: identity' 'https://api.github.com/repos/Zbes/gow3_android_daedalus_fork/releases/latest' -o /tmp/feed
+          grep -iE '^(HTTP/|x-ratelimit-remaining:)' /tmp/feedheaders
+          jq '{tag_name,asset:.assets[0].name,digest:.assets[0].digest}' /tmp/feed
+          mkdir delivery
+          cd delivery
+          echo '07f41d117ada3f65bd2a4ebaa3a178b591f02baaa62ba67ea7ea7300e3c5752e  gow3-android-port-0.26.apk' > SHA256SUMS
+          curl -fsSL --retry 3 --retry-all-errors 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.26/gow3-android-port-0.26.apk' -o gow3-android-port-0.26.apk
+          sha256sum -c SHA256SUMS
+          "$bt/apksigner" verify --verbose --print-certs gow3-android-port-0.26.apk | tee /tmp/certs
           grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574' /tmp/certs
-          "$bt/aapt" dump badging "$apk" > /tmp/id
-          grep -F "package: name='com.gow3.android.port' versionCode='26' versionName='0.26'" /tmp/id
-      - name: Publish exactly one new APK without changing an existing release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: Zbes/gow3_android_daedalus_fork
+      - name: Exercise the actual signed release on Android 14
         run: |
           set -euo pipefail
-          base="repos/$GH_REPO"
-          test "$(gh api "$base/git/ref/heads/android-port-0.26" --jq .object.sha)" = 'fcf1d20dc88d5d83cca702b736d81e496d565429'
-          test "$(gh api "$base/actions/runs/51812128975" --jq .conclusion)" = success
-          if gh release view 0.26 >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
-          gh api "$base/tags?per_page=100" | jq -e 'all(.[]; .name != "0.26")'
-          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          ## 0.26 · Vulkan 렌더러 선택
-          
-          **[0.26 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.26/gow3-android-port-0.26.apk)** · [설치 및 설정 가이드](https://github.com/Zbes/gow3_android_daedalus_fork#readme)
-          
-          0.25와 같은 서명입니다. **정보 → 업데이트 확인**을 선택하거나 APK를 기존 앱 위에 설치하세요.
-          
-          ### 렌더러 선택 방법
-          
-          - **홈 → 그래픽 → Vulkan 렌더러**에서 **기존** 또는 **개선 · Sync2**를 선택합니다. 게임 중에도 왼쪽 메뉴의 **그래픽 설정**에서 적용 중인 방식을 확인하고 변경할 수 있습니다. 재시작 전에 진행 상황을 저장하세요.
-          - **기존**이 기본값입니다. 0.25의 렌더러와 기존 드라이버 설정을 그대로 사용합니다.
-          - **개선 · Sync2**는 일반 프레임과 LSFG 생성 프레임을 전달할 때 Vulkan 1.3의 동기화 명령을 사용합니다. 텍스처 배열의 복사 범위를 확인하고 GPU가 텍스처 일부를 수정하면 캐시를 갱신합니다.
-          - 두 방식을 비교할 때는 같은 드라이버와 해상도를 유지하세요. 개선 모드는 별도 캐시를 사용해 첫 실행 때 셰이더 준비 시간이 걸릴 수 있습니다. 새 명령을 사용할 수 없거나 시작 전 검사를 통과하지 못하면 기존 방식으로 돌아갑니다. Mali 전용 런타임은 기존 렌더러를 사용합니다.
-          
-          한국판 `CUSA01741`, ARM64 AOT, 게임패드 진동, LSFG 4.0을 유지합니다. **60 → 120 FPS**를 목표로 할 때는 화면을 120Hz 이상, 게임을 60 FPS, LSFG를 2배로 설정하세요. 실제 출력은 장면과 기기 성능에 따라 달라집니다. 게임 파일과 `Lossless.dll`은 포함하지 않습니다.
-          
-          ---
-          
-          ## English · Vulkan renderer selection
-          
-          Install over 0.25 or use **About → Check for updates**. The signing certificate is unchanged.
-          
-          - Choose **Classic** or **Enhanced · Sync2** in **Home → Graphics → Vulkan renderer**. In-game **Graphics settings** shows the active mode. Save before restarting.
-          - Classic is the default and uses the 0.25 renderer. Enhanced uses Vulkan 1.3 synchronization for normal and generated frames, checks texture array bounds and refreshes textures after partial GPU writes.
-          - Keep the driver and resolution unchanged when comparing modes. Enhanced builds a separate cache. Classic behavior is used if preflight fails or the required commands are unavailable. The dedicated Mali runtime keeps its existing renderer.
-          
-          Korean CUSA01741 support, ARM64 AOT, controller rumble and LSFG 4.0 remain available. To target 120 FPS, use a 120 Hz or faster display with 60 source FPS and 2× generation. Actual output varies. Game data and `Lossless.dll` are not bundled.
-          
-          APK SHA-256  `07f41d117ada3f65bd2a4ebaa3a178b591f02baaa62ba67ea7ea7300e3c5752e`
-          
-          Signing certificate SHA-256  `3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574`
-          NOTES
-          gh release create 0.26 delivery/gow3-android-port-0.26.apk --target fcf1d20dc88d5d83cca702b736d81e496d565429 --title 'God of War III - Android 0.26' --notes-file "$RUNNER_TEMP/notes.md" --latest
-          gh release view 0.26 --json tagName,url,isDraft,isPrerelease
-      - name: Verify the public update feed and full anonymous APK download
-        run: |
-          set -euo pipefail
-          endpoint='https://api.github.com/repos/Zbes/gow3_android_daedalus_fork/releases/latest'
-          url='https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.26/gow3-android-port-0.26.apk'
-          ok=false
-          for n in {1..12}; do
-            if curl -fLsS --retry 2 "$endpoint" -o /tmp/latest.json && jq -e --arg url "$url" --arg hash 'sha256:07f41d117ada3f65bd2a4ebaa3a178b591f02baaa62ba67ea7ea7300e3c5752e' '.tag_name=="0.26" and (.prerelease|not) and (.draft|not) and (.assets|length==1) and .assets[0].browser_download_url==$url and .assets[0].digest==$hash and .assets[0].state=="uploaded"' /tmp/latest.json; then ok=true; break; fi
-            sleep 5
+          (cd delivery && sha256sum -c SHA256SUMS)
+          mkdir -p /tmp/device-check /tmp/device-build
+          javac --release 11 -d /tmp/device-build tests/release/DeviceCheck.java
+          "$BT/d8" --min-api 30 --lib "$ANDROID_HOME/platforms/android-36/android.jar" --output /tmp/device-check /tmp/device-build/ro/cobrabm/fexdroid/DeviceCheck.class
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          test -c /dev/kvm
+          if ! test -w /dev/kvm; then sudo -n setfacl -m "u:$USER:rw" /dev/kvm; fi
+          image="system-images;android-34;google_apis;x86_64"
+          sdkmanager --install "emulator" "platform-tools" "$image" > /tmp/avd-install.log
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --name test --package "$image" --device pixel_6
+          avdmanager list avd
+          if ! test -s "$ANDROID_AVD_HOME/test.ini"; then
+            ini=$(find "$HOME" "$RUNNER_TEMP" -name test.ini -print -quit)
+            test -s "$ini"
+            export ANDROID_AVD_HOME="$(dirname "$ini")"
+          fi
+          emulator -list-avds
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -no-metrics -memory 3072 > /tmp/avd.log 2>&1 &
+          trap 'tail -25 /tmp/avd.log; adb emu kill || true' EXIT
+          emupid=$!
+          for i in {1..90}; do
+            kill -0 "$emupid"
+            if adb devices | grep -q '^emulator-'; then break; fi
+            sleep 2
           done
-          test "$ok" = true
-          curl -fLsS --retry 4 --retry-all-errors --max-time 240 "$url" -o /tmp/published.apk
-          echo '07f41d117ada3f65bd2a4ebaa3a178b591f02baaa62ba67ea7ea7300e3c5752e  /tmp/published.apk' | sha256sum -c -
-          echo 'PASS: Public update metadata and anonymous GitHub APK download match the verified build'
+          timeout 20 adb wait-for-device
+          for i in {1..100}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          python3 -u tests/release/verify_published.py
+
