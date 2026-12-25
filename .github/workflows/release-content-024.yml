@@ -1,0 +1,50 @@
+name: Update Korean and English Android release descriptions
+on:
+  push:
+    branches: [build-port-0.24]
+    paths: ['.github/workflows/release-content-024.yml']
+permissions: {}
+jobs:
+  notes:
+    if: github.repository == 'Zbes/gow3_android_daedalus_fork' && github.actor == 'Zbes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Change only release bodies and verify every tag and APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          changes = json.loads(r'''[{"id":497428806,"version":"0.24","updated":"2026-12-25T14:59:14Z","target":"d0b87d389684d18e44f779e07033d89b891fef72","asset":941177626,"digest":"sha256:06914fea851d19fe67f7ad339233cc41a167fdacc323411e9a4391a5b993e0ba","body":"## USB 게임패드 입력 개선\n\n**[0.24 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.24/gow3-android-port-0.24.apk)** · [설치 및 설정 가이드](https://github.com/Zbes/gow3_android_daedalus_fork#readme)\n\n0.23 또는 0.2를 사용 중이면 기존 앱을 삭제하지 않고 **정보 → 업데이트 확인**에서 설치할 수 있습니다.\n\n- **스틱과 트리거** · 유선 Xbox 360과 Xbox GIP 방식의 패드에서 연속 입력이 들어오면 같은 조작 구간의 최신 값을 전달합니다.\n- **버튼과 방향키** · 버튼을 누르고 떼는 동작과 방향 전환은 순서대로 처리합니다. 패드를 분리하면 대기 중인 입력을 비웁니다.\n- **프레임 생성** · 한국어와 영어로 LSFG 4.0에 필요한 파일명과 버전을 안내합니다. 설정 화면에서 Steam 설치 폴더를 찾는 방법도 확인할 수 있습니다.\n\n### LSFG 4.0 사용 방법\n\n1. PC에서 Steam판 Lossless Scaling을 3.3 이상으로 업데이트합니다.\n2. Steam 라이브러리에서 Lossless Scaling을 우클릭하고 **관리 → 로컬 파일 보기**를 선택합니다.\n3. `Lossless.dll` 한 개를 Android 기기로 복사하고 **설정 → Lossless.dll 가져오기**에서 선택합니다.\n4. **홈 → 그래픽 → LSFG 4.0**을 선택하고 프레임 생성과 배율을 설정한 뒤 게임을 재시작합니다.\n\n기본 모델은 LSFG 3.1이며 4.0은 실험 기능입니다. 앱에서 DLL 버전을 자동으로 판별하지 않으므로 이전에 3.3 미만 버전에서 가져온 파일은 교체하세요.\n\n## English\n\n**[Download 0.24](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.24/gow3-android-port-0.24.apk)** · [Setup guide](https://github.com/Zbes/gow3_android_daedalus_fork/blob/android/README.en.md)\n\nInstall over 0.23 or 0.2 using **About → Check for updates**. Wired Xbox 360 and GIP controllers now combine continuous stick and trigger changes, preserve button and direction transitions in order, and clear pending input on disconnect.\n\nFor experimental LSFG 4.0, update Lossless Scaling to 3.3 or later in Steam. Right-click it in the library and choose **Manage → Browse local files**. Copy `Lossless.dll` to Android and choose **Settings → Import Lossless.dll**. Replace older copies manually. In **Home → Graphics**, select LSFG 4.0, enable frame generation, choose a multiplier and restart the game. LSFG 3.1 remains the default.\n\n---\n\nAndroid 11+ · ARM64 AOT · CUSA01741\n\n게임 파일과 DLL은 별도로 준비하세요. Game files and external DLLs are not included.\n\n<details>\n<summary>파일 무결성 확인 · Checksums</summary>\n\n- APK SHA-256 `06914fea851d19fe67f7ad339233cc41a167fdacc323411e9a4391a5b993e0ba`\n- Signing certificate SHA-256 `3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574`\n\n</details>\n"},{"id":497408726,"version":"0.23","updated":"2026-12-25T14:35:10Z","target":"6b98ea647707912fac696da894ddf253ac014238","asset":941070823,"digest":"sha256:5751caa25f2c2ba78266532c93f09d5e9710646f8c9ccd065071d0805d317552","body":"## 빠른 메뉴와 가로형 성능 HUD\n\n**[0.23 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.23/gow3-android-port-0.23.apk)** · [최신 버전](https://github.com/Zbes/gow3_android_daedalus_fork/releases/latest)\n\n0.2 위에 바로 설치할 수 있습니다. 기존 서명과 패키지 이름을 유지합니다.\n\n- **빠른 메뉴** · 게임 중 화면 왼쪽 가장자리에서 안으로 밀면 그래픽, 화면 비율, 프레임 생성, 조작 설정을 열 수 있습니다.\n- **컨트롤러와 터치** · A / ✕로 선택하고 B / ○로 돌아갑니다. 저장 목록과 앱 팝업, 터치 버튼에 런처와 같은 디자인을 적용했습니다.\n- **성능 HUD** · FPS, CPU, GPU, RAM, 배터리 온도와 방전 전력을 한 줄에 표시합니다. 화면 상단 중앙에 놓으려면 **빠른 메뉴 → 성능 HUD**에서 가로 **가운데**, 세로 **위**를 선택하세요.\n- **GPU 정보** · 기기가 제공하는 사용률, 여유 용량 또는 클럭을 구분해 표시합니다. RAM과 추정 소비전력은 기기 전체 기준입니다.\n- **패치 설정** · 글자와 텍스처를 함께 조정하던 호환 모드를 없애고 개별 옵션을 유지했습니다.\n\n## English\n\n**[Download 0.23](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.23/gow3-android-port-0.23.apk)** · [Latest release](https://github.com/Zbes/gow3_android_daedalus_fork/releases/latest)\n\nUpdate directly from 0.2. Swipe in from the left for the quick menu. Use A / Cross to select and B / Circle to return. The save picker, Android dialogs and touch controls match the launcher.\n\nThe horizontal HUD shows FPS, CPU, available GPU readings, RAM, battery temperature and estimated discharge power. GPU utilization, headroom and clock speed have distinct labels. Individual graphics options remain available after removal of the combined text and texture preset.\n\n---\n\nAndroid 11+ · ARM64 AOT · CUSA01741\n\n게임 파일과 DLL은 별도로 준비하세요. Game files and external DLLs are not included.\n\n<details>\n<summary>파일 무결성 확인 · Checksums</summary>\n\n- APK SHA-256 `5751caa25f2c2ba78266532c93f09d5e9710646f8c9ccd065071d0805d317552`\n- Signing certificate SHA-256 `3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574`\n\n</details>\n"},{"id":497380264,"version":"0.2","updated":"2026-12-25T14:01:59Z","target":"c7d5095608cddc56f4b4a42761bf4018dbb53ef4","asset":940917233,"digest":"sha256:1edb35ec21cd1f9e37daded4dd3df251b620fd04031a455279394f8484114721","body":"## 한글 저장 화면과 외장 게임패드 진동\n\n**[0.2 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.2/gow3-android-port-0.2.apk)** · [최신 버전](https://github.com/Zbes/gow3_android_daedalus_fork/releases/latest)\n\n- **한국어 지원** · 한국판 CUSA01741을 지원합니다. 런처 언어는 **Settings → Language → 한국어**에서 변경할 수 있습니다.\n- **저장과 불러오기** · Android 글꼴로 한글 저장 목록을 표시합니다. 방향키나 왼쪽 스틱으로 이동하고 A / ✕로 선택하거나 B / ○로 취소할 수 있습니다. 터치로도 조작할 수 있습니다.\n- **게임패드 진동** · Razer Kishi V3 Pro의 HID와 유선 USB XInput, GameSir X5s의 PS 호환 모드를 지원합니다. 유선 모드는 **설정 → USB XInput**에서 켤 수 있습니다.\n- **화면과 성능** · 홈 화면에서 해상도와 FPS를 고르고 성능 HUD를 켤 수 있습니다. LSFG 3.1이 기본이며 LSFG 4.0은 실험 기능입니다.\n- **앱 업데이트** · **정보 → 업데이트 확인**에서 최신 정식 버전을 확인하고 설치할 수 있습니다.\n\n### 0.1에서 이전하기\n\n0.1은 서명이 다릅니다. 필요한 세이브를 내보내고 0.1을 삭제한 다음 새 버전을 설치하세요. 0.2부터는 같은 서명으로 업데이트할 수 있습니다.\n\n## English\n\n**[Download 0.2](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.2/gow3-android-port-0.2.apk)** · [Latest release](https://github.com/Zbes/gow3_android_daedalus_fork/releases/latest)\n\nThis version supports CUSA01741, an English and Korean launcher, and a Korean save picker with gamepad and touch controls. External rumble supports Kishi V3 Pro HID, wired USB XInput and the X5s in PS mode. Graphics settings include resolution, FPS, a performance HUD, LSFG 3.1 and experimental LSFG 4.0.\n\nExport your saves before uninstalling 0.1, which uses a different signing certificate. From 0.2 onward, use **About → Check for updates** to install newer releases.\n\n---\n\nAndroid 11+ · ARM64 AOT · CUSA01741\n\n게임 파일과 DLL은 별도로 준비하세요. Game files and external DLLs are not included.\n\n<details>\n<summary>파일 무결성 확인 · Checksums</summary>\n\n- APK SHA-256 `1edb35ec21cd1f9e37daded4dd3df251b620fd04031a455279394f8484114721`\n- Signing certificate SHA-256 `3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574`\n\n</details>\n"}]''')
+          root="https://api.github.com/repos/Zbes/gow3_android_daedalus_fork/releases/"
+          def github(path,body=None):
+              headers={"Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json","Content-Type":"application/json"}
+              data=None if body is None else json.dumps({"body":body}).encode()
+              req=urllib.request.Request(root+path,data=data,headers=headers,method="GET" if body is None else "PATCH")
+              with urllib.request.urlopen(req,timeout=40) as res:
+                  return json.load(res)
+          def verify(row,d):
+              assert row["id"]==d["id"] and row["tag_name"]==d["version"]
+              assert not row["draft"] and not row["prerelease"]
+              assert row["target_commitish"]==d["target"] and len(row["assets"])==1
+              a=row["assets"][0]
+              assert a["id"]==d["asset"] and a["digest"]==d["digest"] and a["state"]=="uploaded"
+              assert a["browser_download_url"] in d["body"] and a["digest"][7:] in d["body"]
+          for d in changes:
+              row=github(str(d['id']))
+              verify(row,d)
+              assert row["updated_at"]==d["updated"] or row["body"]==d["body"]
+          for d in changes:
+              row=github(str(d["id"]))
+              verify(row,d)
+              if row["body"]!=d["body"]:
+                  assert row["updated_at"]==d["updated"]
+                  row=github(str(d["id"]),d['body'])
+              verify(row,d)
+              assert row["body"]==d["body"]
+              print("PASS: Korean-first notes and unchanged APK for",row["tag_name"])
+          assert github("latest")["id"]==changes[0]["id"]
+          PY
