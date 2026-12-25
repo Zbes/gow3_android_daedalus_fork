@@ -62,6 +62,8 @@ def check_art(version='0.25'):
 def probe_feed():
     result=subprocess.run(['adb','shell','CLASSPATH='+app_cp,'app_process','/system/bin','ro.cobrabm.fexdroid.DeviceCheck','/data/local/tmp','feed'],text=True,capture_output=True,timeout=40)
     print("Feed diagnostics", result.stdout[-400:],result.stderr[-900:])
+    info=subprocess.run(['adb','shell','cat','/data/local/tmp/port-feed-status.txt'],text=True,capture_output=True)
+    print('Observed network status',info.stdout[:1200])
     print('Network status', [line.strip()[:160] for line in adb('shell','dumpsys','connectivity').splitlines() if 'Active default network:' in line][:2])
 art_passed=check_art()
 def launch():
@@ -140,7 +142,7 @@ for attempt in range(3):
     print('Update offer',list(labels)[:14])
     if 'Download and install' in labels: break
     if not attempt: probe_feed()
-    time.sleep(8)
+    time.sleep(10)
     labels,key=locate('Check for updates')
 assert any(s.startswith('Version 0.26 is available') for s in labels) and 'Download and install' in labels, list(labels)
 print('PASS: actual 0.25 About screen offers public 0.26 from GitHub')

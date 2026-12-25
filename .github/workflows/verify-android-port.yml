@@ -60,7 +60,13 @@ jobs:
             export ANDROID_AVD_HOME="$(dirname "$ini")"
           fi
           emulator -list-avds
-          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -no-metrics -memory 3072 > /tmp/avd.log 2>&1 &
+          # systemd-resolved's host loopback stub can be unreachable in an AVD.
+          dns=()
+          if test -r /run/systemd/resolve/resolv.conf; then
+            resolver=$(awk '$1=="nameserver" && $2 ~ /^[0-9.]+$/ && $2 !~ /^127[.]/ {print $2; exit}' /run/systemd/resolve/resolv.conf)
+            if test -n "$resolver"; then dns=(-dns-server "$resolver"); fi
+          fi
+          "$ANDROID_HOME/emulator/emulator" "${dns[@]}" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -no-metrics -memory 3072 > /tmp/avd.log 2>&1 &
           trap 'tail -25 /tmp/avd.log; adb emu kill || true' EXIT
           emupid=$!
           for i in {1..90}; do
@@ -77,5 +83,7 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
+          adb shell date -u
+          adb shell ping -c 1 -W 2 api.github.com | head -n 1 || true
           python3 -u tests/release/verify_published.py
 
