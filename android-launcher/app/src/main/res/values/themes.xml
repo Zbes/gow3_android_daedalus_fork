@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.Gow3Launcher" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Gow3Launcher" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#041E49</item>
+        <item name="android:colorAccent">#8DE6FF</item>
+        <item name="android:alertDialogTheme">@style/ConsoleDialog</item>
+    </style>
+    <style name="ConsoleDialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorBackground">#07295C</item>
+        <item name="android:colorAccent">#8DE6FF</item>
+        <item name="android:textColorPrimary">#FFFFFF</item>
+        <item name="android:textColorSecondary">#C8E4FF</item>
+    </style>
 </resources>

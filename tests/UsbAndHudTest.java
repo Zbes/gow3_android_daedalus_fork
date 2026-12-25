@@ -25,6 +25,15 @@ final class UsbAndHudTest {
         byte[] m=WiredXbox.motors(gip,17,255,128);
         assert m[0]==9 && m[2]==17 && m[8]==100 && m[9]==50;
         System.out.println("PASS: wired USB XInput, Xbox GIP, triggers, sticks, malformed packets, dual motors and stop");
+        assert PerfHudMetrics.rendererName("Adreno (TM) 830").equals("Adreno 830");
+        assert PerfHudMetrics.rendererName("ANGLE (Qualcomm, Adreno(TM) 840, GLES)").equals("Adreno 840");
+        assert PerfHudMetrics.rendererName("Mali-G720 MP12").equals("Mali-G720 MP12");
+        assert PerfHudMetrics.rendererName(null).isEmpty();
+        assert PerfHudMetrics.gpuLine("Adreno 830",null,"-").equals("Adreno 830");
+        assert PerfHudMetrics.gpuLine("",null,"-").equals("-");
+        assert PerfHudMetrics.gpuLine("Adreno 830","42%","-").equals("Adreno 830   42%");
+        assert PerfHudMetrics.gpuLine("","800 MHz","-").equals("800 MHz");
+        System.out.println("PASS: renderer identity with missing, denied and working GPU counters");
         assert PerfHudMetrics.gpuBusyRatio("55 100")==55;
         assert PerfHudMetrics.gpuBusyRatio("0 0")==-1;
         assert PerfHudMetrics.gpuPercent("83% @ 1230000000Hz")==83;

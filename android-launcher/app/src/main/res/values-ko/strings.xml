@@ -51,7 +51,6 @@
     <string name="param_option_ubo_vertex">버텍스만</string>
     <string name="param_option_ubo_vertex_fragment">버텍스 및 프래그먼트</string>
     <string name="param_offline_start">오프라인으로 시작</string>
-    <string name="param_skip_intros">인트로 건너뛰기</string>
     <string name="param_free_camera">자유 시점</string>
     <string name="param_option_off_720p">끄기 (1280×720 렌더링)</string>
     <string name="param_option_native">원본</string>
@@ -206,8 +205,6 @@
     <string name="param_desc_android_fullscreen">화면 전체를 채웁니다. 끄면 원래의 16:9 비율이 유지됩니다.</string>
     <string name="patch_next_launch">다음 게임 실행부터 적용됩니다. 해상도와 FPS는 홈에서 설정하세요.</string>
     <string name="patch_automatic">기존 수정 사항과 해상도 설정에 맞춰 자동으로 관리됩니다.</string>
-    <string name="patch_skip_intro">인트로 건너뛰기</string>
-    <string name="patch_skip_video">X 버튼으로 모든 영상 건너뛰기</string>
     <string name="patch_texture_fix">텍스처 깨짐 수정</string>
     <string name="patch_black_screen">시작 시 검은 화면 수정</string>
     <string name="patch_ssao">SSAO 끄기</string>
@@ -363,7 +360,6 @@
     <string name="stopped_23">게임이 중지됐습니다(23). 설정에서 로그를 내보내면 원인을 확인할 수 있습니다.</string>
     <string name="stopped_debug">게임이 디버그 예외로 중지됐습니다(23). 설정에서 로그를 내보내세요.</string>
     <string name="stopped_unwind">처리할 수 없는 C++ 예외로 게임이 중지됐습니다(23). 설정에서 로그를 내보내세요.</string>
-    <string name="gpu_denied">접근 제한</string>
     <string name="update_check">업데이트 확인</string>
     <string name="update_checking">GitHub에서 확인 중…</string>
     <string name="update_current">최신 버전을 사용 중입니다.</string>
@@ -379,4 +375,23 @@
     <string name="update_invalid">APK 검증에 실패해 설치를 중단했습니다.</string>
     <string name="update_intent_failed">Android 설치 화면을 열 수 없습니다. 아래 릴리즈에서 직접 설치하세요.</string>
     <string name="update_cancel">취소</string>
+    <string name="deck_fps">프레임</string>
+    <string name="deck_video">화면</string>
+    <string name="deck_graphics">그래픽</string>
+    <string name="deck_files">게임 파일</string>
+    <string name="deck_extras">모드 및 치트</string>
+    <string name="deck_select">선택</string>
+    <string name="deck_back">뒤로</string>
+    <string name="deck_tabs">탭 이동</string>
+    <string name="deck_setup">게임 설정</string>
+    <string name="deck_launch">게임 시작</string>
+    <string name="deck_gpu">그래픽 프로세서</string>
+    <string name="deck_gsr">GSR2 필터</string>
+    <string name="texture_safe">글자 및 텍스처 호환 모드</string>
+    <string name="texture_help">한글이나 텍스처가 깨질 때 켜세요. 재시작 후 그래픽 데이터를 동기화하고 기본 텍스처 LOD를 사용합니다. 프레임이 낮아질 수 있습니다. 끄면 이전 설정으로 돌아갑니다.</string>
+    <string name="save_pick_load">게임 불러오기</string>
+    <string name="save_pick_save">게임 저장</string>
+    <string name="save_pick_new">새 저장</string>
+    <string name="save_pick_delete">저장 데이터 삭제</string>
+    <string name="save_pick_hint">방향키  ·  이동      ✕ / A  ·  선택      ○ / B  ·  뒤로</string>
 </resources>

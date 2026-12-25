@@ -104,7 +104,7 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 androidx.compose.material3.Text(
                                     getString(R.string.aot_progress, aotPercent.intValue),
-                                    color = LauncherColors.gold,
+                                    color = LauncherColors.accent,
                                 )
                             }
                         } else {
@@ -160,7 +160,14 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0)
             ro.cobrabm.fexdroid.PadRumble.remember(event.device)
-        return super.dispatchKeyEvent(event)
+        val code = when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_BUTTON_A -> android.view.KeyEvent.KEYCODE_DPAD_CENTER
+            android.view.KeyEvent.KEYCODE_BUTTON_B -> android.view.KeyEvent.KEYCODE_BACK
+            else -> return super.dispatchKeyEvent(event)
+        }
+        return super.dispatchKeyEvent(android.view.KeyEvent(
+            event.downTime, event.eventTime, event.action, code, event.repeatCount,
+            event.metaState, event.deviceId, event.scanCode, event.flags, event.source))
     }
 
     override fun onNewIntent(intent: Intent) {

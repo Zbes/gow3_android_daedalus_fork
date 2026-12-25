@@ -7,7 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import com.gow3.android.ui.components.consoleClick
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -63,15 +63,15 @@ private fun PopupShell(title: String, onDismiss: () -> Unit, content: @Composabl
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().heightIn(max = 650.dp)
-                .background(LauncherColors.surface, RoundedCornerShape(22.dp))
-                .border(BorderStroke(1.dp, LauncherColors.gold), RoundedCornerShape(22.dp))
+                .background(LauncherColors.surface, RoundedCornerShape(5.dp))
+                .border(BorderStroke(1.dp, LauncherColors.accent), RoundedCornerShape(5.dp))
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(title, color = LauncherColors.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text("✕", color = LauncherColors.textMuted,
-                    modifier = Modifier.clickable(onClick = onDismiss).padding(horizontal = 8.dp))
+                    modifier = Modifier.consoleClick(onClick = onDismiss).padding(horizontal = 8.dp))
             }
             content()
         }
@@ -81,7 +81,7 @@ private fun PopupShell(title: String, onDismiss: () -> Unit, content: @Composabl
 @Composable
 private fun OptionRow(label: String, checked: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 5.dp),
+        Modifier.fillMaxWidth().consoleClick(onClick = onClick).padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected = checked, onClick = onClick)
@@ -96,11 +96,11 @@ private fun PopupAction(label: String, primary: Boolean = false, modifier: Modif
         color = LauncherColors.textPrimary,
         fontWeight = FontWeight.Bold,
         modifier = modifier
-            .background(if (primary) LauncherColors.crimson else LauncherColors.navSurface,
-                RoundedCornerShape(12.dp))
-            .border(BorderStroke(1.dp, LauncherColors.gold.copy(alpha = 0.8f)),
-                RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .background(if (primary) LauncherColors.selected else LauncherColors.navSurface,
+                RoundedCornerShape(5.dp))
+            .border(BorderStroke(1.dp, LauncherColors.accent.copy(alpha = 0.8f)),
+                RoundedCornerShape(5.dp))
+            .consoleClick(onClick = onClick)
             .padding(12.dp),
     )
 }
@@ -146,7 +146,7 @@ internal fun HomePopup(
                 }
                 HomePopupKind.VIDEO -> {
                     if (isBionic) {
-                        Text(stringResource(R.string.popup_gsr2_title), color = LauncherColors.gold,
+                        Text(stringResource(R.string.popup_gsr2_title), color = LauncherColors.accent,
                             fontWeight = FontWeight.Bold)
                         OptionRow(stringResource(R.string.popup_gsr2_off), !gsr2) { gsr2 = false }
                         OptionRow(stringResource(R.string.popup_gsr2_on), gsr2) {
@@ -169,7 +169,7 @@ internal fun HomePopup(
                         }
                         Switch(checked = fullscreen, onCheckedChange = { fullscreen = it })
                     }
-                    Text(stringResource(R.string.popup_internal_resolution), color = LauncherColors.gold,
+                    Text(stringResource(R.string.popup_internal_resolution), color = LauncherColors.accent,
                         fontWeight = FontWeight.Bold)
                     resolutions.forEach { value ->
                         val label = when (value) {
@@ -325,14 +325,14 @@ private fun ModsPopup(
                     Switch(checked = mod !in disabled && allEnabled, enabled = allEnabled,
                         onCheckedChange = { on -> if (on) disabled.remove(mod) else if (mod !in disabled) disabled.add(mod) })
                     Text(mod, Modifier.weight(1f), color = LauncherColors.textPrimary, fontSize = 13.sp)
-                    Text("↑", Modifier.clickable {
+                    Text("↑", Modifier.consoleClick {
                         val idx = order.indexOf(mod)
                         if (idx > 0) { order.removeAt(idx); order.add(idx - 1, mod) }
-                    }.padding(9.dp), color = LauncherColors.gold)
-                    Text("↓", Modifier.clickable {
+                    }.padding(9.dp), color = LauncherColors.accent)
+                    Text("↓", Modifier.consoleClick {
                         val idx = order.indexOf(mod)
                         if (idx in 0 until order.lastIndex) { order.removeAt(idx); order.add(idx + 1, mod) }
-                    }.padding(9.dp), color = LauncherColors.gold)
+                    }.padding(9.dp), color = LauncherColors.accent)
                 }
             }
         }

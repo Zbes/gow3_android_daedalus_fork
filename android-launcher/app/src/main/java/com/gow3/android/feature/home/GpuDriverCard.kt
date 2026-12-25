@@ -5,7 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import com.gow3.android.ui.components.consoleClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -78,17 +78,17 @@ internal fun GpuDriverCard() {
         }
     }
     Column(
-        modifier = Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        modifier = Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(5.dp))
             .background(LauncherColors.surface)
-            .border(BorderStroke(1.dp, LauncherColors.gold.copy(alpha = 0.5f)), RoundedCornerShape(14.dp))
+            .border(BorderStroke(1.dp, LauncherColors.hairline), RoundedCornerShape(5.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(stringResource(R.string.gpu_driver_title), color = LauncherColors.gold,
-            fontFamily = FontFamily.Serif, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.gpu_driver_title), color = LauncherColors.accent,
+            fontFamily = FontFamily.SansSerif, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         Column {
             Text(label, color = LauncherColors.textPrimary, fontSize = 14.sp,
-                modifier = Modifier.fillMaxWidth().clickable(enabled = !busy) { expanded = true }.padding(vertical = 8.dp))
+                modifier = Modifier.fillMaxWidth().consoleClick(enabled = !busy) { expanded = true }.padding(vertical = 8.dp))
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 choices.forEach { (value, name) ->
                     DropdownMenuItem(text = { Text(if (value == selected) "✓ $name" else name) }, onClick = {
@@ -101,12 +101,12 @@ internal fun GpuDriverCard() {
         }
         Text(stringResource(R.string.gpu_driver_hint), color = LauncherColors.textMuted, fontSize = 12.sp)
         Text(stringResource(R.string.gpu_driver_mali_notice),
-            color = LauncherColors.gold, fontSize = 12.sp)
+            color = LauncherColors.accent, fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(enabled = !busy, onClick = {
                 try { picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
                 catch (ex: Exception) { error = GpuDriverManager.error(context, ex) }
-            }) { Text(stringResource(if (busy) R.string.gpu_driver_importing else R.string.gpu_driver_import), color = LauncherColors.gold) }
+            }) { Text(stringResource(if (busy) R.string.gpu_driver_importing else R.string.gpu_driver_import), color = LauncherColors.accent) }
         }
     }
     if (error != null) {

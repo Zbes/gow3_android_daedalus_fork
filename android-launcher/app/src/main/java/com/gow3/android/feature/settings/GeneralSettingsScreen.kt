@@ -6,7 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import com.gow3.android.ui.components.consoleClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -112,10 +112,10 @@ internal fun GeneralSettingsScreen(saves: SaveManager, logs: LogManager,
     }
     ScreenColumn {
         Text(stringResource(R.string.settings_title), color = LauncherColors.textPrimary,
-            fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 24.sp)
-        Text(stringResource(R.string.settings_language_section), color = LauncherColors.gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 24.sp)
+        Text(stringResource(R.string.settings_language_section), color = LauncherColors.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         LanguageSetting(onChangeLanguage)
-        Text(stringResource(R.string.settings_gameplay_section), color = LauncherColors.gold,
+        Text(stringResource(R.string.settings_gameplay_section), color = LauncherColors.accent,
             fontSize = 15.sp, fontWeight = FontWeight.Bold)
         GameplayPreferenceSwitch(
             stringResource(R.string.settings_fullscreen_title),
@@ -136,11 +136,11 @@ internal fun GeneralSettingsScreen(saves: SaveManager, logs: LogManager,
             else showResult(context.getString(R.string.settings_save_failed))
         }
         if (ro.cobrabm.fexdroid.GpuDriverManager.isUb2(context)) {
-            Text(stringResource(R.string.rumble_test), color = LauncherColors.gold,
+            Text(stringResource(R.string.rumble_test), color = LauncherColors.accent,
                 fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp))
                     .background(LauncherColors.navSurface)
-                    .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                    .consoleClick(role = androidx.compose.ui.semantics.Role.Button) {
                         rumbleResult = context.getString(R.string.rumble_testing)
                         ro.cobrabm.fexdroid.PadRumble.test(context) { message -> rumbleResult = message }
                     }.padding(vertical = 14.dp))
@@ -165,8 +165,8 @@ internal fun GeneralSettingsScreen(saves: SaveManager, logs: LogManager,
             else showResult(context.getString(R.string.settings_save_failed))
         }
         Column(Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp)).background(LauncherColors.surface)
-            .border(BorderStroke(1.dp,LauncherColors.gold.copy(alpha=.5f)),RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(5.dp)).background(LauncherColors.surface)
+            .border(BorderStroke(1.dp,LauncherColors.hairline),RoundedCornerShape(5.dp))
             .padding(14.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.controller_style_title),color=LauncherColors.textPrimary,
                 fontWeight=FontWeight.SemiBold,fontSize=14.sp)
@@ -177,10 +177,10 @@ internal fun GeneralSettingsScreen(saves: SaveManager, logs: LogManager,
                     val active=controllerStyle==value
                     Text(stringResource(label),color=LauncherColors.textPrimary,fontWeight=FontWeight.SemiBold,
                         textAlign=TextAlign.Center,modifier=Modifier.weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if(active) LauncherColors.crimson else LauncherColors.navSurface)
-                            .border(BorderStroke(1.dp,LauncherColors.gold.copy(alpha=if(active) .9f else .3f)),RoundedCornerShape(8.dp))
-                            .clickable {
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(if(active) LauncherColors.selected else LauncherColors.navSurface)
+                            .border(BorderStroke(1.dp,LauncherColors.accent.copy(alpha=if(active) .9f else .3f)),RoundedCornerShape(5.dp))
+                            .consoleClick {
                                 if(ControllerStyle.set(context,value)) controllerStyle=value
                                 else showResult(context.getString(R.string.settings_save_failed))
                             }.padding(vertical=12.dp))
@@ -196,11 +196,11 @@ internal fun GeneralSettingsScreen(saves: SaveManager, logs: LogManager,
                 controllerLabels = checked
             else showResult(context.getString(R.string.settings_save_failed))
         }
-        Text(stringResource(R.string.settings_hud_section), color = LauncherColors.gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.settings_hud_section), color = LauncherColors.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         androidx.compose.foundation.layout.Row(
-            Modifier.fillMaxWidth().background(LauncherColors.surface, RoundedCornerShape(12.dp))
-                .border(BorderStroke(1.dp, LauncherColors.gold.copy(alpha = .5f)),
-                    RoundedCornerShape(12.dp)).padding(14.dp),
+            Modifier.fillMaxWidth().background(LauncherColors.surface, RoundedCornerShape(5.dp))
+                .border(BorderStroke(1.dp, LauncherColors.hairline),
+                    RoundedCornerShape(5.dp)).padding(14.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
             Text(stringResource(R.string.settings_hud_label), Modifier.weight(1f),
@@ -211,9 +211,9 @@ internal fun GeneralSettingsScreen(saves: SaveManager, logs: LogManager,
                 else showResult(context.getString(R.string.settings_hud_save_failed))
             })
         }
-        Text(stringResource(R.string.settings_driver_section), color = LauncherColors.gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.settings_driver_section), color = LauncherColors.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         GpuDriverCard()
-        Text(stringResource(R.string.settings_saves_section), color = LauncherColors.gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.settings_saves_section), color = LauncherColors.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         SaveCard(
             hasSaves = hasSaves,
             onExport = {
@@ -250,9 +250,9 @@ internal fun GeneralSettingsScreen(saves: SaveManager, logs: LogManager,
         if (bionic) {
             Column(
                 modifier = Modifier.fillMaxWidth()
-                    .background(LauncherColors.surface, RoundedCornerShape(12.dp))
-                    .border(BorderStroke(1.dp, LauncherColors.gold.copy(alpha = 0.5f)),
-                            RoundedCornerShape(12.dp))
+                    .background(LauncherColors.surface, RoundedCornerShape(5.dp))
+                    .border(BorderStroke(1.dp, LauncherColors.hairline),
+                            RoundedCornerShape(5.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -263,8 +263,8 @@ internal fun GeneralSettingsScreen(saves: SaveManager, logs: LogManager,
                     color = LauncherColors.textMuted, fontSize = 12.sp)
                 Text(stringResource(R.string.settings_framegen_import),
                     modifier = Modifier.fillMaxWidth()
-                        .background(LauncherColors.crimson, RoundedCornerShape(8.dp))
-                        .clickable { importer.launch(arrayOf("*/*")) }
+                        .background(LauncherColors.selected, RoundedCornerShape(5.dp))
+                        .consoleClick { importer.launch(arrayOf("*/*")) }
                         .padding(14.dp),
                     color = LauncherColors.textPrimary, fontWeight = FontWeight.Bold)
                 Text(stringResource(R.string.settings_framegen_notice),
@@ -287,9 +287,9 @@ private fun GameplayPreferenceSwitch(
 ) {
     androidx.compose.foundation.layout.Row(
         modifier = Modifier.fillMaxWidth()
-            .background(LauncherColors.surface, RoundedCornerShape(12.dp))
-            .border(BorderStroke(1.dp, LauncherColors.gold.copy(alpha = 0.5f)),
-                RoundedCornerShape(12.dp))
+            .background(LauncherColors.surface, RoundedCornerShape(5.dp))
+            .border(BorderStroke(1.dp, LauncherColors.hairline),
+                RoundedCornerShape(5.dp))
             .padding(14.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {

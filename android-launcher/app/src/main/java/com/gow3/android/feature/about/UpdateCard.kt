@@ -1,7 +1,7 @@
 package com.gow3.android.feature.about
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import com.gow3.android.ui.components.consoleClick
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
@@ -86,7 +86,7 @@ internal fun UpdateCard(installed: String) {
         }
         if (progress >= 0) {
             LinearProgressIndicator(progress = { progress.coerceIn(0,100) / 100f },
-                color = LauncherColors.gold, trackColor = LauncherColors.surface,
+                color = LauncherColors.accent, trackColor = LauncherColors.surface,
                 modifier = Modifier.fillMaxWidth())
         }
         val action = when {
@@ -95,10 +95,10 @@ internal fun UpdateCard(installed: String) {
             ready -> R.string.update_install
             else -> R.string.update_download
         }
-        Text(stringResource(action), color = LauncherColors.gold, fontWeight = FontWeight.SemiBold,
+        Text(stringResource(action), color = LauncherColors.accent, fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp)).background(LauncherColors.navSurface)
-                .clickable(role = Role.Button) {
+                .clip(RoundedCornerShape(5.dp)).background(LauncherColors.navSurface)
+                .consoleClick(role = Role.Button) {
                     val running = job
                     if (running != null) running.cancel() else runUpdate()
                 }.padding(vertical = 14.dp))

@@ -529,7 +529,6 @@ public final class GameActivity extends Activity {
         /* gameSettingsItem / cheatsItem 的摘要随上面两个入口一起注释掉了（接回来时一起放开）。
         java.util.List<String> game=new java.util.ArrayList<>();
         if (!"0".equals(setting("skip_network_choice"))) game.add("Offline start");
-        if ("1".equals(setting("skip_intro"))) game.add("no intros");
         if ("1".equals(setting("debug_camera"))) game.add("free camera");
         if ("1".equals(setting("debug_menu"))) game.add("debug menu");
         setDetail(gameSettingsItem,game.isEmpty() ? "Online/offline screen shown" : String.join(" · ",game));

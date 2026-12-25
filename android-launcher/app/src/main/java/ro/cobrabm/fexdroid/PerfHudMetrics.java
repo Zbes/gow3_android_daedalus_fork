@@ -55,7 +55,7 @@ final class PerfHudMetrics {
     /** 扫描节点目录时，其下这些文件名被视为 GPU 占用计数（对齐 WinlatorHUD GPU_USAGE_FILES）。 */
     static final String[] GPU_USAGE_FILES = {
         "gpubusy", "gpu_busy_percentage", "gpu_busy_percent", "gpu_load", "utilisation",
-        "utilization", "load", "gpu_busy", "gpuinfo",
+        "utilization", "load", "gpu_busy",
     };
 
     /** 节点路径/目录名含这些 token 才认为是 GPU devfreq 节点（对齐 WinlatorHUD GPU_NODE_TOKENS）。 */
@@ -65,8 +65,26 @@ final class PerfHudMetrics {
 
     /** 占用率解析失败/不可读时约定的无效值（调用方显示 N/A）。 */
     static final int INVALID = -1;
+    static String rendererName(String raw) {
+        if (raw==null) return "";
+        String name=raw.replaceAll("(?i)\\s*\\(tm\\)|[™®]", "").trim().replaceAll("\\s+"," ");
+        java.util.regex.Matcher gpu=java.util.regex.Pattern.compile(
+            "(?i)\\b(Adreno|Mali|Immortalis|Xclipse)[ -]+([A-Za-z]?\\d{3,4}[A-Za-z]?)(?:\\s+MP\\d+)?\\b").matcher(name);
+        if (gpu.find()) return gpu.group().replaceFirst("(?i)^Adreno[ -]+","Adreno ");
+        if (name.toLowerCase(Locale.ROOT).contains("swiftshader")) return "SwiftShader";
+        if (name.isEmpty() || "unknown".equalsIgnoreCase(name)) return "";
+        return name.codePointCount(0,name.length())<=24 ? name : name.substring(0,name.offsetByCodePoints(0,23))+"…";
+    }
+
+    static String gpuLine(String name, String reading, String unavailable) {
+        boolean hasName=name!=null && !name.isEmpty();
+        if (reading==null || reading.isEmpty()) return hasName ? name : unavailable;
+        return hasName ? name+"   "+reading : reading;
+    }
     static final String[] GPU_CLOCK_HZ = {
         "/sys/class/kgsl/kgsl-3d0/gpuclk",
+        "/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/kgsl/kgsl-3d0/gpuclk",
+        "/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/devfreq/3d00000.qcom,kgsl-3d0/cur_freq",
         "/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq",
         "/sys/class/devfreq/3d00000.qcom,kgsl-3d0/cur_freq",
         "/sys/class/kgsl/kgsl-3d0/clock_mhz"

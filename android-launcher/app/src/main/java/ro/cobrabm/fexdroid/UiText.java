@@ -127,8 +127,6 @@ final class UiText {
         KO.put("The cheats could not be saved", "치트를 저장할 수 없습니다.");
         KO.put("Skip the online/offline screen", "온라인 및 오프라인 선택 화면 건너뛰기");
         KO.put("Start straight at the main menu, offline (there is no PSN here)", "오프라인으로 메인 메뉴에 바로 진입합니다. PSN은 지원하지 않습니다.");
-        KO.put("Skip startup intros", "인트로 건너뛰기");
-        KO.put("The logos and intro movie at start", "시작 로고와 인트로 영상");
         KO.put("Free camera", "자유 시점");
         KO.put("Toggle it with Cross + L3", "엑스 버튼과 L3를 함께 눌러 전환");
         KO.put("Debug menu", "디버그 메뉴");

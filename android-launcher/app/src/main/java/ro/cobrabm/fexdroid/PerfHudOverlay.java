@@ -77,7 +77,14 @@ final class PerfHudOverlay extends View {
     private long nextHeadroom;
     private String lastHeadroom;
     private long lastSampleNanos;
-    private boolean denied;
+    private volatile String renderer="";
+    private long nextRendererAttempt;
+    private final int[] history=new int[30];
+    private int samples, cursor;
+    private final android.graphics.Path trace=new android.graphics.Path();
+    private final Paint line=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint number=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.SUBPIXEL_TEXT_FLAG);
+    private final Paint label=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.SUBPIXEL_TEXT_FLAG);
 
     // ---- 拖动状态（仅主线程访问） ----
     private TouchControllerOverlay touchControls;
@@ -103,12 +110,22 @@ final class PerfHudOverlay extends View {
         float density = context.getResources().getDisplayMetrics().density;
         marginPx = MARGIN_DP * density;
         textPx = 12f * density;      // 与抽屉摘要文本（12sp）一致的字号
-        padPx = 6f * density;
+        padPx = 8f * density;
         lineH = textPx * 1.35f;
-        cornerPx = 4f * density;
+        cornerPx = 7f * density;
+        number.setTextSize(18f*density);
+        number.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        number.setColor(0xffffffff);
+        label.setTextSize(10f*density);
+        label.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        label.setColor(0xff87dfff);
+        line.setColor(0xff62e4ff);
+        line.setStyle(Paint.Style.STROKE);
+        line.setStrokeCap(Paint.Cap.ROUND);
+        line.setStrokeWidth(1.5f*density);
         gapPx = padPx;               // 段间距
-        pBg.setColor(Color.argb(180, 0, 0, 0)); // 半透明黑底
-        pText.setTypeface(Typeface.MONOSPACE);
+        pBg.setColor(0xe0071b39);
+        pText.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         pText.setTextSize(textPx);
         pSep.setTypeface(Typeface.MONOSPACE);
         pSep.setTextSize(textPx);
@@ -138,6 +155,7 @@ final class PerfHudOverlay extends View {
         sampler.start();
         samplerHandler = new Handler(sampler.getLooper());
         lastSampleNanos=0; lastFrames=-1;
+        samples=cursor=0;
         samplerHandler.post(this::tick);
     }
 
@@ -160,7 +178,17 @@ final class PerfHudOverlay extends View {
             try { sampleCpu(); } catch (Throwable ignored) {}
             try { sampleGpu(); } catch (Throwable ignored) {}
             if (running && owner==samplerHandler) {
-                uiHandler.post(this::invalidate);
+                final int sample=snapFps;
+                final boolean valid=lastSampleNanos>0 && sample>0;
+                uiHandler.post(() -> {
+                    if (!running || owner!=samplerHandler) return;
+                    if (valid || samples>0) {
+                        history[cursor]=Math.max(0,sample);
+                        cursor=(cursor+1)%history.length;
+                        samples=Math.min(samples+1,history.length);
+                    }
+                    invalidate();
+                });
                 owner.postDelayed(this::tick, TICK_MS);
             }
         }
@@ -214,6 +242,7 @@ final class PerfHudOverlay extends View {
      * 频率比值估算。每级失败只影响本级，不允许抛出中断采样循环。
      */
     private void sampleCpu() {
+        boolean frequencyEstimate=false;
         int usage = PerfHudMetrics.INVALID;
         long now = System.nanoTime();
         long[] sys = PerfHudMetrics.cpuTotals(PerfHudMetrics.readFirstLine("/proc/stat"));
@@ -233,12 +262,13 @@ final class PerfHudOverlay extends View {
                 prevGameNanos = now;
             } else {
                 prevGameTicks = -1;
+                frequencyEstimate=true;
                 usage = PerfHudMetrics.cpuFreqLoad(
                         readFreqs("/sys/devices/system/cpu/cpu%d/cpufreq/scaling_cur_freq"),
                         readFreqs("/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq"));
             }
         }
-        snapCpu = usage >= 0 ? usage + "%" : null;
+        snapCpu = usage >= 0 ? (frequencyEstimate ? "CLK " : "") + usage + "%" : null;
     }
 
     /** 逐核读一个 cpufreq 文件；读不到的核记 0，cpuFreqLoad 会自动跳过。 */
@@ -287,24 +317,28 @@ final class PerfHudOverlay extends View {
      * 重新发现，满足「计数来源恢复后恢复显示」。
      */
     private void sampleGpu() {
+        long tick=android.os.SystemClock.elapsedRealtime();
+        if (renderer.isEmpty() && tick>=nextRendererAttempt) {
+            nextRendererAttempt=tick+60000;
+            renderer=GpuDriverManager.displayRenderer();
+        }
         if (gpuPaths==null || gpuFailures>=GPU_REDISCOVER_TICKS) {
             gpuFailures=0;
             gpuPaths=PerfHudMetrics.discoverGpuPaths(gpuStaticPaths,gpuScanRoots);
             clockPath=null;
             for (String path:PerfHudMetrics.GPU_CLOCK_HZ) {
-                if (new File(path).canRead()) { clockPath=path; break; }
+                if (PerfHudMetrics.clockMhz(PerfHudMetrics.readFirstLine(path),path.endsWith("_mhz"))>0) {
+                    clockPath=path;
+                    break;
+                }
             }
             if (gpuPaths.length==0) {
-                // File.canRead() is an access check, not a read. Probe the
-                // known nodes directly once on builds where they disagree.
-                denied=false;
                 for (String path:gpuStaticPaths) {
-                    try (java.io.FileInputStream in=new java.io.FileInputStream(path)) {
+                    int value=readGpuSample(path);
+                    if (value>=0) {
                         gpuPaths=new String[]{path};
-                        break;
-                    } catch (java.io.IOException | SecurityException ex) {
-                        String reason=String.valueOf(ex.getMessage());
-                        if (ex instanceof SecurityException || reason.contains("EACCES") || reason.contains("EPERM")) denied=true;
+                        snapGpu=value+"%";
+                        return;
                     }
                 }
             }
@@ -335,7 +369,7 @@ final class PerfHudOverlay extends View {
             int mhz=PerfHudMetrics.clockMhz(PerfHudMetrics.readFirstLine(clockPath),clockPath.endsWith("_mhz"));
             if (mhz>=0) { snapGpu=mhz+" MHz"; return; }
         }
-        snapGpu=context.getString(denied ? R.string.gpu_denied : R.string.gpu_locked);
+        snapGpu=null;
     }
 
     /** 按路径形态选解析器：gpubusy 是 busy/total 即时比值，MTK 是 ACTIVE= token，其余取首个数字。 */
@@ -356,16 +390,15 @@ final class PerfHudOverlay extends View {
         gpuPaths = null;
     }
 
-    private String gpuText() { return "GPU " + (snapGpu != null ? snapGpu : "…"); }
-    private String cpuText() { return "CPU " + (snapCpu != null ? snapCpu : "N/A"); }
+    private String gpuText() { return PerfHudMetrics.gpuLine(renderer,snapGpu,"—"); }
+    private String cpuText() { return snapCpu!=null ? snapCpu : "—"; }
+    private String rateText() { return snapFpsSegment==null ? String.valueOf(snapFps) : snapFpsSegment; }
 
     private void updateMetrics() {
-        // A second line prevents 2x/3x/4x LSFG from pushing GPU/CPU off-screen.
-        float first = pText.measureText(fpsText());
-        float second = pText.measureText(gpuText()) + sepW + pText.measureText(cpuText());
-        float available = Math.max(1f, getWidth() - marginPx * 2);
-        float width = Math.min(available, Math.max(first, second) + padPx * 2);
-        hudRect.set(0, 0, width, lineH * 2 + padPx * 3);
+        float metric=Math.max(pText.measureText(gpuText()),pText.measureText(cpuText()));
+        float width=Math.max(177*density,Math.max(number.measureText(rateText())+100*density,metric+55*density));
+        float available=Math.max(1,getWidth()-2*marginPx);
+        hudRect.set(0,0,Math.min(available,width),76*density);
     }
     private void alignToAnchor() {
         final float w = hudRect.width(), h = hudRect.height();
@@ -411,13 +444,6 @@ final class PerfHudOverlay extends View {
         invalidate();
     }
 
-    private float[] segmentWidths() {
-        return new float[]{
-            pText.measureText(fpsText()),
-            pText.measureText(gpuText()),
-            pText.measureText("CPU " + (snapCpu != null ? snapCpu : "N/A")),
-        };
-    }
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
@@ -434,21 +460,31 @@ final class PerfHudOverlay extends View {
         c.save();
         c.translate(hudX, hudY);
         c.drawRoundRect(hudRect, cornerPx, cornerPx, pBg);
-        // Always keep FPS and GPU/CPU on separate lines, with the original colors.
-        pText.setColor(0xff76ff03);
-        c.save();
-        c.clipRect(padPx, 0, hudRect.width() - padPx, hudRect.height());
-        c.drawText(fpsText(), padPx, baseline, pText);
-        float row2 = baseline + lineH + padPx;
-        float x = padPx;
-        pText.setColor(0xffe040fb);
-        c.drawText(gpuText(), x, row2, pText);
-        x += pText.measureText(gpuText());
-        c.drawText(" · ", x, row2, pSep);
-        x += sepW;
-        pText.setColor(0xff00e5ff);
-        c.drawText(cpuText(), x, row2, pText);
-        c.restore();
+        final float d=density, end=hudRect.width()-padPx, left=40*d;
+        c.clipRect(0,0,hudRect.width(),hudRect.height());
+        c.drawText("FPS",padPx,21*d,label);
+        String fps=rateText();
+        c.drawText(fps,left,22*d,number);
+        float graphStart=left+number.measureText(fps)+9*d;
+        if(samples>1 && end>graphStart+10*d) {
+            int ceiling=30;
+            for(int i=0;i<samples;i++)ceiling=Math.max(ceiling,history[i]);
+            trace.reset();
+            for(int i=0;i<samples;i++) {
+                int v=history[(cursor+history.length-samples+i)%history.length];
+                float x=end-(samples-1-i)*(end-graphStart)/(history.length-1);
+                float y=(24-15f*v/ceiling)*d;
+                if(i==0)trace.moveTo(x,y); else trace.lineTo(x,y);
+            }
+            c.drawPath(trace,line);
+        }
+        pSep.setColor(0x405bb1ed);
+        c.drawRect(padPx,30*d,end,31*d,pSep);
+        pText.setColor(0xffedf6ff);
+        c.drawText("GPU",padPx,48*d,label);
+        c.drawText("CPU",padPx,65*d,label);
+        c.drawText(gpuText(),left,48*d,pText);
+        c.drawText(cpuText(),left,65*d,pText);
         c.restore();
     }
 

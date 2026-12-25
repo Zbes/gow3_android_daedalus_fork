@@ -66,7 +66,6 @@
     <string name="param_option_ubo_vertex">Vertex only</string>
     <string name="param_option_ubo_vertex_fragment">Vertex and fragment</string>
     <string name="param_offline_start">Offline start</string>
-    <string name="param_skip_intros">Skip intros</string>
     <string name="param_free_camera">Free camera</string>
 
     <!-- 启动参数：选项名 -->
@@ -243,8 +242,6 @@
     <string name="param_desc_android_fullscreen">Fill the phone screen. Off keeps the original 16:9 aspect ratio.</string>
     <string name="patch_next_launch">Changes apply on the next game launch. Resolution and FPS stay on Home.</string>
     <string name="patch_automatic">Managed automatically with the existing fixes and resolution settings.</string>
-    <string name="patch_skip_intro">Skip Intro</string>
-    <string name="patch_skip_video">Skip Any Video With X Button</string>
     <string name="patch_texture_fix">Texture corruption fix</string>
     <string name="patch_black_screen">Startup black screen fix</string>
     <string name="patch_ssao">Disable SSAO</string>
@@ -403,7 +400,6 @@
     <string name="stopped_23">Game stopped (23). Export logs in Settings for diagnosis.</string>
     <string name="stopped_debug">Game stopped (23). Game debug exception. Export logs in Settings.</string>
     <string name="stopped_unwind">Game stopped (23). Unsupported C++ exception. Export logs in Settings.</string>
-    <string name="gpu_denied">access denied</string>
     <string name="update_check">Check for updates</string>
     <string name="update_checking">Checking GitHub…</string>
     <string name="update_current">You have the latest version.</string>
@@ -419,4 +415,23 @@
     <string name="update_invalid">The APK did not pass verification. Installation blocked.</string>
     <string name="update_intent_failed">Could not open the Android installer. Open Releases below to install manually.</string>
     <string name="update_cancel">Cancel</string>
+    <string name="deck_fps">Frame rate</string>
+    <string name="deck_video">Video</string>
+    <string name="deck_graphics">Graphics</string>
+    <string name="deck_files">Game files</string>
+    <string name="deck_extras">Mods &amp; cheats</string>
+    <string name="deck_select">Select</string>
+    <string name="deck_back">Back</string>
+    <string name="deck_tabs">Tabs</string>
+    <string name="deck_setup">Set up game</string>
+    <string name="deck_launch">Start game</string>
+    <string name="deck_gpu">Graphics processor</string>
+    <string name="deck_gsr">GSR2 filter</string>
+    <string name="texture_safe">Text and texture compatibility</string>
+    <string name="texture_help">For broken characters or textures. Uses synchronous readback and standard texture LOD after restart. May reduce frame rate. Turn off to restore your previous settings.</string>
+    <string name="save_pick_load">Load game</string>
+    <string name="save_pick_save">Save game</string>
+    <string name="save_pick_new">New save</string>
+    <string name="save_pick_delete">Delete save</string>
+    <string name="save_pick_hint">D-pad  ·  Choose      ✕ / A  ·  Select      ○ / B  ·  Back</string>
 </resources>

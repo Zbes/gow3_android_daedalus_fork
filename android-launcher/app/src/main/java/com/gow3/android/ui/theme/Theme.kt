@@ -6,31 +6,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import com.gow3.android.ui.components.LauncherColors
 
-// Fixed Daedalus palette for all Compose controls, menus and dialogs.
-// Device wallpaper/light mode must never reintroduce stock Material purple.
+// The dialogs use the same color values as the controller navigation.
 private val DaedalusColors = darkColorScheme(
-    primary = Color(0xFFD8B27C),
-    onPrimary = Color(0xFF271017),
-    primaryContainer = Color(0xFF8C1C2D),
-    onPrimaryContainer = Color(0xFFFFE9D5),
-    secondary = Color(0xFFE29C78),
-    onSecondary = Color(0xFF321016),
-    secondaryContainer = Color(0xFF4C2129),
-    onSecondaryContainer = LauncherColors.textPrimary,
-    tertiary = Color(0xFFD5B789),
-    background = LauncherColors.backgroundBottom,
-    onBackground = LauncherColors.textPrimary,
-    surface = Color(0xFF25131A),
-    onSurface = LauncherColors.textPrimary,
-    surfaceVariant = Color(0xFF3C252B),
-    onSurfaceVariant = Color(0xFFCCBEB7),
-    outline = Color(0xFF836557),
-    outlineVariant = Color(0xFF5C4140),
-    error = Color(0xFFFF918A),
-    onError = Color(0xFF410008),
-    inverseSurface = Color(0xFFE8DFC9),
-    inverseOnSurface = Color(0xFF26141B),
-    inversePrimary = Color(0xFF971B2B)
+    primary = LauncherColors.accent, onPrimary = Color(0xFF03244D),
+    primaryContainer = LauncherColors.selected, onPrimaryContainer = Color.White,
+    secondary = LauncherColors.textMuted, onSecondary = Color(0xFF07264D),
+    secondaryContainer = LauncherColors.navSurface, onSecondaryContainer = Color.White,
+    tertiary = Color(0xFFA9F3DE), background = LauncherColors.backgroundBottom,
+    onBackground = Color.White, surface = Color(0xFF072653), onSurface = Color.White,
+    surfaceContainerHigh = Color(0xFF0A346C), surfaceVariant = Color(0xFF154377),
+    onSurfaceVariant = LauncherColors.textMuted, outline = Color(0xFF75A6D9),
+    outlineVariant = Color(0xFF365D8D), error = Color(0xFFFFB6AF),
+    onError = Color(0xFF480B19), inverseSurface = Color(0xFFD4E9FF),
+    inverseOnSurface = Color(0xFF061D3E), inversePrimary = Color(0xFF025CA4)
 )
 
 @Suppress("UNUSED_PARAMETER")

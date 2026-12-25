@@ -3,7 +3,7 @@ package com.gow3.android.feature.home
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import com.gow3.android.ui.components.consoleClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,12 +44,12 @@ internal fun FrameGenerationCard(enabled: Boolean = true) {
     }
     Column(
         modifier = Modifier.fillMaxWidth()
-            .background(LauncherColors.surface, RoundedCornerShape(14.dp))
-            .border(BorderStroke(1.dp, LauncherColors.gold.copy(alpha = 0.45f)), RoundedCornerShape(14.dp))
+            .background(LauncherColors.surface, RoundedCornerShape(5.dp))
+            .border(BorderStroke(1.dp, LauncherColors.hairline), RoundedCornerShape(5.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        Text(stringResource(R.string.framegen_section), color = LauncherColors.gold,
+        Text(stringResource(R.string.framegen_section), color = LauncherColors.accent,
             fontWeight = FontWeight.Bold, fontSize = 12.sp)
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(if (selected >= 2) stringResource(R.string.framegen_status_on_fmt, selected)
@@ -63,9 +63,9 @@ internal fun FrameGenerationCard(enabled: Boolean = true) {
             for (multiplier in 2..4) {
                 Text("${multiplier}x",
                     modifier = Modifier.weight(1f)
-                        .background(if (selected == multiplier) LauncherColors.crimson
-                                    else LauncherColors.navSurface, RoundedCornerShape(8.dp))
-                        .clickable(enabled = enabled && dllFound) { choose(multiplier) }
+                        .background(if (selected == multiplier) LauncherColors.selected
+                                    else LauncherColors.navSurface, RoundedCornerShape(5.dp))
+                        .consoleClick(enabled = enabled && dllFound) { choose(multiplier) }
                         .padding(12.dp),
                     color = if (dllFound) LauncherColors.textPrimary else LauncherColors.textMuted,
                     fontWeight = if (selected == multiplier) FontWeight.Bold else FontWeight.Normal)

@@ -4,6 +4,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -28,14 +31,26 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal object LauncherColors {
-    val backgroundTop = Color(0xFF310C13)
-    val backgroundBottom = Color(0xFF11090D)
-    val surface = Color(0xD8200C13)
-    val navSurface = Color(0xFF32151A)
-    val textPrimary = Color(0xFFE8DFC9)
-    val textMuted = Color(0xFFC0B1AF)
-    val gold = Color(0xFFDAB071)
-    val crimson = Color(0xFFB8172B)
+    val backgroundTop = Color(0xFF04265A)
+    val backgroundBottom = Color(0xFF021337)
+    val surface = Color(0xDB06285A)
+    val navSurface = Color(0xD90A4084)
+    val textPrimary = Color.White
+    val textMuted = Color(0xFFBEDCFC)
+    val accent = Color(0xFF8DE6FF)
+    val selected = Color(0xFF006AC4)
+    val hairline = Color(0x3A93DAFF)
+}
+
+internal fun Modifier.consoleClick(
+    enabled: Boolean = true,
+    role: androidx.compose.ui.semantics.Role? = androidx.compose.ui.semantics.Role.Button,
+    onClick: () -> Unit,
+): Modifier = composed {
+    var active by remember { mutableStateOf(false) }
+    this.onFocusChanged { active = it.isFocused }
+        .then(if (active) Modifier.border(2.dp, Color.White, RoundedCornerShape(5.dp)) else Modifier)
+        .clickable(enabled = enabled, role = role, onClick = onClick)
 }
 
 @Composable
@@ -48,10 +63,10 @@ internal fun ActionButton(label: String, primary: Boolean, modifier: Modifier = 
         letterSpacing = 0.4.sp,
         textAlign = TextAlign.Center,
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (primary) LauncherColors.crimson else LauncherColors.navSurface)
-            .border(BorderStroke(1.dp, LauncherColors.gold.copy(alpha = 0.45f)), RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
+            .clip(RoundedCornerShape(5.dp))
+            .background(if (primary) LauncherColors.selected else LauncherColors.navSurface)
+            .border(BorderStroke(1.dp, LauncherColors.hairline), RoundedCornerShape(5.dp))
+            .consoleClick(onClick = onClick)
             .padding(vertical = 11.dp, horizontal = 8.dp),
     )
 }
@@ -71,7 +86,7 @@ internal fun ScreenColumn(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 20.dp),
+            .padding(horizontal = 22.dp, vertical = 16.dp),
         horizontalAlignment = horizontalAlignment,
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content,
@@ -84,15 +99,15 @@ internal fun EmptyState(title: String, description: String) {
         modifier = Modifier
             .fillMaxWidth()
             .height(320.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(5.dp))
             .background(LauncherColors.surface)
-            .border(BorderStroke(1.dp, LauncherColors.gold.copy(alpha = 0.35f)), RoundedCornerShape(14.dp)),
+            .border(BorderStroke(1.dp, LauncherColors.hairline), RoundedCornerShape(5.dp)),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("◇", color = LauncherColors.gold, fontSize = 30.sp)
+        Text("◇", color = LauncherColors.accent, fontSize = 30.sp)
         Spacer(Modifier.height(16.dp))
-        Text(title, color = LauncherColors.textPrimary, fontFamily = FontFamily.Serif, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
+        Text(title, color = LauncherColors.textPrimary, fontFamily = FontFamily.SansSerif, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
         Spacer(Modifier.height(8.dp))
         Text(description, color = LauncherColors.textMuted, fontSize = 12.sp, textAlign = TextAlign.Center)
     }

@@ -28,6 +28,21 @@ public final class GpuDriverManager {
     // Job-Manager Mali (G52/G57/G76/G77/G78) and unknown GPU variants.
     // Query the actual GLES renderer via a temporary pbuffer so the Android
     // launcher never guesses GPU generation from the phone manufacturer.
+    // Hardware identity comes from GLES, independently of readable performance counters.
+    // Call on a worker with no bound EGL context. A failed probe can be retried.
+    private static volatile String cachedDisplayName;
+    public static String displayRenderer() {
+        String known=cachedDisplayName;
+        if (known!=null) return known;
+        try {
+            if (!android.opengl.EGL14.EGL_NO_CONTEXT.equals(android.opengl.EGL14.eglGetCurrentContext()))
+                return PerfHudMetrics.rendererName(android.opengl.GLES20.glGetString(android.opengl.GLES20.GL_RENDERER));
+            String name=PerfHudMetrics.rendererName(maliRenderer());
+            if (!name.isEmpty()) cachedDisplayName=name;
+            return name;
+        } catch (RuntimeException | LinkageError e) { return ""; }
+    }
+
     private static String maliRenderer() {
         android.opengl.EGLDisplay d=android.opengl.EGL14.eglGetDisplay(android.opengl.EGL14.EGL_DEFAULT_DISPLAY);
         if (d==android.opengl.EGL14.EGL_NO_DISPLAY) return "";

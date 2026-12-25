@@ -58,6 +58,16 @@ class ReleaseUI(unittest.TestCase):
         self.assertNotIn('DAEDALUS',home)
         self.assertIn('R.string.app_name',home)
         self.assertIn('R.string.about_version_fmt',home)
+        mods=(JAVA/'com/gow3/android/feature/mods/ModsScreen.kt').read_text()
+        for removed in ('skip_intro','patch_skip_video'):
+            self.assertNotIn(removed,mods)
+        self.assertIn('port_text_compat',mods)
+        self.assertIn('R.drawable.icon',home)
+        self.assertIn('GpuDriverManager.displayRenderer()',home)
+        self.assertIn('GSR2',en['deck_gsr'])
+        nav=(JAVA/'com/gow3/android/ui/LauncherScreen.kt').read_text()
+        for button in ('KEYCODE_BUTTON_L1','KEYCODE_BUTTON_R1'):
+            self.assertIn(button,nav)
         contact=(JAVA/'com/gow3/android/feature/about/ContactCard.kt').read_text()
         for name in ('erickmendes22', 'zFitness', 'ducvd89'):
             self.assertIn(name,contact)

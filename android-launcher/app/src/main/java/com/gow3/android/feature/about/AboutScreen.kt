@@ -4,7 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import com.gow3.android.ui.components.consoleClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -82,9 +82,9 @@ internal fun AboutScreen(
     }
 
     ScreenColumn {
-        Text(stringResource(R.string.about_title), color = LauncherColors.textPrimary, fontFamily = FontFamily.Serif, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.about_title), color = LauncherColors.textPrimary, fontFamily = FontFamily.SansSerif, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
-        Text(stringResource(R.string.about_version_fmt, version), color = LauncherColors.gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.about_version_fmt, version), color = LauncherColors.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Text(stringResource(R.string.about_description), color = LauncherColors.textMuted, fontSize = 13.sp, lineHeight = 19.sp)
         UpdateCard(version)
         Spacer(Modifier.height(8.dp))
@@ -93,16 +93,16 @@ internal fun AboutScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(5.dp))
                 .background(LauncherColors.surface)
-                .border(BorderStroke(1.dp, LauncherColors.gold.copy(alpha = 0.4f)), RoundedCornerShape(12.dp))
-                .clickable { selectedNotice = null; showNotices = true }
+                .border(BorderStroke(1.dp, LauncherColors.hairline), RoundedCornerShape(5.dp))
+                .consoleClick { selectedNotice = null; showNotices = true }
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(stringResource(R.string.about_third_party_licenses), color = LauncherColors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text("›", color = LauncherColors.gold, fontSize = 24.sp)
+            Text("›", color = LauncherColors.accent, fontSize = 24.sp)
         }
     }
     if (showNotices) {
@@ -120,7 +120,7 @@ internal fun AboutScreen(
                         if (notices.isEmpty()) Text(stringResource(R.string.about_license_missing))
                         notices.forEach { name ->
                             Text(name.removePrefix("release-notices/"), color=LauncherColors.textPrimary,
-                                modifier=Modifier.fillMaxWidth().clickable { selectedNotice=name }.padding(vertical=8.dp))
+                                modifier=Modifier.fillMaxWidth().consoleClick { selectedNotice=name }.padding(vertical=8.dp))
                         }
                     }
                 },
@@ -152,9 +152,9 @@ internal fun LanguageSetting(onChange: (String) -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(5.dp))
             .background(LauncherColors.surface)
-            .border(BorderStroke(1.dp, LauncherColors.gold.copy(alpha = 0.4f)), RoundedCornerShape(12.dp))
+            .border(BorderStroke(1.dp, LauncherColors.hairline), RoundedCornerShape(5.dp))
             .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -173,10 +173,10 @@ internal fun LanguageSetting(onChange: (String) -> Unit) {
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (selected) LauncherColors.crimson else LauncherColors.navSurface)
-                        .border(BorderStroke(1.dp, LauncherColors.gold.copy(alpha = 0.45f)), RoundedCornerShape(8.dp))
-                        .clickable { onChange(value) }
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(if (selected) LauncherColors.selected else LauncherColors.navSurface)
+                        .border(BorderStroke(1.dp, LauncherColors.hairline), RoundedCornerShape(5.dp))
+                        .consoleClick { onChange(value) }
                         .padding(vertical = 10.dp, horizontal = 8.dp),
                 )
             }

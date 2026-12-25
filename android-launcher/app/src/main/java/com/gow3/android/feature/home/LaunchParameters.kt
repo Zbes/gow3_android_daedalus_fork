@@ -3,7 +3,7 @@ package com.gow3.android.feature.home
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import com.gow3.android.ui.components.consoleClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,26 +51,26 @@ internal fun LaunchParameters(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(5.dp))
             .background(LauncherColors.surface)
-            .border(BorderStroke(1.dp, LauncherColors.gold.copy(alpha = 0.5f)), RoundedCornerShape(14.dp))
+            .border(BorderStroke(1.dp, LauncherColors.hairline), RoundedCornerShape(5.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text(stringResource(R.string.launch_parameters_title), color = LauncherColors.gold, fontFamily = FontFamily.Serif, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+        Text(stringResource(R.string.launch_parameters_title), color = LauncherColors.accent, fontFamily = FontFamily.SansSerif, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Text(stringResource(R.string.launch_parameters_group_game), color = LauncherColors.gold, fontFamily = FontFamily.Serif, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Text(stringResource(R.string.launch_parameters_group_game), color = LauncherColors.accent, fontFamily = FontFamily.SansSerif, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onChooseGameFolder)
+                    .clip(RoundedCornerShape(5.dp))
+                    .consoleClick(onClick = onChooseGameFolder)
                     .padding(vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(stringResource(R.string.game_folder_label), color = LauncherColors.textMuted, fontSize = 13.sp)
-                Text(stringResource(R.string.change_button), color = LauncherColors.gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp)
+                Text(stringResource(R.string.change_button), color = LauncherColors.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp)
             }
             Text(
                 gameDir ?: stringResource(R.string.game_folder_not_selected),
@@ -85,14 +85,14 @@ internal fun LaunchParameters(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onChooseUpdateFolder)
+                    .clip(RoundedCornerShape(5.dp))
+                    .consoleClick(onClick = onChooseUpdateFolder)
                     .padding(vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(stringResource(R.string.update_folder_label), color = LauncherColors.textMuted, fontSize = 13.sp)
-                Text(stringResource(R.string.change_button), color = LauncherColors.gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp)
+                Text(stringResource(R.string.change_button), color = LauncherColors.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp)
             }
             Text(
                 updateDir ?: stringResource(R.string.update_folder_not_set),
@@ -107,7 +107,7 @@ internal fun LaunchParameters(
         }
         groups.forEach { (titleRes, params) ->
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text(context.getString(titleRes), color = LauncherColors.gold, fontFamily = FontFamily.Serif, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text(context.getString(titleRes), color = LauncherColors.accent, fontFamily = FontFamily.SansSerif, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 params.forEach { param -> ParamRow(param, ini, save) }
             }
         }
@@ -134,12 +134,12 @@ private fun ParamRow(param: LaunchParam, values: Map<String, String>, save: (Str
             if (param.descriptionRes != null) {
                 Text(
                     "ⓘ",
-                    color = LauncherColors.gold,
+                    color = LauncherColors.accent,
                     fontSize = 13.sp,
                     lineHeight = 13.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
-                        .clickable { showInfo = true }
+                        .consoleClick { showInfo = true }
                         .padding(2.dp),
                 )
             }
@@ -158,10 +158,10 @@ private fun ParamRow(param: LaunchParam, values: Map<String, String>, save: (Str
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(5.dp))
                         .background(LauncherColors.navSurface)
-                        .border(BorderStroke(1.dp, LauncherColors.gold.copy(alpha = 0.35f)), RoundedCornerShape(8.dp))
-                        .clickable { expanded = true }
+                        .border(BorderStroke(1.dp, LauncherColors.hairline), RoundedCornerShape(5.dp))
+                        .consoleClick { expanded = true }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 )
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -199,13 +199,13 @@ private fun ParamInfoDialog(title: String, message: String, onDismiss: () -> Uni
         Column(
             modifier = Modifier
                 .widthIn(max = 340.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(5.dp))
                 .background(LauncherColors.surface)
-                .border(BorderStroke(1.dp, LauncherColors.gold.copy(alpha = 0.5f)), RoundedCornerShape(14.dp))
+                .border(BorderStroke(1.dp, LauncherColors.hairline), RoundedCornerShape(5.dp))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(title, color = LauncherColors.gold, fontFamily = FontFamily.Serif, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
+            Text(title, color = LauncherColors.accent, fontFamily = FontFamily.SansSerif, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
             Text(message, color = LauncherColors.textMuted, fontSize = 13.sp, lineHeight = 19.sp)
             Text(
                 stringResource(R.string.dialog_ok),
@@ -215,10 +215,10 @@ private fun ParamInfoDialog(title: String, message: String, onDismiss: () -> Uni
                 letterSpacing = 0.4.sp,
                 modifier = Modifier
                     .align(Alignment.End)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(5.dp))
                     .background(LauncherColors.navSurface)
-                    .border(BorderStroke(1.dp, LauncherColors.gold.copy(alpha = 0.45f)), RoundedCornerShape(8.dp))
-                    .clickable(onClick = onDismiss)
+                    .border(BorderStroke(1.dp, LauncherColors.hairline), RoundedCornerShape(5.dp))
+                    .consoleClick(onClick = onDismiss)
                     .padding(horizontal = 20.dp, vertical = 10.dp),
             )
         }

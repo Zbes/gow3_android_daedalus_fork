@@ -134,11 +134,28 @@ static void frame_to_stereo(const Port *p, const unsigned char *in, int *l, int 
     }
     *l=(int)fl; *r=(int)fr;
 }
+/* Copy one batch while the producer is locked. The table lock protects the
+ * port's lifetime. Mix after unlocking so a producer can refill immediately. */
+static size_t ring_take(Port *p, unsigned char *dest, size_t limit, size_t frame_bytes) {
+    pthread_mutex_lock(&p->ring_lock);
+    size_t n=p->ring_len<limit ? p->ring_len : limit;
+    n-=n%frame_bytes;
+    if (n) {
+        const size_t edge=p->ring_cap-p->ring_head;
+        const size_t first=n<edge ? n : edge;
+        memcpy(dest,p->ring+p->ring_head,first);
+        if (n>first) memcpy(dest+first,p->ring,n-first);
+        p->ring_head=n<edge ? p->ring_head+n : n-edge;
+        p->ring_len-=n;
+    }
+    pthread_mutex_unlock(&p->ring_lock);
+    return n;
+}
 static void *mixer_thread(void *arg) {
     (void)arg;
     int16_t out[MIX_FRAMES*2];
     static int32_t acc[MIX_FRAMES*2];
-    unsigned char frame[8*4];
+    unsigned char block[MIX_FRAMES*8*4];
     for (;;) {
         memset(acc,0,sizeof acc);
         pthread_mutex_lock(&table_lock);
@@ -146,14 +163,12 @@ static void *mixer_thread(void *arg) {
             Port *p=&ports[id];
             if (!p->used || !p->sink) continue;
             const size_t fb=(size_t)p->channels*(size_t)p->sample_bytes;
-            pthread_mutex_lock(&p->ring_lock);
-            for (int f=0;f<MIX_FRAMES && p->ring_len>=fb;++f) {
-                for (size_t i=0;i<fb;++i) frame[i]=p->ring[(p->ring_head+i)%p->ring_cap];
-                p->ring_head=(p->ring_head+fb)%p->ring_cap; p->ring_len-=fb;
-                int l, r; frame_to_stereo(p,frame,&l,&r);
+            const size_t bytes=ring_take(p,block,MIX_FRAMES*fb,fb);
+            for (size_t off=0,f=0; off<bytes; off+=fb,++f) {
+                int l,r;
+                frame_to_stereo(p,block+off,&l,&r);
                 acc[2*f]+=l; acc[2*f+1]+=r;
             }
-            pthread_mutex_unlock(&p->ring_lock);
         }
         pthread_mutex_unlock(&table_lock);
         for (int i=0;i<MIX_FRAMES*2;++i) out[i]=(int16_t)(acc[i]>32767 ? 32767 : acc[i]<-32768 ? -32768 : acc[i]);
@@ -190,7 +205,9 @@ static void sink_put(Port *p, const void *data, int bytes) {
     pthread_mutex_lock(&p->ring_lock);
     if (p->ring_len+(size_t)bytes<=p->ring_cap) { /* overflow (the app is not reading): drop */
         size_t tail=(p->ring_head+p->ring_len)%p->ring_cap;
-        for (int i=0;i<bytes;++i) p->ring[(tail+(size_t)i)%p->ring_cap]=((const unsigned char *)data)[i];
+        const size_t first=(size_t)bytes<p->ring_cap-tail ? (size_t)bytes : p->ring_cap-tail;
+        memcpy(p->ring+tail,data,first);
+        if ((size_t)bytes>first) memcpy(p->ring,(const unsigned char *)data+first,(size_t)bytes-first);
         p->ring_len+=(size_t)bytes;
     }
     pthread_mutex_unlock(&p->ring_lock);
