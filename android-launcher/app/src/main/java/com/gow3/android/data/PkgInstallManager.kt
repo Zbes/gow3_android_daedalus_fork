@@ -55,22 +55,26 @@ internal class PkgInstallManager(
     private val worker = Executors.newSingleThreadExecutor()
     private val preferences get() = activity.getSharedPreferences("gow3", Activity.MODE_PRIVATE)
 
-    private fun localized(en: String, pt: String): String =
-        if (LanguageManager.read(activity) == LanguageManager.PT) pt else en
+    private fun localized(en: String, pt: String, ko: String): String =
+        when (LanguageManager.resolve(activity).language) {
+            LanguageManager.KO -> ko
+            LanguageManager.PT -> pt
+            else -> en
+        }
 
     fun pickBasePkg() = pick(false)
     fun pickUpdatePkg() = pick(true)
 
     private fun pick(update: Boolean) {
         if (installing.get() || selected != null || pendingPermissionUpdate != null) {
-            Toast.makeText(activity, localized("Finish the current selection before installing another PKG", "Finalize a seleção anterior antes de instalar outro PKG"),
+            Toast.makeText(activity, localized("Finish the current selection before installing another PKG", "Finalize a seleção anterior antes de instalar outro PKG", "다른 PKG를 설치하려면 현재 선택을 먼저 완료하세요."),
                 Toast.LENGTH_SHORT).show()
             return
         }
         if (update) {
             val base = preferences.getString("game_dir", null)?.let(::File)
             if (base == null || !File(base, "eboot.bin").isFile) {
-                error(localized("Select or install the base game before the update", "Selecione ou instale o jogo base antes do update"))
+                error(localized("Select or install the base game before the update", "Selecione ou instale o jogo base antes do update", "업데이트 전에 기본 게임을 선택하거나 설치하세요."))
                 return
             }
         }
@@ -98,7 +102,7 @@ internal class PkgInstallManager(
         if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
             pick(update)
         } else {
-            error(localized("Storage permission was not granted. Installation has not started.", "Permissão de armazenamento não concedida. A instalação não foi iniciada."))
+            error(localized("Storage permission was not granted. Installation has not started.", "Permissão de armazenamento não concedida. A instalação não foi iniciada.", "저장 공간 접근을 허용하지 않아 설치를 시작하지 않았습니다."))
         }
     }
 
@@ -112,7 +116,7 @@ internal class PkgInstallManager(
                     val base = preferences.getString("game_dir", null)?.let(::File)
                     if (base == null || !File(base, "eboot.bin").isFile) {
                         clearSelection()
-                        error(localized("Select or install the base game before the update", "Selecione ou instale o jogo base antes do update"))
+                        error(localized("Select or install the base game before the update", "Selecione ou instale o jogo base antes do update", "업데이트 전에 기본 게임을 선택하거나 설치하세요."))
                         return true
                     }
                     // Internal URI only: updates use the selected game folder.
@@ -128,7 +132,7 @@ internal class PkgInstallManager(
                     }, if (update) REQUEST_UPDATE_DIRECTORY else REQUEST_BASE_DIRECTORY)
                 } catch (e: Exception) {
                     selected = null
-                    error(localized("Could not open the folder picker: ${e.message}", "Não foi possível abrir o seletor de pastas: ${e.message}"))
+                    error(localized("Could not open the folder picker: ${e.message}", "Não foi possível abrir o seletor de pastas: ${e.message}", "폴더 선택 창을 열 수 없습니다. ${e.message}"))
                 }
                 return true
             }
@@ -152,12 +156,12 @@ internal class PkgInstallManager(
                 }
                 if (needsAllFilesAccess()) {
                     AlertDialog.Builder(activity)
-                        .setTitle(localized("Direct installation permission", "Permissão para instalação direta"))
-                        .setMessage(localized("To extract the PKG directly into the selected folder, ", "Para extrair o PKG diretamente na pasta escolhida, ") +
-                            localized("the extractor needs direct access to ", "o extrator precisa acessar os arquivos ") +
-                            localized("local files. Allow access to ", "locais pelo caminho de armazenamento. Autorize o acesso a ") +
-                            localized("all files to continue.", "todos os arquivos para continuar."))
-                        .setPositiveButton(localized("Allow", "Permitir")) { _, _ ->
+                        .setTitle(localized("Direct installation permission", "Permissão para instalação direta", "직접 설치 권한"))
+                        .setMessage(localized("To extract the PKG directly into the selected folder, ", "Para extrair o PKG diretamente na pasta escolhida, ", "선택한 폴더에 PKG의 압축을 바로 풀려면 ") +
+                            localized("the extractor needs direct access to ", "o extrator precisa acessar os arquivos ", "기기의 파일에 직접 접근할 수 있어야 합니다. ") +
+                            localized("local files. Allow access to ", "locais pelo caminho de armazenamento. Autorize o acesso a ", "계속하려면 모든 파일에 대한 ") +
+                            localized("all files to continue.", "todos os arquivos para continuar.", "접근을 허용하세요."))
+                        .setPositiveButton(localized("Allow", "Permitir", "허용")) { _, _ ->
                             try {
                                 activity.startActivityForResult(Intent(
                                     Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
@@ -165,10 +169,10 @@ internal class PkgInstallManager(
                                     REQUEST_ALL_FILES_ACCESS)
                             } catch (e: Exception) {
                                 clearSelection()
-                                error(localized("Could not request file access: ${e.message}", "Não foi possível solicitar acesso aos arquivos: ${e.message}"))
+                                error(localized("Could not request file access: ${e.message}", "Não foi possível solicitar acesso aos arquivos: ${e.message}", "파일 접근을 요청할 수 없습니다. ${e.message}"))
                             }
                         }
-                        .setNegativeButton(localized("Cancel", "Cancelar")) { _, _ -> clearSelection() }
+                        .setNegativeButton(localized("Cancel", "Cancelar", "취소")) { _, _ -> clearSelection() }
                         .show()
                 } else {
                     startSelectedInstall()
@@ -178,7 +182,7 @@ internal class PkgInstallManager(
             REQUEST_ALL_FILES_ACCESS -> {
                 if (needsAllFilesAccess()) {
                     clearSelection()
-                    error(localized("Storage permission denied: installation cancelled", "Permissão de armazenamento negada: instalação cancelada"))
+                    error(localized("Storage permission denied: installation cancelled", "Permissão de armazenamento negada: instalação cancelada", "저장 공간 접근을 거부하여 설치가 취소됐습니다."))
                 } else {
                     startSelectedInstall()
                 }
@@ -202,10 +206,10 @@ internal class PkgInstallManager(
         val destination = selectedDestination ?: return
         if (!installing.compareAndSet(false, true)) return
         clearSelection()
-        onState(true, localized("Extracting PKG directly into the selected folder…", "Extraindo PKG diretamente na pasta selecionada…"))
+        onState(true, localized("Extracting PKG directly into the selected folder…", "Extraindo PKG diretamente na pasta selecionada…", "선택한 폴더에 PKG 압축을 푸는 중…"))
         val dialog = AlertDialog.Builder(activity)
-            .setTitle(if (choice.update) localized("Installing update PKG", "Instalando atualização PKG") else localized("Installing game PKG", "Instalando jogo PKG"))
-            .setMessage(localized("Extraction uses the selected folder.", "A extração usa a pasta escolhida."))
+            .setTitle(if (choice.update) localized("Installing update PKG", "Instalando atualização PKG", "업데이트 PKG 설치 중") else localized("Installing game PKG", "Instalando jogo PKG", "게임 PKG 설치 중"))
+            .setMessage(localized("Extraction uses the selected folder.", "A extração usa a pasta escolhida.", "선택한 폴더에 압축을 풉니다."))
             .setCancelable(false)
             .create()
         dialog.show()
@@ -215,13 +219,13 @@ internal class PkgInstallManager(
                 // Install/validate the signed runtime first, on this worker.
                 RuntimeInstaller.ensure(activity, activity.filesDir) { _ ->
                     activity.runOnUiThread {
-                        val preparing = localized("Preparing game runtime…", "Preparando runtime do jogo…")
+                        val preparing = localized("Preparing game runtime…", "Preparando runtime do jogo…", "게임 런타임 준비 중…")
                         dialog.setMessage(preparing)
                         onState(true, preparing)
                     }
                 }
                 activity.runOnUiThread {
-                    val extracting = localized("Extracting PKG directly into the selected folder…", "Extraindo PKG diretamente na pasta selecionada…")
+                    val extracting = localized("Extracting PKG directly into the selected folder…", "Extraindo PKG diretamente na pasta selecionada…", "선택한 폴더에 PKG 압축을 푸는 중…")
                     dialog.setMessage(extracting)
                     onState(true, extracting)
                 }
@@ -232,11 +236,11 @@ internal class PkgInstallManager(
                 dialog.dismiss()
                 val message = result.fold(
                     onSuccess = { it },
-                    onFailure = { localized("PKG not installed: ${it.message ?: it.javaClass.simpleName}", "PKG não instalado: ${it.message ?: it.javaClass.simpleName}") },
+                    onFailure = { localized("PKG not installed: ${it.message ?: it.javaClass.simpleName}", "PKG não instalado: ${it.message ?: it.javaClass.simpleName}", "PKG를 설치하지 못했습니다. ${it.message ?: it.javaClass.simpleName}") },
                 )
                 onState(false, message)
                 AlertDialog.Builder(activity)
-                    .setTitle(if (result.isSuccess) localized("PKG installed", "PKG instalado") else localized("PKG installation incomplete", "Instalação PKG não concluída"))
+                    .setTitle(if (result.isSuccess) localized("PKG installed", "PKG instalado", "PKG 설치 완료") else localized("PKG installation incomplete", "Instalação PKG não concluída", "PKG 설치 미완료"))
                     .setMessage(message)
                     .setPositiveButton("OK", null)
                     .show()
@@ -250,58 +254,58 @@ internal class PkgInstallManager(
         val loader = if (bionic) File("/system/bin/linker64") else File(activity.filesDir,
             "rootfs/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1")
         if (!helper.isFile || !helper.canExecute() || !loader.isFile)
-            throw IOException(localized("The runtime does not contain the ARM64 PKG extractor", "O runtime não contém o extrator PKG ARM64"))
+            throw IOException(localized("The runtime does not contain the ARM64 PKG extractor", "O runtime não contém o extrator PKG ARM64", "런타임에 ARM64 PKG 압축 해제 도구가 없습니다."))
 
         // Resolve local primary/removable-storage document IDs. Never use
         // OpenInputStream -> temporary PKG; the extractor needs random access.
         val pkg = localDocumentFile(sourceUri, directory = false)
-            ?: throw IOException(localized("The PKG must be on accessible local storage. ", "O PKG precisa estar num armazenamento local acessível. ") +
-                localized("Remote or cloud files cannot be extracted directly without copying them.", "Não é possível extrair diretamente um arquivo remoto/cloud sem duplicá-lo."))
+            ?: throw IOException(localized("The PKG must be on accessible local storage. ", "O PKG precisa estar num armazenamento local acessível. ", "기기에서 접근 가능한 로컬 저장소에 PKG가 있어야 합니다. ") +
+                localized("Remote or cloud files cannot be extracted directly without copying them.", "Não é possível extrair diretamente um arquivo remoto/cloud sem duplicá-lo.", "원격 저장소나 클라우드에 있는 파일은 먼저 기기에 복사하세요."))
         val dest = localDocumentFile(targetUri, directory = true)
-            ?: throw IOException(localized("The destination is not an accessible local folder", "Pasta de destino não é um diretório local acessível"))
+            ?: throw IOException(localized("The destination is not an accessible local folder", "Pasta de destino não é um diretório local acessível", "대상 폴더에 접근할 수 없습니다. 로컬 폴더를 선택하세요."))
         if (!pkg.isFile || !pkg.canRead())
-            throw IOException(localized("Original PKG unavailable: ${pkg.path}", "PKG original indisponível: ${pkg.path}"))
+            throw IOException(localized("Original PKG unavailable: ${pkg.path}", "PKG original indisponível: ${pkg.path}", "원본 PKG에 접근할 수 없습니다. ${pkg.path}"))
         if (!dest.isDirectory || !dest.canWrite())
-            throw IOException(localized("No write access to the selected folder: ${dest.path}", "Sem permissão de escrita na pasta escolhida: ${dest.path}"))
+            throw IOException(localized("No write access to the selected folder: ${dest.path}", "Sem permissão de escrita na pasta escolhida: ${dest.path}", "선택한 폴더에 쓸 수 없습니다. ${dest.path}"))
         if (!update && (pkg.canonicalFile == dest.canonicalFile || pkg.canonicalFile.parentFile == dest.canonicalFile))
-            throw IOException(localized("Choose another folder: the PKG cannot be inside the destination", "Escolha outra pasta: o PKG não pode ficar dentro do destino"))
+            throw IOException(localized("Choose another folder: the PKG cannot be inside the destination", "Escolha outra pasta: o PKG não pode ficar dentro do destino", "PKG가 들어 있는 폴더는 대상으로 사용할 수 없습니다. 다른 폴더를 선택하세요."))
         val existingEntries = dest.listFiles()
-            ?: throw IOException(localized("Could not list the selected folder", "Não foi possível listar a pasta escolhida"))
+            ?: throw IOException(localized("Could not list the selected folder", "Não foi possível listar a pasta escolhida", "선택한 폴더의 목록을 불러올 수 없습니다."))
         val base = preferences.getString("game_dir", null)?.let(::File)
         val replacingUpdate = update && base?.canonicalFile == dest.canonicalFile
         if (update && !replacingUpdate)
-            throw IOException(localized("The update destination must be the selected game folder", "O destino da atualização deve ser a pasta do jogo selecionado"))
+            throw IOException(localized("The update destination must be the selected game folder", "O destino da atualização deve ser a pasta do jogo selecionado", "업데이트 대상은 선택한 게임 폴더여야 합니다."))
         if (existingEntries.isNotEmpty() && !update)
-            throw IOException(localized("Choose an empty folder for the base game", "Escolha uma pasta vazia para o jogo base"))
+            throw IOException(localized("Choose an empty folder for the base game", "Escolha uma pasta vazia para o jogo base", "기본 게임을 설치할 빈 폴더를 선택하세요."))
         if (!update && base != null && (base.canonicalFile == dest.canonicalFile ||
                 isNested(dest.canonicalFile, base.canonicalFile)))
-            throw IOException(localized("Do not extract an update inside the base game folder", "Não extraia uma atualização dentro da pasta do jogo base"))
+            throw IOException(localized("Do not extract an update inside the base game folder", "Não extraia uma atualização dentro da pasta do jogo base", "기본 게임 폴더 안에 업데이트의 압축을 풀지 마세요."))
         val updateDir = preferences.getString("update_dir", null)?.let(::File)
         if (!update && updateDir != null && updateDir.canonicalFile == dest.canonicalFile)
-            throw IOException(localized("The selected folder is registered as an update", "A pasta escolhida está registrada como atualização"))
+            throw IOException(localized("The selected folder is registered as an update", "A pasta escolhida está registrada como atualização", "선택한 폴더는 업데이트로 등록되어 있습니다."))
 
         FileInputStream(pkg).use { stream ->
             val magic = ByteArray(4)
             if (stream.read(magic) != 4 ||
                 !magic.contentEquals(byteArrayOf(0x7f, 0x43, 0x4e, 0x54)))
-                throw IOException(localized("The file does not have a PS4 PKG signature", "Arquivo não possui assinatura PKG PS4"))
+                throw IOException(localized("The file does not have a PS4 PKG signature", "Arquivo não possui assinatura PKG PS4", "파일에 PS4 PKG 서명이 없습니다."))
         }
         val metadata = execute(loader, helper, listOf("info", pkg.canonicalPath), dest)
         val title = Regex("(?im)^\\s*Title ID:\\s*(CUSA[0-9]{5})\\s*$")
             .find(metadata)?.groupValues?.get(1)?.uppercase()
-            ?: throw IOException(localized("TITLE_ID missing from the PKG header", "TITLE_ID ausente no cabeçalho PKG"))
-        if (!TITLE_PATTERN.matches(title)) throw IOException(localized("Invalid TITLE_ID", "TITLE_ID inválido"))
+            ?: throw IOException(localized("TITLE_ID missing from the PKG header", "TITLE_ID ausente no cabeçalho PKG", "PKG 헤더에 TITLE_ID가 없습니다."))
+        if (!TITLE_PATTERN.matches(title)) throw IOException(localized("Invalid TITLE_ID", "TITLE_ID inválido", "잘못된 TITLE_ID입니다."))
         if (!update && base != null && File(base, "eboot.bin").isFile &&
             ParamSfoTitle.readTitleId(File(base, "sce_sys/param.sfo")) == title)
-            throw IOException(localized("Game ${title} is already installed in ${base.path}; ", "O jogo ${title} já está instalado em ${base.path}; ") +
-                localized("select that game folder.", "selecione essa pasta do jogo."))
+            throw IOException(localized("Game ${title} is already installed in ${base.path}; ", "O jogo ${title} já está instalado em ${base.path}; ", "${title} 게임이 이미 ${base.path}에 설치되어 있습니다. ") +
+                localized("select that game folder.", "selecione essa pasta do jogo.", "해당 게임 폴더를 선택하세요."))
         if (update) {
             if (base == null || !File(base, "eboot.bin").isFile)
-                throw IOException(localized("Select or install the base game before the update", "Selecione ou instale o jogo base antes do update"))
+                throw IOException(localized("Select or install the base game before the update", "Selecione ou instale o jogo base antes do update", "업데이트 전에 기본 게임을 선택하거나 설치하세요."))
             val baseTitle = ParamSfoTitle.readTitleId(File(base, "sce_sys/param.sfo"))
-                ?: throw IOException(localized("Base game TITLE_ID unavailable", "TITLE_ID do jogo base indisponível"))
+                ?: throw IOException(localized("Base game TITLE_ID unavailable", "TITLE_ID do jogo base indisponível", "기본 게임의 TITLE_ID를 확인할 수 없습니다."))
             if (baseTitle != title)
-                throw IOException(localized("Update ${title} does not match game ${baseTitle}", "Atualização ${title} não corresponde ao jogo ${baseTitle}"))
+                throw IOException(localized("Update ${title} does not match game ${baseTitle}", "Atualização ${title} não corresponde ao jogo ${baseTitle}", "업데이트 ${title}이(가) 기본 게임 ${baseTitle}과(와) 일치하지 않습니다."))
         }
 
         // After title validation, update files replace their counterparts in
@@ -312,9 +316,9 @@ internal class PkgInstallManager(
             if (replacingUpdate) arguments.add("--force")
             execute(loader, helper, arguments, dest)
             val extractedTitle = ParamSfoTitle.readTitleId(File(dest, "sce_sys/param.sfo"))
-                ?: throw IOException(localized("Incomplete extraction: invalid sce_sys/param.sfo", "Extração incompleta: sce_sys/param.sfo inválido"))
+                ?: throw IOException(localized("Incomplete extraction: invalid sce_sys/param.sfo", "Extração incompleta: sce_sys/param.sfo inválido", "압축 해제 미완료 · sce_sys/param.sfo가 올바르지 않습니다."))
             if (extractedTitle != title || !File(dest, "eboot.bin").isFile)
-                throw IOException(localized("Extracted content does not match the PKG or is incomplete", "Conteúdo extraído não corresponde ao PKG ou está incompleto"))
+                throw IOException(localized("Extracted content does not match the PKG or is incomplete", "Conteúdo extraído não corresponde ao PKG ou está incompleto", "압축을 푼 내용이 PKG와 다르거나 일부 파일이 누락됐습니다."))
         } catch (failure: Exception) {
             // Roll back outputs only when the user explicitly selected an empty
             // directory. Never delete a previously installed update on failure:
@@ -328,10 +332,10 @@ internal class PkgInstallManager(
         // update on top of it on the next launch; keep those files untouched.
         if (update) edit.remove("update_dir")
         if (!edit.commit())
-            throw IOException(localized("Content extracted, but the folder could not be selected", "Conteúdo extraído, mas não foi possível selecionar a pasta"))
+            throw IOException(localized("Content extracted, but the folder could not be selected", "Conteúdo extraído, mas não foi possível selecionar a pasta", "압축은 풀었지만 폴더를 선택할 수 없습니다."))
         return if (update)
-            localized("Update ${title} installed directly into ${dest.path}.", "Update ${title} instalado diretamente em ${dest.path}.")
-        else localized("Game ${title} installed directly into ${dest.path}.", "Jogo ${title} instalado diretamente em ${dest.path}.")
+            localized("Update ${title} installed directly into ${dest.path}.", "Update ${title} instalado diretamente em ${dest.path}.", "${title} 업데이트를 ${dest.path}에 설치했습니다.")
+        else localized("Game ${title} installed directly into ${dest.path}.", "Jogo ${title} instalado diretamente em ${dest.path}.", "${title} 게임을 ${dest.path}에 설치했습니다.")
     }
 
     private fun isNested(dir: File, ancestor: File): Boolean {
@@ -422,7 +426,7 @@ internal class PkgInstallManager(
         }
         val status = process.waitFor()
         if (status != 0)
-            throw IOException(localized("Extraction failed (${status}): ", "Extração falhou (${status}): ") + output.takeLast(1600))
+            throw IOException(localized("Extraction failed (${status}): ", "Extração falhou (${status}): ", "압축 해제 실패 (${status}) · ") + output.takeLast(1600))
         return output.toString()
     }
 }

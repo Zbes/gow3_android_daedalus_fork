@@ -30,10 +30,11 @@ internal object LanguageManager {
     fun resolve(context: Context): Locale = when (read(context)) {
         PT -> Locale("pt", "BR")
         KO -> Locale.KOREAN
-        FOLLOW_SYSTEM -> when (Resources.getSystem().configuration.locales[0].language) {
-            KO -> Locale.KOREAN
-            PT -> Locale("pt","BR")
-            else -> Locale.ENGLISH
+        FOLLOW_SYSTEM -> {
+            val device = Resources.getSystem().configuration.locales[0].language
+            if (device == KO) Locale.KOREAN
+            else if (device == PT) Locale("pt", "BR")
+            else Locale.ENGLISH
         }
         else -> Locale.ENGLISH
     }

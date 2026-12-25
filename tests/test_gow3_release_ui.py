@@ -37,9 +37,15 @@ class ReleaseUI(unittest.TestCase):
             return {node.get('name'):node.text or '' for node in nodes}
         en,pt=strings('values'),strings('values-pt-rBR')
         self.assertEqual(set(en),set(pt))
+        ko=strings('values-ko')
+        self.assertEqual(set(en),set(ko))
+        self.assertEqual(ko['language_ko'],'한국어')
+        self.assertEqual(ko['rumble_test'],'게임패드 진동 테스트')
+        self.assertEqual(ko['nav_settings'],'설정')
         for key in en:
             fmt=lambda s:sorted(re.findall(r'%\d+\$[dsf]',s))
             self.assertEqual(fmt(en[key]),fmt(pt[key]),key)
+            self.assertEqual(fmt(en[key]),fmt(ko[key]),key)
         self.assertEqual(pt['controller_style_classic'],'Clássico')
         self.assertEqual(pt['controller_style_actions'],'Ações')
         self.assertEqual(pt['popup_cheats_title'],'Trapaças')
