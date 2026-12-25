@@ -4,9 +4,11 @@
 
 An unofficial Android port of **God of War III Remastered** with support for the Korean edition (`CUSA01741`). The app compiles the game code to ARM64 on your device and runs it with Bionic and Vulkan.
 
-**[Download the 0.28 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.28/gow3-android-port-0.28.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.28) · [0.28 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.28)
+**[Download the 0.29 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.29/gow3-android-port-0.29.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.29) · [0.29 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.29)
 
 Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
+
+**Hardware tested for this project** · Lenovo Legion Y700 Gen 4 (Snapdragon 8 Elite · Adreno 830)
 
 Provide your own game files. Frame generation is optional and requires your own `Lossless.dll`. Neither is included in the APK.
 
@@ -45,16 +47,25 @@ The app combines continuous wired stick and trigger changes, keeps button and di
 
 **BAT TEMP** shows battery temperature. **PWR** estimates whole-device power on battery. A counter-based estimate shows `…` while sampling. A dash means the device has no usable reading. **GPU %** indicates usage and **GAME %** is process-specific. **HEADROOM** indicates spare capacity. **MHz** and **CLK** indicate clock speed. Availability depends on the device.
 
+## What to check in 0.29
+
+- **Korean edition CUSA01741** checks the installed game for a unique texture patch site when **Expand video arena** is on. The game memory limit increases from 5,056 to 7,104 MiB only after the site and memory checks pass. Otherwise it stays at 5,056 MiB. The original files stay intact.
+- If the patch plan changes, run **Compile ARM64** once from Home. Keep your saves and shader cache.
+- **Performance HUD** can show a recent Vulkan sample such as `GPU 15.4 ms` when usage counters are unavailable. This is the sampled average GPU work per frame, excluding gaps between submissions. Allow a few seconds for the first valid sample.
+- **Sync2** checks the first layer and mip of texture views and avoids applying offsets twice when rebinding a view.
+
+Under **Settings → Export logs**, look for `PORT_ARENA` in `android-game.log`. The line `state=applied sites=1 dmem=7104` confirms that the launch plan includes the texture patch. For skipped patches, see `patch_status.json`. HUD samples using Vulkan time show `gpuSource=vulkan_frame_ms` in `hud-sensors.log`.
+
 ## Vulkan renderer
 
 Open **Home → Graphics → Vulkan renderer**. In the game, the left menu under **Graphics settings** also shows the active renderer. Save your progress before selecting **Apply & restart**.
 
 | Option | Behavior |
 | --- | --- |
-| Auto (recommended) | The 0.28 default uses Sync2 when the selected Vulkan 1.3 driver exposes the feature and both required commands. It falls back to Classic if preflight or capability checks fail. |
+| Auto (recommended) | The default uses Sync2 when the selected Vulkan 1.3 driver exposes the feature and both required commands. It falls back to Classic if preflight or capability checks fail. |
 | Classic | Select the original renderer manually. The dedicated Mali runtime keeps this path. |
 
-Upgrading resets the renderer selection to Auto. Check **Active renderer** in the game. Sync2 preserves GPU-written mip levels when images change size or layer count and skips fast clears for mismatched formats.
+Check **Active renderer** in the game. Sync2 preserves GPU-written mip levels when images change size or layer count and skips fast clears for mismatched formats.
 
 ### Screen effect optimizations
 
@@ -88,6 +99,6 @@ Open these controls under **Auto (recommended)**. All four default to on and app
 
 ## Project
 
-[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.28/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
+[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.29/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
 
 This independent project is unaffiliated with Sony Interactive Entertainment and Santa Monica Studio. Third-party components retain their respective licenses.

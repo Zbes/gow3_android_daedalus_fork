@@ -4,9 +4,11 @@
 
 한국판 `CUSA01741`을 지원하는 **God of War III Remastered**의 비공식 Android 포트입니다. 기기에서 게임 코드를 ARM64로 미리 컴파일하고, Android의 Bionic과 Vulkan으로 실행합니다.
 
-**[0.28 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.28/gow3-android-port-0.28.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.28) · [0.28 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.28)
+**[0.29 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.29/gow3-android-port-0.29.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.29) · [0.29 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.29)
 
 Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
+
+**프로젝트 실기 테스트 기기** · Lenovo Legion Y700 Gen 4 (Snapdragon 8 Elite · Adreno 830)
 
 게임 파일은 APK에 포함되지 않습니다. 본인이 보유한 게임을 준비하세요. 프레임 생성 기능을 사용할 때만 별도의 `Lossless.dll`이 필요합니다.
 
@@ -45,16 +47,25 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
 **BAT TEMP**는 배터리 온도, **PWR**는 방전 중인 기기 전체의 추정 전력입니다. 전류를 제공하지 않는 기기는 배터리 잔량 변화를 측정하는 동안 `…`가 표시됩니다. `—`는 측정값이 없음을 뜻합니다. **GPU %**는 사용률, **GAME %**는 게임 프로세스 기준 사용률입니다. **HEADROOM**은 여유 용량, **MHz**와 **CLK**는 클럭 정보입니다. 기기에서 허용하는 항목만 표시합니다.
 
+## 0.29에서 확인할 사항
+
+- **한국판 CUSA01741**에서 **비디오 메모리 영역 확장**을 켜면 설치한 게임에서 텍스처 패치 위치를 검사합니다. 일치하는 위치가 한 곳이고 메모리 검사를 통과하면 게임의 메모리 한도를 5,056 MiB에서 7,104 MiB로 늘립니다. 검사에 실패하면 기존 한도를 유지합니다. 원본 게임 파일은 바뀌지 않습니다.
+- **업데이트 후 첫 실행**에 패치 구성이 바뀌면 홈에서 **ARM64 컴파일**을 한 번 실행하세요. 저장 데이터나 셰이더 캐시를 지울 필요는 없습니다.
+- **성능 HUD**는 GPU 사용률을 읽을 수 없는 환경에서 최근 Vulkan 측정값을 `GPU 15.4 ms`처럼 표시합니다. 수치는 프레임당 GPU 작업 시간의 표본 평균입니다. 명령 제출 사이의 대기 시간은 제외합니다. 처음에는 유효한 표본을 받기까지 몇 초가 걸릴 수 있습니다.
+- **Sync2**는 여러 레이어를 쓰는 텍스처의 시작 위치와 밉맵을 다시 확인합니다. 같은 텍스처를 다시 연결할 때 오프셋을 중복으로 적용하지 않습니다.
+
+**설정 → 로그 내보내기**에서 `android-game.log`의 `PORT_ARENA`를 확인할 수 있습니다. `state=applied sites=1 dmem=7104`는 텍스처 확장 패치가 실행 계획에 포함됐다는 뜻입니다. `skipped`인 경우 `patch_status.json`에 사유가 기록됩니다. HUD가 GPU 시간을 사용하면 `hud-sensors.log`에 `gpuSource=vulkan_frame_ms`가 표시됩니다.
+
 ## Vulkan 렌더러
 
 **홈 → 그래픽 → Vulkan 렌더러**에서 선택합니다. 게임 중에는 왼쪽 메뉴의 **그래픽 설정**에서 현재 적용된 방식을 확인할 수 있습니다. 변경 전에 게임을 저장하고 **적용 후 재시작**을 선택하세요.
 
 | 선택 | 동작 |
 | --- | --- |
-| 자동 (권장) | 0.28의 기본값입니다. 선택한 드라이버에서 Vulkan 1.3 동기화 기능과 필요한 명령을 확인한 뒤 지원되면 Sync2를 사용합니다. 시작 전 검사나 기능 확인에 실패하면 기존 방식으로 전환합니다. |
+| 자동 (권장) | 기본 설정입니다. 선택한 드라이버에서 Vulkan 1.3 동기화 기능과 필요한 명령을 확인한 뒤 지원되면 Sync2를 사용합니다. 시작 전 검사나 기능 확인에 실패하면 기존 방식으로 전환합니다. |
 | 기존 | 이전 렌더러를 직접 선택합니다. 전용 Mali 런타임은 이 방식을 유지합니다. |
 
-업데이트 후에는 이전 렌더러 선택과 관계없이 자동으로 시작합니다. 게임 중 **현재 렌더러**에서 적용 결과를 확인하세요. Sync2에서는 텍스처 크기나 레이어가 바뀔 때 GPU가 수정한 축소 이미지를 보존하고, 픽셀 형식이 다르면 빠른 초기화 경로를 건너뜁니다.
+게임 중 **현재 렌더러**에서 적용 결과를 확인하세요. Sync2에서는 텍스처 크기나 레이어가 바뀔 때 GPU가 수정한 축소 이미지를 보존하고, 픽셀 형식이 다르면 빠른 초기화 경로를 건너뜁니다.
 
 ### 화면 효과 최적화
 
@@ -88,6 +99,6 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
 ## 프로젝트 정보
 
-[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.28/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
+[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.29/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
 
 이 프로젝트는 Sony Interactive Entertainment 및 Santa Monica Studio와 관계없는 비공식 포트입니다. 각 외부 구성 요소에는 해당 라이선스가 적용됩니다.

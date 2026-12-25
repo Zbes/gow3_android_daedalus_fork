@@ -10,8 +10,8 @@
 
 - [zFitness Bionic v3](https://github.com/zFitness/gow3_android/releases/tag/v2.1.7-bionic-v3) — Android gamepad feedback bridge
 - [Mokomis/rumblebridge](https://github.com/Mokomis/rumblebridge) — Kishi HID feedback reference
-- [snoozeGG/LSFG4-Android](https://github.com/snoozeGG/LSFG4-Android/tree/ac113a07b09aa1e0e4563c6b886ca52319b7a6ce) — LSFG 4.0 engine, [Android adapter](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.28/tools/android/lsfg4)
-- [Bionic notices](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.28/tools/android/bionic/NOTICE.txt) · [Project license](../LICENSE)
+- [snoozeGG/LSFG4-Android](https://github.com/snoozeGG/LSFG4-Android/tree/ac113a07b09aa1e0e4563c6b886ca52319b7a6ce) — LSFG 4.0 engine, [Android adapter](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.29/tools/android/lsfg4)
+- [Bionic notices](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.29/tools/android/bionic/NOTICE.txt) · [Project license](../LICENSE)
 
 ## 원본 프로젝트 기여자 · Upstream credits
 
@@ -39,3 +39,11 @@
 - [#1296](https://github.com/FelipePrado0/SpartanPort/pull/1296) — 텍스처 확장과 축소 이미지 보존 · Texture growth and mip preservation
 - [#1325](https://github.com/FelipePrado0/SpartanPort/pull/1325) — 같은 바이트 범위의 읽기 대기 · Exact-range readback waits
 - [#1374](https://github.com/FelipePrado0/SpartanPort/pull/1374) — 메모리 압박 시 GPU 이미지 보존 · GPU-written image retention under memory pressure
+
+### 0.29 메모리 검토 · Runtime review
+
+[SpartanPort의 메모리 재매핑 변경 검토 및 비교 테스트 · Android memory review and host tests](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.29/docs/ANDROID-MEMORY-REVIEW.md)
+
+SpartanPort 기여자들의 메모리 분할, 고정 주소 교체 및 GPU 동기화 변경을 검토했습니다. 0.29는 기존 ARM64 실행기를 유지합니다.
+
+Thanks to the SpartanPort contributors for their work on flexible mappings, fixed replacements and GPU synchronization. The review covers these changes. The shipped ARM64 runner is unchanged.
