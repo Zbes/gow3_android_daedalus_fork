@@ -1,6 +1,6 @@
 # God of War III - Android
 
-[Download 0.23 for ARM64](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.23/gow3-android-port-0.23.apk) · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.23)
+[Download 0.24 for ARM64](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.24/gow3-android-port-0.24.apk) · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.24)
 
 Android 11 or later on ARM64. This app uses the Bionic 3.0.0 runtime and requires your own game files. Credits and open-source notices are under **About**. English is the default. Choose **Settings → Language → 한국어** for Korean.
 
@@ -12,10 +12,12 @@ Select **Home → Graphics → LSFG 4.0** and restart the game. LSFG 3.1 remains
 
 This version compiles the [LSFG 4 engine](https://github.com/snoozeGG/LSFG4-Android/tree/ac113a07b09aa1e0e4563c6b886ca52319b7a6ce) and [adapter](tools/android/lsfg4) as a separate Vulkan library. Its source, notices and changes are pinned in the build script. The app calls it directly with Android hardware buffers. It uses host synchronization and fixed multipliers. The capture service, overlays, adaptive mode and touch injection from the standalone application are out of scope. Hardware validation is pending. No DLL or game assets are included.
 
-## Android 0.23
+## Android 0.24
 
-**Install directly over 0.2.** The package and signing certificate are unchanged. The legacy 0.1 test build uses a different key. Back up saves before removing 0.1.
+**Install directly over 0.23 or 0.2.** The package and signing certificate are unchanged. The legacy 0.1 test build uses a different key. Back up saves before removing 0.1.
 
+- Wired Xbox 360 and GIP controllers now share one pending Android UI task per reader. While Android is busy, adjacent stick and trigger samples with the same button and navigation state are combined. The queue retains up to 32 recent transitions and delivers at most eight per UI turn. Disconnecting discards pending input.
+- The change limits stale input after a stall. The cause of the Y700 system freeze is still unknown. Kishi HID and existing external rumble paths are unchanged.
 - Swipe in from the left to open the quick menu. Select with A / Cross and return with B / Circle. The new blue panels cover Android dialogs and the save picker.
 - The top row shows FPS, CPU, GPU, device RAM, battery temperature and estimated battery discharge power. It keeps manual placement and drag support. GPU usage depends on driver support. Headroom and clock readings have distinct labels. During external power or charging the strip shows connection status.
 - The old combined text and texture preset is retired. On first launch the app restores only settings still matching that preset.
@@ -27,9 +29,11 @@ This version compiles the [LSFG 4 engine](https://github.com/snoozeGG/LSFG4-Andr
 - The performance overlay shows the detected GPU model when available. It omits counters that the driver does not expose. The native audio buffer now copies contiguous blocks. Neither change guarantees a frame rate increase.
 - The current GSR2 option applies a spatial filter at the selected resolution. Temporal reconstruction and FSR are unavailable in this build.
 
-## 0.23 주요 변경 사항
+## 0.24 주요 변경 사항
 
-- **0.2 위에 바로 설치하세요.** 왼쪽 빠른 메뉴, 저장 목록, 앱에서 표시하는 게임 중 팝업을 파란색으로 통일했습니다. A / ✕는 선택, B / ○는 돌아가기입니다.
+- **0.23 또는 0.2를 삭제하지 말고 업데이트하세요.** 정보 → 업데이트 확인에서 설치할 수 있습니다.
+- USB XInput에서 앱이 잠시 바쁠 때 밀린 스틱과 트리거 입력을 최신 값으로 합칩니다. 버튼, 방향, 트리거 상태가 바뀌면 최근 32건까지 순서대로 보관하며 패드를 뽑으면 대기 입력을 비웁니다. Y700 전체 멈춤의 원인은 아직 확인되지 않았습니다.
+- 왼쪽 빠른 메뉴, 저장 목록, 앱에서 표시하는 게임 중 팝업을 파란색으로 통일했습니다. A / ✕는 선택, B / ○는 돌아가기입니다.
 - 상단 가로형 HUD에서 FPS, CPU, GPU, 메모리, 배터리 온도, 전력을 확인할 수 있습니다. HUD를 끌 때와 앱이 백그라운드로 갈 때는 측정을 중단합니다.
 
 - 저장 목록은 Android 글꼴을 사용합니다. 방향키나 왼쪽 스틱으로 고른 뒤 A(×)로 확인하고 B(○)로 취소합니다. 목록에서 선택된 칸을 터치하면 확인하고 뒤로 가기를 누르면 취소합니다.
@@ -38,7 +42,7 @@ This version compiles the [LSFG 4 engine](https://github.com/snoozeGG/LSFG4-Andr
 
 ## 설치 및 실행
 
-- GitHub Releases에서 **gow3-android-port-0.23.apk**를 받으세요. 패키지 ID는 `com.gow3.android.port`입니다. 백업이 있으면 **설정 → 세이브 가져오기**로 복구하세요.
+- GitHub Releases에서 **gow3-android-port-0.24.apk**를 받으세요. 패키지 ID는 `com.gow3.android.port`입니다. 백업이 있으면 **설정 → 세이브 가져오기**로 복구하세요.
 - 한국판은 `eboot.bin`이 있는 `CUSA01741` 폴더를 선택하세요. 업데이트 폴더는 별도로 선택합니다. 게임 자체의 언어 파일은 바뀌지 않습니다.
 - 첫 컴파일을 마친 후 **설정 → 게임 바로 실행**을 켜면 앱 아이콘에서 런처 화면을 건너뜁니다. 게임 중에는 왼쪽 가장자리 메뉴에서 **런처로 돌아가기**를 선택하세요.
 
@@ -46,7 +50,7 @@ This version compiles the [LSFG 4 engine](https://github.com/snoozeGG/LSFG4-Andr
 
 **정보 → 업데이트 확인**을 누르면 이 저장소의 최신 정식 릴리즈를 확인합니다. **다운로드 및 설치**를 선택한 뒤 Android에서 설치를 확인하세요. 설치 권한을 허용하는 화면이 열리면 이 앱에 대한 권한을 설정하고 앱으로 돌아와 **업데이트 설치**를 누르세요. APK 크기와 SHA-256, 패키지 이름, 버전, 서명이 일치해야 설치 화면이 열립니다. 게임과 세이브는 업데이트 대상에 포함되지 않습니다.
 
-Future updates should use increasing numeric dot components (0.24 follows 0.23), a higher versionCode, the same signing certificate and the asset name matching the release tag.
+Future updates should use increasing numeric dot components (0.25 follows 0.24), a higher versionCode, the same signing certificate and the asset name matching the release tag.
 
 ## 외장 패드 진동
 
@@ -71,7 +75,7 @@ Future updates should use increasing numeric dot components (0.24 follows 0.23),
 
 ## Build
 
-For this UI update, the release workflow verifies the public 0.2 APK hash and signing certificate, rebuilds the Android app and compares both ARM64 runtimes, libraries and assets byte for byte. The full native build remains available.
+For this controller update, the release workflow verifies the public 0.23 APK hash and signing certificate, rebuilds the Android app and compares both ARM64 runtimes, libraries and assets byte for byte. The full native build remains available.
 
 The Android workflow checks the pinned [upstream runtime](https://github.com/erickmendes22/gow3_android_daedalus_fork/releases/tag/v3.0.0-daedalus-bionic) and the native ABI, runs the AOT and controller tests, verifies the APK and signs a temporary CI build for testing. Release signing is separate. Never put signing keys or player data in the repository.
 

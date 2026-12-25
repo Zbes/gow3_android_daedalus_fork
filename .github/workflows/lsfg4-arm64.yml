@@ -1,7 +1,7 @@
-name: Prepare Android 0.23 for offline release signing
+name: Prepare Android 0.24 for offline release signing
 on:
   push:
-    branches: [build-port-0.23]
+    branches: [build-port-0.24]
   workflow_dispatch:
 permissions:
   contents: read
@@ -45,16 +45,19 @@ jobs:
           drv=android-launcher/app/src/main/java/ro/cobrabm/fexdroid
           javac -d /tmp/rumble-tests "$drv"/{WiredXbox,PerfHudMetrics,GameExitLog,FrameWatch}.java tests/UsbAndHudTest.java
           java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.UsbAndHudTest
+          python3 tests/check_usb_pressure.py
+          javac -d /tmp/rumble-tests "$drv/WiredXbox.java" tests/UsbQueueTest.java
+          timeout 25 java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.UsbQueueTest
           javac -d /tmp/rumble-tests android-launcher/app/src/main/java/com/gow3/android/data/PortRelease.java tests/PortReleaseTest.java
           java -ea -cp /tmp/rumble-tests PortReleaseTest
-      - name: Pin both ARM64 runtimes to the signed 0.2 build for this UI update
+      - name: Pin both ARM64 runtimes to the signed 0.23 build for the USB input update
         run: |
           set -euo pipefail
           mkdir -p out
-          curl -fsSL --retry 4 --max-time 240 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.2/gow3-android-port-0.2.apk' -o /tmp/prev.apk
-          echo '1edb35ec21cd1f9e37daded4dd3df251b620fd04031a455279394f8484114721  /tmp/prev.apk' | sha256sum -c -
+          curl -fsSL --retry 4 --max-time 240 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.23/gow3-android-port-0.23.apk' -o /tmp/prev.apk
+          echo '5751caa25f2c2ba78266532c93f09d5e9710646f8c9ccd065071d0805d317552  /tmp/prev.apk' | sha256sum -c -
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 30 --print-certs /tmp/prev.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574'
-          cp /tmp/prev.apk out/port-0.2.apk
+          cp /tmp/prev.apk out/port-0.23.apk
           echo "GOW3_UI_ONLY=1" >> "$GITHUB_ENV"
       - name: Build and test the APK
         run: bash tools/android/bionic/build_rumble.sh
@@ -83,7 +86,7 @@ jobs:
             echo "REQUEST_ITEM=$item"
             sdk "$file" "out/$item.work.apk"
           done
-          grep -F "package: name='com.gow3.android.port' versionCode='23' versionName='0.23'" out/approval/port.id
+          grep -F "package: name='com.gow3.android.port' versionCode='24' versionName='0.24'" out/approval/port.id
           grep -F "package: name='com.gow3.android.port' versionCode='1' versionName='upgrade-check'" out/approval/fixture.id
           unzip -Z1 out/approval/fixture.bin
           test "$(unzip -Z1 out/approval/fixture.bin | grep -vE '^(AndroidManifest.xml|resources.arsc)$' | wc -l)" -eq 0
