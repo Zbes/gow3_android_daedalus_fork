@@ -159,7 +159,11 @@ public final class GameActivity extends Activity {
             android.os.Build.VERSION.SDK_INT>=33 && GpuDriverManager.isUb2(this) && !displayOnly
                 ? new File(getFilesDir(),"pad-input.v1") : null);
         if (bionicRuntime() && !displayOnly) rumble=new PadRumble(this,pad,this::openDrawer);
-        pad.setSwapFaceButtons(getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("swap_square_triangle",false));
+        // 0.26's global scan-code workaround would invert a correctly mapped controller.
+        pad.setProfileReader(id -> {
+            String key=swapKey(id);
+            return key!=null && getSharedPreferences("gow3",MODE_PRIVATE).getBoolean(key,false);
+        });
         audio=new AudioBridge(new File(BASE,"audio.fifo"));
         buildScreen();
         immersive();
@@ -413,8 +417,13 @@ public final class GameActivity extends Activity {
         });
         controllerStyleItem=menuItem("ic_gamepad","Controller style","",this::chooseControllerStyle);
         swapFaceItem=menuItem("ic_gamepad","Swap Square/Triangle","",() -> {
-            boolean enabled=!getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("swap_square_triangle",false);
-            getSharedPreferences("gow3",MODE_PRIVATE).edit().putBoolean("swap_square_triangle",enabled).apply();
+            String key=swapKey(pad.profileId());
+            if (key==null) {
+                setDetail(swapFaceItem,"Press a controller button first");
+                return;
+            }
+            boolean enabled=!pad.swapped();
+            getSharedPreferences("gow3",MODE_PRIVATE).edit().putBoolean(key,enabled).apply();
             pad.setSwapFaceButtons(enabled);
             setDetail(swapFaceItem,enabled ? "On" : "Off");
         });
@@ -605,6 +614,13 @@ public final class GameActivity extends Activity {
         new FrameGenDialog(this,new File(BASE),this::refreshDrawer).show();
     }
 
+    private static String swapKey(int id) {
+        if (id==PadBridge.WIRED) return "sdl_swap.usb_xinput";
+        android.view.InputDevice d=id<0 ? null : android.view.InputDevice.getDevice(id);
+        return d==null || d.getDescriptor()==null || d.getDescriptor().isEmpty()
+                ? null : "sdl_swap.android."+d.getDescriptor();
+    }
+
     private void refreshDrawer() {
         setDetail(handleItem,handleOpacity()+"%");
         setDetail(displayModeItem,"1".equals(setting("android_fullscreen")) ? "Stretch to fill" : "Centered 16:9");
@@ -640,7 +656,7 @@ public final class GameActivity extends Activity {
                     .getInt("framegen_multiplier",0);
             setDetail(frameGenItem,multiplier>=2 ? multiplier+(lsfg4()?"× · LSFG 4.0":"x (native)") : "Off");
         }
-        setDetail(swapFaceItem,getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("swap_square_triangle",false) ? "On" : "Off");
+        setDetail(swapFaceItem,pad.swapped() ? "On" : "Off");
     }
 
     private void openDrawer() {
@@ -732,15 +748,19 @@ public final class GameActivity extends Activity {
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if(saveList!=null && saveList.key(e)) return true;
-        int code=e.getKeyCode();
+        int code=PadBridge.buttonCode(e);
         if (code==KeyEvent.KEYCODE_BACK || code==KeyEvent.KEYCODE_BUTTON_MODE) {
             if (e.getAction()==KeyEvent.ACTION_UP) onBackPressed(); return true;
         }
         if (drawerOpen) {
-            if (code==KeyEvent.KEYCODE_BUTTON_B || e.getScanCode()==305) {
+            if (e.getAction()==KeyEvent.ACTION_DOWN && e.isFromSource(android.view.InputDevice.SOURCE_GAMEPAD)) {
+                pad.selectProfile(e.getDeviceId());
+                setDetail(swapFaceItem,pad.swapped() ? "On" : "Off");
+            }
+            if (code==KeyEvent.KEYCODE_BUTTON_B) {
                 if (e.getAction()==KeyEvent.ACTION_UP && !e.isCanceled()) closeDrawer(); return true;
             }
-            if (code==KeyEvent.KEYCODE_BUTTON_A || e.getScanCode()==304) {
+            if (code==KeyEvent.KEYCODE_BUTTON_A) {
                 if (e.getAction()==KeyEvent.ACTION_UP && !e.isCanceled()) {
                     View item=drawerItems.findFocus();
                     if (item!=null && item.isClickable() && item.isEnabled()) item.performClick();
@@ -1161,9 +1181,9 @@ public final class GameActivity extends Activity {
     /** Consume both edges so accepting a name cannot also press Cross in the game. */
     private boolean imeGamepad(KeyEvent e) {
         if (!imeOpen) return false;
-        int code=e.getKeyCode(), scan=e.getScanCode();
-        boolean cross=code==KeyEvent.KEYCODE_BUTTON_A || scan==304;
-        boolean circle=code==KeyEvent.KEYCODE_BUTTON_B || scan==305;
+        int code=PadBridge.buttonCode(e);
+        boolean cross=code==KeyEvent.KEYCODE_BUTTON_A;
+        boolean circle=code==KeyEvent.KEYCODE_BUTTON_B;
         if (!cross && !circle) return false;
         if (e.getAction()==KeyEvent.ACTION_UP) {
             EditText field=imeField;

@@ -4,7 +4,7 @@
 
 한국판 `CUSA01741`을 지원하는 **God of War III Remastered**의 비공식 Android 포트입니다. 기기에서 게임 코드를 ARM64로 미리 컴파일하고, Android의 Bionic과 Vulkan으로 실행합니다.
 
-**[0.26 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.26/gow3-android-port-0.26.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.26) · [0.26 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.26)
+**[0.27 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.27/gow3-android-port-0.27.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.27) · [0.27 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.27)
 
 Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
@@ -29,6 +29,8 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
 사용할 패드의 버튼을 누르고 **설정 → 게임패드 진동 테스트**를 선택하세요. 진동은 외장 패드로 전달됩니다. USB 권한을 처음 허용한 직후에는 테스트를 한 번 더 누르세요.
 
+0.27부터 SDL3의 버튼 위치 기준을 적용합니다. 아래·오른쪽·왼쪽·위쪽은 각각 ×·○·□·△입니다. 기존 전역 교환 설정은 적용되지 않습니다. 필요하면 패드 버튼을 누른 다음 왼쪽 메뉴에서 **네모와 세모 버튼 바꾸기**를 선택하세요. Android 패드별로 저장하며 USB XInput은 별도 설정을 사용합니다.
+
 유선 패드의 연속 스틱·트리거 입력을 최신 값으로 합칩니다. 버튼을 누르고 떼는 동작과 방향 전환은 순서대로 처리하며, 패드를 분리하면 대기 입력을 지웁니다.
 
 ## 게임 중 조작
@@ -50,7 +52,7 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 | 선택 | 동작 |
 | --- | --- |
 | 기존 | 기본값입니다. 0.25의 렌더러를 그대로 사용합니다. |
-| 개선 · Sync2 | Vulkan 1.3 동기화로 일반 프레임과 LSFG 프레임을 전달합니다. 텍스처 일부가 갱신될 때 복사 범위와 캐시를 다시 확인합니다. |
+| 개선 · Sync2 | Vulkan 1.3 동기화로 일반 프레임과 LSFG 프레임을 전달합니다. 텍스처 일부가 갱신될 때 복사 범위와 캐시를 다시 확인합니다. 레이어 수에 따라 축소 이미지의 위치가 달라지는 압축 텍스처는 별도로 캐시합니다. |
 
 렌더러와 Vulkan 드라이버는 따로 선택합니다. 드라이버와 해상도를 유지하고 같은 장면에서 비교해 보세요. 개선 모드는 별도의 캐시를 사용하므로 첫 실행에 셰이더를 준비하는 시간이 걸릴 수 있습니다. 시작 전 검사에 실패하거나 새 명령을 사용할 수 없으면 기존 방식으로 돌아갑니다. Mali 전용 런타임은 기존 렌더러를 사용합니다.
 
@@ -77,6 +79,6 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
 ## 프로젝트 정보
 
-[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.26/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
+[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.27/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
 
 이 프로젝트는 Sony Interactive Entertainment 및 Santa Monica Studio와 관계없는 비공식 포트입니다. 각 외부 구성 요소에는 해당 라이선스가 적용됩니다.

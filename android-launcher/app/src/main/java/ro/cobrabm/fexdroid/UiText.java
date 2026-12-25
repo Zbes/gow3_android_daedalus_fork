@@ -65,6 +65,7 @@ final class UiText {
         KO.put("Graphics", "그래픽");
         KO.put("Graphics settings", "그래픽 설정");
         KO.put("Controls", "조작");
+        KO.put("Press a controller button first", "먼저 패드 버튼을 누르세요");
         KO.put("Swap Square/Triangle", "네모와 세모 버튼 바꾸기");
         KO.put("On-screen controller", "화면 터치 패드");
         KO.put("Edit controller layout", "버튼 위치 편집");

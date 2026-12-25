@@ -34,9 +34,9 @@ int main(void) {
             'android/os/Looper.java':'package android.os; public class Looper { public static Looper getMainLooper(){return null;} }',
             'android/os/Handler.java':'package android.os; public class Handler { public Handler(Looper l){} public void postDelayed(Runnable r,int n){} }',
             'android/util/Log.java':'package android.util; public class Log { public static int e(String a,String b,Throwable c){return 0;} }',
-            'android/view/InputDevice.java':'package android.view; public class InputDevice {public static final int SOURCE_JOYSTICK=1;}',
+            'android/view/InputDevice.java':'package android.view; public class InputDevice {public static final int SOURCE_JOYSTICK=1,SOURCE_GAMEPAD=2;}',
             'android/view/MotionEvent.java':'package android.view; public class MotionEvent {public static final int '+constants('MotionEvent')+'; public boolean isFromSource(int s){return true;} public int getDeviceId(){return 77;} public float getAxisValue(int a){return 0;}}',
-            'android/view/KeyEvent.java':'package android.view; public class KeyEvent {public static final int '+constants('KeyEvent')+'; int scan,key; public KeyEvent(int s,int k){scan=s;key=k;} public int getScanCode(){return scan;} public int getKeyCode(){return key;} public int getAction(){return ACTION_DOWN;} public int getDeviceId(){return 23;}}',
+            'android/view/KeyEvent.java':'package android.view; public class KeyEvent {public static final int '+constants('KeyEvent')+'; int scan,key,action; boolean gamepad=true; public KeyEvent(int s,int k){this(s,k,ACTION_DOWN);} public KeyEvent(int s,int k,int a){scan=s;key=k;action=a;} public boolean isFromSource(int src){return gamepad;} public KeyEvent keyboard(){gamepad=false;return this;} public int getScanCode(){return scan;} public int getKeyCode(){return key;} public int getAction(){return action;} public int getDeviceId(){return 23;}}',
             'ro/cobrabm/fexdroid/PadBridge.java':production,
             'ro/cobrabm/fexdroid/PadPage.java':(ROOT/'android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PadPage.java').read_text(),
             'ro/cobrabm/fexdroid/Harness.java':'''package ro.cobrabm.fexdroid;
@@ -44,7 +44,37 @@ import java.io.*; import android.view.KeyEvent; import java.nio.file.Files; impo
 class Harness { public static void main(String[] args) throws Exception {
  File state=new File(args[0],"pad.state"); PadBridge pad=new PadBridge(state);
  var name=PadBridge.class.getDeclaredMethod("name",KeyEvent.class); name.setAccessible(true);
- assert name.invoke(pad,new KeyEvent(307,0)).equals("square");
+ assert name.invoke(pad,new KeyEvent(307,KeyEvent.KEYCODE_UNKNOWN)).equals("square");
+ // Generic.kl, Bluetooth DualShock 4 v8000, and conflicting raw positions.
+ int[] codes={KeyEvent.KEYCODE_BUTTON_A,KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_BUTTON_X,KeyEvent.KEYCODE_BUTTON_Y};
+ String[] pos={"cross","circle","square","triangle"};
+ for(int[] scans:new int[][]{{304,305,307,308},{304,305,308,307},{305,304,308,307}}) {
+  for(int i=0;i<4;i++) {
+   assert pad.key(new KeyEvent(scans[i],codes[i]));
+   assert Files.readString(state.toPath()).startsWith(pos[i]+" ");
+   assert pad.key(new KeyEvent(scans[i],codes[i],KeyEvent.ACTION_UP));
+   assert Files.readString(state.toPath()).startsWith("lx=");
+  }
+ }
+ assert !pad.key(new KeyEvent(307,KeyEvent.KEYCODE_UNKNOWN).keyboard());
+ assert !pad.key(new KeyEvent(307,9999));
+ for(int i=0;i<4;i++) {
+  pad.wired(new int[]{0x1000<<i,128,128,128,128,0,0});
+  assert Files.readString(state.toPath()).startsWith(pos[i]+" ");
+ }
+ PadBridge profiles=new PadBridge(new File(args[0],"profiles"));
+ profiles.setProfileReader(id -> id==23);
+ assert profiles.key(new KeyEvent(308,KeyEvent.KEYCODE_BUTTON_X));
+ assert Files.readString(new File(args[0],"profiles").toPath()).startsWith("triangle ");
+ profiles.reset();
+ assert profiles.profileId()==23 && profiles.swapped();
+ profiles.wired(new int[]{0x4000,128,128,128,128,0,0});
+ assert !profiles.swapped() && Files.readString(new File(args[0],"profiles").toPath()).startsWith("square ");
+ assert profiles.key(new KeyEvent(307,KeyEvent.KEYCODE_BUTTON_Y));
+ assert profiles.swapped() && Files.readString(new File(args[0],"profiles").toPath()).startsWith("square ");
+ profiles.disconnected(23);
+ assert profiles.profileId()==-1 && !profiles.swapped();
+ System.out.println("PASS: SDL3 positions, PS4 and generic key maps, release, hotplug and isolated XInput");
  pad.wired(new int[]{0x4911,0,255,128,128,42,99});
  String raw=Files.readString(state.toPath());
  assert raw.contains("square ") && raw.contains("options ") && raw.contains("up ") && raw.contains("l1 ") && raw.contains("l2=42 r2=99");
@@ -60,12 +90,12 @@ class Harness { public static void main(String[] args) throws Exception {
  pad.wired(analog);
  assert Files.readString(state.toPath()).contains("lx=249 ly=128 rx=128 ry=128 l2=0 r2=255");
  pad.reset();
- assert name.invoke(pad,new KeyEvent(307,0)).equals("triangle");
- assert name.invoke(pad,new KeyEvent(308,0)).equals("square");
+ assert name.invoke(pad,new KeyEvent(307,KeyEvent.KEYCODE_UNKNOWN)).equals("triangle");
+ assert name.invoke(pad,new KeyEvent(308,KeyEvent.KEYCODE_UNKNOWN)).equals("square");
  assert name.invoke(pad,new KeyEvent(0,KeyEvent.KEYCODE_BUTTON_X)).equals("triangle");
  assert name.invoke(pad,new KeyEvent(0,KeyEvent.KEYCODE_BUTTON_Y)).equals("square");
- assert name.invoke(pad,new KeyEvent(304,0)).equals("cross");
- assert name.invoke(pad,new KeyEvent(305,0)).equals("circle");
+ assert name.invoke(pad,new KeyEvent(304,KeyEvent.KEYCODE_UNKNOWN)).equals("cross");
+ assert name.invoke(pad,new KeyEvent(305,KeyEvent.KEYCODE_UNKNOWN)).equals("circle");
  pad.virtual(Set.of("square"),128,128,128,128,false,false,0,0);
  assert Files.readString(state.toPath()).startsWith("square ");
  var original=Files.readAttributes(state.toPath(),java.nio.file.attribute.BasicFileAttributes.class).fileKey();
@@ -77,7 +107,7 @@ class Harness { public static void main(String[] args) throws Exception {
  assert Files.readString(state.toPath()).startsWith("square ");
  pad.setSwapFaceButtons(false);
  assert !Files.readString(state.toPath()).contains("square ");
- assert name.invoke(pad,new KeyEvent(307,0)).equals("square");
+ assert name.invoke(pad,new KeyEvent(307,KeyEvent.KEYCODE_UNKNOWN)).equals("square");
  File fastFile=new File(args[0],"pad-input.v1"), compat=new File(args[0],"compat");
  PadBridge fast=new PadBridge(compat,fastFile);
  assert fast.page!=null && !fast.page.ready();
@@ -105,9 +135,9 @@ class Harness { public static void main(String[] args) throws Exception {
   fast.wired(new int[]{0,128,14,128,128,0,0});
   fast.wired(new int[]{0,128,251,128,128,0,0});
   fast.disconnected(PadBridge.WIRED);
-  assert fast.key(new KeyEvent(304,0));
+  assert fast.key(new KeyEvent(304,KeyEvent.KEYCODE_UNKNOWN));
   fast.disconnected(23);
-  assert fast.key(new KeyEvent(305,0));
+  assert fast.key(new KeyEvent(305,KeyEvent.KEYCODE_UNKNOWN));
   fast.disconnected(23);
   fast.virtual(Set.of("down"),128,128,128,128,false,false,0,0);
   assert menu.equals(java.util.List.of(1,2,0,4,0,8,0,2)) : menu;
@@ -136,7 +166,7 @@ class Harness { public static void main(String[] args) throws Exception {
   assert fast.source()==PadBridge.WIRED;
   assert fast.motion(new android.view.MotionEvent());
   assert fast.source()==PadBridge.WIRED;
-  assert fast.key(new KeyEvent(305,0));
+  assert fast.key(new KeyEvent(305,KeyEvent.KEYCODE_UNKNOWN));
   assert fast.source()==23;
   fast.wired(new int[]{0,128,128,128,128,0,0});
   assert fast.source()==23;

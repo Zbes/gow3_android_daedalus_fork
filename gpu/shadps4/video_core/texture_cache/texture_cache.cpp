@@ -841,6 +841,25 @@ std::tuple<ImageId, int, int> TextureCache::ResolveOverlap(const ImageInfo& imag
             return {depth_image_id, -1, -1};
         }
 
+        // Do not overlay the old mip chain on a freshly loaded array in
+        // ExpandImage, or reuse that array as a single-layer mip chain in
+        // the other direction. Keep both registered for exact lookups.
+        if (a.size == b.size && PortTexture::SeparateMipLayouts(
+                a, b, instance.UsesPortSync2(),
+                binding == BindingType::Texture && a.type == AmdGpu::ImageType::Color2D &&
+                    b.type == a.type,
+                cache_image.binding.is_target, True(cache_image.flags & ImageFlagBits::GpuModified),
+                True(cache_image.flags & ImageFlagBits::Aliased))) {
+            static unsigned splits = 0; // protected by texture cache mutex
+            if (splits < 16) {
+                ++splits;
+                std::printf("PORT_TEXTURE op=split size=%ux%u layers=%u->%u mip1=%u->%u format=%u\n",
+                            a.size.width, a.size.height, b.resources.layers, a.resources.layers,
+                            b.mips_layout[1].offset, a.mips_layout[1].offset, u32(a.pixel_format));
+            }
+            return {merged_image_id, -1, -1};
+        }
+
         // Compressed view of uncompressed image with same block size.
         if (image_info.props.is_block && !cache_image.info.props.is_block) {
             return {ExpandImage(image_info, cache_image_id), -1, -1};

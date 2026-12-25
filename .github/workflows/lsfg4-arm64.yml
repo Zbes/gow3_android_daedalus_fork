@@ -1,7 +1,7 @@
-name: Prepare Android 0.26 for offline release signing
+name: Prepare Android 0.27 for offline release signing
 on:
   push:
-    branches: [build-port-0.26]
+    branches: [build-port-0.27]
   workflow_dispatch:
 permissions:
   contents: read
@@ -159,7 +159,7 @@ jobs:
             echo "REQUEST_ITEM=$item"
             sdk "$file" "out/$item.work.apk"
           done
-          grep -F "package: name='com.gow3.android.port' versionCode='26' versionName='0.26'" out/approval/port.id
+          grep -F "package: name='com.gow3.android.port' versionCode='27' versionName='0.27'" out/approval/port.id
           grep -F "package: name='com.gow3.android.port' versionCode='1' versionName='upgrade-check'" out/approval/fixture.id
           unzip -Z1 out/approval/fixture.bin
           test "$(unzip -Z1 out/approval/fixture.bin | grep -vE '^(AndroidManifest.xml|resources.arsc)$' | wc -l)" -eq 0

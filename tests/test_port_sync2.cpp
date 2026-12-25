@@ -39,6 +39,32 @@ int main() {
         assert(RefreshOverlap(m&1,m&2,m&4,m&8,m&16,m&32) == (m == 3));
     assert(!CanSkipByCpuHash(true,true) && CanSkipByCpuHash(true,false) && CanSkipByCpuHash(false,true));
 
+    struct Layout {
+        struct { bool is_block=true, is_depth=false; } props;
+        struct { unsigned levels=9, layers=1; } resources;
+        unsigned num_samples=1;
+        struct { unsigned offset=0; } mips_layout[2];
+    };
+    Layout single{}, array{};
+    array.resources.layers=8;
+    single.mips_layout[1].offset=512*512; // BC3 16 bytes per 4x4 block
+    array.mips_layout[1].offset=8*512*512;
+    for (unsigned m=0; m<32; ++m) {
+        assert(SeparateMipLayouts(single,array,m&1,m&2,m&4,m&8,m&16)==(m==3));
+        assert(SeparateMipLayouts(array,single,m&1,m&2,m&4,m&8,m&16)==(m==3));
+    }
+    auto split=[&](Layout alt) {
+        return SeparateMipLayouts(single,alt,true,true,false,false,false);
+    };
+    assert(!split(single));
+    Layout alt=array;
+    alt.resources.levels=1; assert(!split(alt));
+    alt=array; alt.props.is_block=false; assert(!split(alt));
+    alt=array; alt.props.is_depth=true; assert(!split(alt));
+    alt=array; alt.num_samples=4; assert(!split(alt));
+    alt=array; alt.mips_layout[1].offset=512*512; assert(!split(alt));
+    std::puts("PASS: BC3 512x512 single/array mip layout isolation in both directions");
+
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.apiVersion=api;
     VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};

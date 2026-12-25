@@ -40,7 +40,7 @@ def check(apk, renderer, temp):
         raise ValueError('Unverified new GPU dependencies: '+str(extra[:12]))
     data = renderer.read_bytes()
     assert data[:6] == b'\x7fELF\x02\x01' and data[18:20] == b'\xb7\x00'
-    for token in (b'PORT_RENDERER active=', b'PORT_TEXTURE op=', b'vkQueueSubmit2',
+    for token in (b'PORT_RENDERER active=', b'PORT_TEXTURE op=', b'PORT_TEXTURE op=split', b'vkQueueSubmit2',
                   b'vkCmdPipelineBarrier2', b'GOW3_LSFG_FRAMES', b'GOW3_LSFG_STATS',
                   b'framegen.stats', b'driver-sync2-v1', b'GOW3_PORT_RENDERER'):
         if token not in data: raise ValueError('Missing feature: '+repr(token))

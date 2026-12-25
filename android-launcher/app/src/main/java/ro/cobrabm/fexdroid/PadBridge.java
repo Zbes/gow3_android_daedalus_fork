@@ -20,6 +20,17 @@ final class PadBridge {
     private int physicalMask, virtualMask;
     int source() { return source; }
     private boolean swapFaceButtons;
+    // The drawer resets pressed buttons but must remember whose layout is being edited.
+    private int profileId=-1;
+    private java.util.function.IntPredicate profileSwap;
+    void setProfileReader(java.util.function.IntPredicate reader) { profileSwap=reader; }
+    int profileId() { return profileId; }
+    boolean swapped() { return swapFaceButtons; }
+    void selectProfile(int id) {
+        if (id==profileId || profileSwap==null) return;
+        profileId=id;
+        swapFaceButtons=profileSwap.test(id);
+    }
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Set<String> keys = new LinkedHashSet<>();
     private final Set<String> virtualKeys = new LinkedHashSet<>();
@@ -60,27 +71,47 @@ final class PadBridge {
     }
     void disconnected(int id) {
         if (source==id) { releasePhysical(); write(); }
+        if (profileId==id) { profileId=-1; swapFaceButtons=false; }
     }
     private void switchTo(int id) {
         if (source==id) return;
         releasePhysical();
+        selectProfile(id);
         source=id;
     }
 
     void setSwapFaceButtons(boolean enabled) { reset(); swapFaceButtons=enabled; }
 
-    private String name(KeyEvent e) {
-        // Thor's Linux scancodes were verified against its printed Nintendo positions.
+    // Android has already applied the device's .kl map. Only fall back to Linux
+    // button numbers for an unmapped controller event, never override a known key.
+    static int buttonCode(KeyEvent e) {
+        int code=e.getKeyCode();
+        if (code!=KeyEvent.KEYCODE_UNKNOWN ||
+            !(e.isFromSource(InputDevice.SOURCE_GAMEPAD) || e.isFromSource(InputDevice.SOURCE_JOYSTICK)))
+            return code;
         switch (e.getScanCode()) {
-            case 304: return "cross"; case 305: return "circle";
-            case 307: return swapFaceButtons ? "triangle" : "square";
-            case 308: return swapFaceButtons ? "square" : "triangle";
-            case 310: return "l1"; case 311: return "r1";
-            case 312: return "l2"; case 313: return "r2";
-            case 314: return "touchpad"; case 315: return "options";
-            case 317: return "l3"; case 318: return "r3";
+            case 304: return KeyEvent.KEYCODE_BUTTON_A;
+            case 305: return KeyEvent.KEYCODE_BUTTON_B;
+            case 307: return KeyEvent.KEYCODE_BUTTON_X;
+            case 308: return KeyEvent.KEYCODE_BUTTON_Y;
+            case 310: return KeyEvent.KEYCODE_BUTTON_L1;
+            case 311: return KeyEvent.KEYCODE_BUTTON_R1;
+            case 312: return KeyEvent.KEYCODE_BUTTON_L2;
+            case 313: return KeyEvent.KEYCODE_BUTTON_R2;
+            case 314: return KeyEvent.KEYCODE_BUTTON_SELECT;
+            case 315: return KeyEvent.KEYCODE_BUTTON_START;
+            case 317: return KeyEvent.KEYCODE_BUTTON_THUMBL;
+            case 318: return KeyEvent.KEYCODE_BUTTON_THUMBR;
+            default: return code;
         }
-        switch (e.getKeyCode()) {
+    }
+
+    private String name(KeyEvent e) { return name(buttonCode(e)); }
+
+    // SDL3 Gamepad positions: A/B/X/Y are SOUTH/EAST/WEST/NORTH.
+    // Only the explicit per-controller override can change WEST and NORTH.
+    private String name(int code) {
+        switch (code) {
             case KeyEvent.KEYCODE_BUTTON_A: return "cross";
             case KeyEvent.KEYCODE_BUTTON_B: return "circle";
             case KeyEvent.KEYCODE_BUTTON_X: return swapFaceButtons ? "triangle" : "square";
@@ -102,13 +133,14 @@ final class PadBridge {
     }
 
     boolean key(KeyEvent e) {
-        String name=name(e);
-        if (name==null) return false;
+        int code=buttonCode(e);
+        if (name(code)==null) return false;
         if (e.getAction()==KeyEvent.ACTION_DOWN) {
             switchTo(e.getDeviceId());
+            String name=name(code);
             if (!keys.add(name)) return true;
         } else if (e.getAction()==KeyEvent.ACTION_UP) {
-            if (source!=e.getDeviceId() || !keys.remove(name)) return true;
+            if (source!=e.getDeviceId() || !keys.remove(name(code))) return true;
         } else return true;
         if (page!=null) physicalMask=PadPage.mask(keys);
         write();
@@ -153,10 +185,10 @@ final class PadBridge {
         if ((b&0x80)!=0) keys.add("r3");
         if ((b&0x100)!=0) keys.add("l1");
         if ((b&0x200)!=0) keys.add("r1");
-        if ((b&0x1000)!=0) keys.add("cross");
-        if ((b&0x2000)!=0) keys.add("circle");
-        if ((b&0x4000)!=0) keys.add(swapFaceButtons ? "triangle" : "square");
-        if ((b&0x8000)!=0) keys.add(swapFaceButtons ? "square" : "triangle");
+        if ((b&0x1000)!=0) keys.add(name(KeyEvent.KEYCODE_BUTTON_A));
+        if ((b&0x2000)!=0) keys.add(name(KeyEvent.KEYCODE_BUTTON_B));
+        if ((b&0x4000)!=0) keys.add(name(KeyEvent.KEYCODE_BUTTON_X));
+        if ((b&0x8000)!=0) keys.add(name(KeyEvent.KEYCODE_BUTTON_Y));
         if (page!=null) physicalMask=PadPage.mask(keys);
         hatX=((b>>3)&1)-((b>>2)&1); hatY=((b>>1)&1)-(b&1);
         write();
