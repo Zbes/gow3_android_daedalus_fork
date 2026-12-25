@@ -25,14 +25,19 @@ jobs:
           (cd delivery && sha256sum -c SHA256SUMS)
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           test -c /dev/kvm
-          runner=()
-          if ! test -w /dev/kvm; then runner=(sudo -u "$USER" -g "$(stat -c %G /dev/kvm)" --preserve-env=ANDROID_HOME,ANDROID_SDK_ROOT,HOME); fi
+          if ! test -w /dev/kvm; then sudo -n setfacl -m "u:$USER:rw" /dev/kvm; fi
           image="system-images;android-34;google_apis;x86_64"
           sdkmanager --install "emulator" "platform-tools" "$image" > /tmp/avd-install.log
           echo no | avdmanager create avd --name test --package "$image" --device pixel_6
-          "${runner[@]}" "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -no-metrics -memory 3072 > /tmp/avd.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -no-metrics -memory 3072 > /tmp/avd.log 2>&1 &
           trap 'tail -25 /tmp/avd.log; adb emu kill || true' EXIT
-          timeout 180 adb wait-for-device
+          emupid=$!
+          for i in {1..90}; do
+            kill -0 "$emupid"
+            if adb devices | grep -q '^emulator-'; then break; fi
+            sleep 2
+          done
+          timeout 20 adb wait-for-device
           for i in {1..100}; do
             if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
             sleep 2
