@@ -1,5 +1,7 @@
 package ro.cobrabm.fexdroid;
 
+import java.util.function.Consumer;
+
 /** Wired Xbox USB packet formats. No Android dependency. Buttons normalized to the
  * 360 layout. Raw right/up are positive, the pad file uses right/down positive. */
 final class WiredXbox {
@@ -48,5 +50,87 @@ final class WiredXbox {
         if (protocol==GIP) return new byte[]{9,0,(byte)seq,9,0,3,0,0,
                 (byte)((strong*100+127)/255),(byte)((weak*100+127)/255),30,0,0};
         throw new IllegalArgumentException("Not a wired Xbox interface");
+    }
+
+    /**
+     * One posted runnable per USB reader, even if Android is busy. Adjacent
+     * analog changes can share a slot. Keep transitions used for gamepad
+     * selection, triggers and save-list navigation, plus ordered guide taps.
+     * Only the reader enqueues. Only the UI thread runs the consumer.
+     */
+    static final class InputQueue implements Runnable {
+        static final int CAPACITY=32, BATCH=8;
+        private final int[][] ring=new int[CAPACITY][];
+        private final Consumer<Runnable> post;
+        private final Consumer<int[]> sink;
+        private boolean scheduled, stopped;
+        private int head,size;
+
+        InputQueue(Consumer<Runnable> post,Consumer<int[]> sink) {
+            this.post=post;
+            this.sink=sink;
+        }
+
+        private static int triggerBand(int v) { return v==0?0:v<=8?1:v<=30?2:3; }
+        private static int direction(int y) { return y<52?-1:y>204?1:0; }
+        private static boolean centered(int[] s) {
+            return s[1]==128 && s[2]==128 && s[3]==128 && s[4]==128;
+        }
+
+        private static boolean sameControls(int[] a,int[] b) {
+            return a!=null && b!=null && a[0]==b[0] && direction(a[2])==direction(b[2])
+                    && centered(a)==centered(b)
+                    && triggerBand(a[5])==triggerBand(b[5])
+                    && triggerBand(a[6])==triggerBand(b[6]);
+        }
+
+        // null is a guide tap. A full ring drops the oldest event, so a
+        // delayed Android UI always receives the latest release/neutral state.
+        void offer(int[] state) {
+            synchronized (this) {
+                if (stopped) return;
+                if (size!=0) {
+                    int[] tail=ring[(head+size-1)%CAPACITY];
+                    if (sameControls(tail,state)) {
+                        System.arraycopy(state,0,tail,0,7);
+                        return;
+                    }
+                }
+                if (size==CAPACITY) {
+                    head=(head+1)%CAPACITY;
+                    size--;
+                }
+                ring[(head+size)%CAPACITY]=state==null?null:state.clone();
+                size++;
+                if (scheduled) return;
+                scheduled=true;
+            }
+            post.accept(this);
+        }
+
+        @Override public void run() {
+            for (int i=0;i<BATCH;i++) {
+                final int[] event;
+                synchronized (this) {
+                    if (size==0) { scheduled=false; return; }
+                    event=ring[head];
+                    ring[head]=null;
+                    head=(head+1)%CAPACITY;
+                    size--;
+                }
+                // Never invoke app code under the lock or wait for Android.
+                sink.accept(event);
+            }
+            synchronized (this) {
+                if (size==0) { scheduled=false; return; }
+            }
+            post.accept(this);
+        }
+
+        synchronized void stop() {
+            stopped=true;
+            size=0;
+            java.util.Arrays.fill(ring,null);
+        }
     }
 }

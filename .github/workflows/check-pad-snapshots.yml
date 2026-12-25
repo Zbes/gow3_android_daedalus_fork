@@ -35,3 +35,19 @@ jobs:
           done
       - name: Isolate USB callback accumulation from the shared pad page
         run: python3 tests/check_usb_pressure.py
+      - name: Verify ordering, disconnect and concurrent delivery
+        run: |
+          src=android-launcher/app/src/main/java/ro/cobrabm/fexdroid
+          javac --release 11 -d /tmp/bench "$src/WiredXbox.java" tests/UsbQueueTest.java
+          timeout 25 java -ea -cp /tmp/bench ro.cobrabm.fexdroid.UsbQueueTest
+      - name: Compile both USB sources against the Android SDK
+        if: matrix.runner == 'ubuntu-24.04'
+        run: |
+          set -euo pipefail
+          src=android-launcher/app/src/main/java/ro/cobrabm/fexdroid
+          jar=$(find "$ANDROID_HOME/platforms" -name android.jar -type f | sort -V | tail -1)
+          test -s "$jar"
+          echo 'package com.gow3.android; public class R { public static class string { public static int xinput_busy, xinput_write_failed, xinput_input_failed, xinput_sent; }}' >/tmp/R.java
+          echo 'package ro.cobrabm.fexdroid; final class PadRumble { interface Output { void close(); void cancel(); void play(int strong, int weak); }}' >/tmp/PadRumble.java
+          javac --release 11 -cp "$jar" -d /tmp/android-check /tmp/R.java /tmp/PadRumble.java "$src/UsbXbox.java" "$src/WiredXbox.java"
+          echo 'PASS: USB driver and decoder compile with Android SDK types'

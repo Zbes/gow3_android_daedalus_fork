@@ -71,7 +71,7 @@ final class UsbXbox implements PadRumble.Output {
     private final Handler tx;
     private final Consumer<int[]> input;
     private final Consumer<Integer> status;
-    private final Runnable menu;
+    private final WiredXbox.InputQueue pending;
     private volatile boolean closed;
     private volatile int level;
     private volatile long expiry;
@@ -83,7 +83,12 @@ final class UsbXbox implements PadRumble.Output {
     private final Runnable expire=this::write;
 
     UsbXbox(UsbManager manager,Port p,Consumer<int[]> sink,Runnable guide,Consumer<Integer> result) {
-        usb=manager; port=p; input=sink; menu=guide; status=result;
+        usb=manager; port=p; input=sink; status=result;
+        pending=new WiredXbox.InputQueue(ui::post,state -> {
+            if (closed) return;
+            if (state!=null) input.accept(state);
+            else if (guide!=null) guide.run();
+        });
         writer.start(); tx=new Handler(writer.getLooper());
         tx.post(this::open);
     }
@@ -138,12 +143,11 @@ final class UsbXbox implements PadRumble.Output {
                 if (port.type==WiredXbox.X360 && (previous[0]&1024)!=0 && (current[0]&1024)==0) postMenu();
                 first=false;
                 System.arraycopy(current,0,previous,0,7);
-                int[] copy=current.clone();
-                ui.post(() -> { if (!closed) input.accept(copy); });
+                pending.offer(current);
             }
         } catch (RuntimeException e) { if (!closed) failed(R.string.xinput_input_failed); }
     }
-    private void postMenu() { ui.post(() -> { if (!closed && menu!=null) menu.run(); }); }
+    private void postMenu() { pending.offer(null); }
 
     public void play(int strong,int weak) {
         if (closed) return;
@@ -190,6 +194,7 @@ final class UsbXbox implements PadRumble.Output {
     public synchronized void close() {
         if (closed) return;
         closed=true;
+        pending.stop();
         tx.removeCallbacksAndMessages(null);
         tx.post(() -> {
             try {

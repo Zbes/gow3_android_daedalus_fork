@@ -47,6 +47,7 @@ final class UsbPressure {
     void failed(int id){throw new AssertionError();}
     void send(byte[] b){throw new AssertionError();}
     Consumer<int[]> input;
+    final WiredXbox.InputQueue pending=new WiredXbox.InputQueue(this::post,s -> input.accept(s));
 """ + loop + """
     void probe(int kind,boolean change,boolean stall,File file) throws Exception {
         port.type=kind; changing=change; paused=stall;
@@ -63,7 +64,8 @@ final class UsbPressure {
         assert file.length()==64;
         while (!waiting.isEmpty()) waiting.remove().run();
         assert last==160 && file.length()==64;
-        assert consumed>=1 && (changing || consumed==1);
+        assert pending==(stall?1:0);
+        assert consumed==(changing && !stall?N:1);
         System.out.printf("USB %s reports=%d changing=%s consumerPaused=%s pending=%d deliveredBeforeDrain=%d deliveredTotal=%d page=%d%n",
             kind==1?"X360":"GIP",produced,changing,paused,pending,before,consumed,file.length());
     }
