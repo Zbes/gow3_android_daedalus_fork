@@ -28,15 +28,19 @@ jobs:
           openssl x509 -in tests/release/port.pem -outform DER -out /tmp/port.cer
           echo '9fc9a9b90d9f49a93e0b636394c311c7e789c799843b9d74e7c45a10b4023ef6  /tmp/port.cer' | sha256sum -c -
           javac -cp "$bt/lib/apksigner.jar" -d /tmp/release tests/release/OfflineApk.java
-      - name: Smoke-test remote signing support on a temporary fixture, no release
+      - uses: actions/download-artifact@v4
+        with:
+          name: gow3-android-port-0.1
+          github-token: ${{ github.token }}
+          run-id: 51779366423
+          path: input
+      - name: Check the tested APK and request the Android SDK signing data
         run: |
           set -euo pipefail
-          echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.gow3.fixture" android:versionCode="1"><uses-sdk android:minSdkVersion="30" android:targetSdkVersion="30"/><application android:label="Signing test" /></manifest>' > /tmp/AndroidManifest.xml
-          "$BT/aapt2" link --manifest /tmp/AndroidManifest.xml -I "$ANDROID_HOME/platforms/android-36/android.jar" -o /tmp/fixture.apk
-          openssl req -newkey rsa:3072 -nodes -x509 -days 1 -subj '/CN=Fixture' -keyout /tmp/fixture.key -out /tmp/fixture.pem 2>/dev/null
-          java -cp "/tmp/release:$BT/lib/apksigner.jar" OfflineApk /tmp/fixture.pem /tmp/fixture.apk /tmp/out.apk | sed -n 's/^ANDROID_V3_SHA256_RSA=//p' | base64 -d > /tmp/request
-          test -s /tmp/request
-          test ! -f /tmp/out.apk
-          openssl dgst -sha256 -sign /tmp/fixture.key /tmp/request | base64 -w0 > /tmp/signature
-          java -cp "/tmp/release:$BT/lib/apksigner.jar" OfflineApk /tmp/fixture.pem /tmp/fixture.apk /tmp/out.apk /tmp/signature
-          "$BT/apksigner" verify --verbose /tmp/out.apk
+          echo '6789374b0c28ea21f6c1d43e4edb37cb7ca05050d88141f1a7caa0a2ccb18f5b  input/gow3-android-port-0.1.apk' | sha256sum -c -
+          (cd input && sha256sum -c SHA256SUMS)
+          mkdir -p delivery
+          "$BT/apksigner" verify --verbose input/gow3-android-port-0.1.apk
+          python3 tools/android/bionic/validate_apk.py input/gow3-android-port-0.1.apk --aapt "$BT/aapt" --dual-release --rumble
+          java -cp "/tmp/release:$BT/lib/apksigner.jar" OfflineApk /tmp/port.cer input/gow3-android-port-0.1.apk delivery/gow3-android-port-0.1.apk
+          test ! -e delivery/gow3-android-port-0.1.apk
