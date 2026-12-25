@@ -1410,16 +1410,21 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
 }
 
 ImageId TextureCache::FindImageFromRange(VAddr address, size_t size, bool ensure_valid) {
+    // RegisterImage indexes every page, including the page containing the
+    // first byte. Later pages cannot add a candidate with this start address.
+    const auto page = page_table.find(address >> Traits::PageBits);
+    if (page == nullptr) {
+        return {};
+    }
     ImageIds image_ids;
-    ForEachImageInRegion(address, size, [&](ImageId image_id, Image& image) {
-        if (image.info.guest_address != address) {
-            return;
-        }
-        if (ensure_valid && !image.SafeToDownload()) {
-            return;
+    for (const ImageId image_id : *page) {
+        Image& image = slot_images[image_id];
+        if (image.info.guest_address != address || !image.Overlaps(address, size) ||
+            (image.flags & ImageFlagBits::Picked) || (ensure_valid && !image.SafeToDownload())) {
+            continue;
         }
         image_ids.push_back(image_id);
-    });
+    }
     if (image_ids.size() == 1) {
         // Sometimes image size might not exactly match with requested buffer size
         // If we only found 1 candidate image use it without too many questions.

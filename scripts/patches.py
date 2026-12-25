@@ -486,14 +486,53 @@ def write_patches(out, writes):
     tmp.replace(out/'patches.bin')
 
 
-def eboot_file_segments(elf):
+# Android effect preflight and CUSA01741 opt-ins. Key order also defines a deterministic AOT input.
+REGIONAL_EFFECTS = {
+    'patch_disable_ssao': ('Disable SSAO', (6,)),
+    'patch_disable_motion_blur': ('Disable Motion Blur', (6,6)),
+    'patch_disable_dof': ('Disable Depth of Field', (6,6)),
+    'patch_disable_bloom': ('Disable Bloom', (10,10,9,9)),
+    'patch_disable_soft_particles': ('Disable Soft Particles', (3,)),
+    'disable_dynamic_shadows': ('Disable Dynamic Shadows', (2,)),
+    'patch_msaa_1x': ('Disable MSAA (1x)', (2,)),
+}
+
+
+def effect_keys(applied):
+    return ','.join(k for k,(name,_) in REGIONAL_EFFECTS.items() if name in applied) or '-'
+
+
+def validate_korean_effect(image, ranges, name, writes):
+    expected = next(lengths for effect,lengths in REGIONAL_EFFECTS.values() if effect == name)
+    if tuple(len(data) for _,data in writes) != expected:
+        raise ValueError('unexpected effect layout')
+    seen = set()
+    for site,data in writes:
+        span = next(((lo,hi) for lo,hi in ranges if lo <= site and site+len(data) <= hi), None)
+        if not span or not seen.isdisjoint(range(site, site+len(data))):
+            raise ValueError('invalid or overlapping executable site')
+        seen.update(range(site, site+len(data)))
+        # Validate destinations independently of the XML relative operand.
+        if name == 'Disable SSAO':
+            target = site+6+struct.unpack_from('<i',image,site+2)[0]
+            if data[0] != 0xe9 or target != site+5+struct.unpack_from('<i',data,1)[0]:
+                raise ValueError('changed SSAO destination')
+        elif name in ('Disable MSAA (1x)', 'Disable Dynamic Shadows'):
+            target = site+2+struct.unpack_from('<b',image,site+1)[0]
+        else:
+            continue
+        if not span[0] <= target < span[1] or site <= target < site+len(data):
+            raise ValueError('invalid effect branch destination')
+
+
+def eboot_file_segments(elf, executable_only=False):
     """Only file-backed PT_LOAD ranges may provide a signature, never BSS/gaps."""
     phoff,=struct.unpack_from('<Q',elf,0x20)
     entsize,count=struct.unpack_from('<HH',elf,0x36)
     ranges=[]
     for i in range(count):
-        kind,_,offset,vaddr,_,filesz,memsz,_=struct.unpack_from('<IIQQQQQQ',elf,phoff+i*entsize)
-        if kind==1 and filesz:
+        kind,flags,offset,vaddr,_,filesz,memsz,_=struct.unpack_from('<IIQQQQQQ',elf,phoff+i*entsize)
+        if kind==1 and filesz and (not executable_only or flags & 1):
             if filesz>memsz or offset+filesz>len(elf):
                 raise ValueError('invalid file-backed patch segment')
             ranges.append((vaddr,vaddr+filesz))
@@ -501,7 +540,7 @@ def eboot_file_segments(elf):
 
 
 def generate_regional_patches(game, out, names, native_input='', expand_arena=True,
-                              device_mem=None, patches_dir=None, patches_config=None):
+                              device_mem=None, patches_dir=None, patches_config=None, *, preview=False):
     """Resolve the actual installed eboot, then atomically publish a complete patch plan.
 
     The built-in catalogue describes *operations*, not regional addresses.
@@ -512,6 +551,10 @@ def generate_regional_patches(game, out, names, native_input='', expand_arena=Tr
     profile=game_profile_for(game)
     names=list(dict.fromkeys(names))
     sha=identity['eboot_sha256']
+    korean = identity['title_id'] == KOREAN_TITLE
+    if preview and not (profile and sha):
+        raise ValueError('No compatible regional profile')
+    effect_names = {name for name,_ in REGIONAL_EFFECTS.values()} if korean else set()
     applied,skipped,evidence,writes,external=[],{}, {}, [], []
     native_info=None
     used={}
@@ -537,13 +580,20 @@ def generate_regional_patches(game, out, names, native_input='', expand_arena=Tr
         elf=(out/'eboot.elf').read_bytes()
         segments,image=eboot_segments(elf),eboot_image(elf)
         file_ranges=eboot_file_segments(elf)
+        executable = eboot_file_segments(elf, True) if korean else None
         def resolve(name):
             nonlocal native_info
             requirements=patch_requirements(xml,[name],tag,expand_video_arena=expand_arena)
             if device_mem and requirements[0] and requirements[0]>device_mem:
                 raise ValueError('insufficient-memory-budget')
+            effect = name in effect_names
             ours=compile_patches(xml,[name],tag,segments,image,
-                                 expand_video_arena=expand_arena,signature_segments=file_ranges)
+                                 expand_video_arena=expand_arena,
+                                 signature_segments=executable if effect else file_ranges)
+            if effect:
+                validate_korean_effect(image,executable,name,ours)
+                if any(offset+i in used for offset,data in ours for i in range(len(data))):
+                    raise ValueError('overlaps a previously accepted patch')
             if not ours:
                 raise ValueError('no enabled writes')
             if identity['title_id'] == KOREAN_TITLE and name == 'Bug Fix - Texture Corruption Fix':
@@ -610,6 +660,9 @@ def generate_regional_patches(game, out, names, native_input='', expand_arena=Tr
                     skipped[key]=str(error)
     else:
         skipped.update({name:'unsupported or unreadable game' for name in names})
+    if preview:
+        # Never publish the all-effects preview as an AOT or gameplay patch table.
+        return {'sha256':sha, 'applied':applied, 'skipped':skipped}
     out.mkdir(parents=True,exist_ok=True)
     # No executable file is changed: this is the loader/AOT input table only.
     write_patches(out,writes)
@@ -627,6 +680,8 @@ def generate_regional_patches(game, out, names, native_input='', expand_arena=Tr
     print(f"Patches: local {identity['title_id']} {identity['app_version']}; "
           f"{len(writes)} writes, {len(applied)} built-in, {len(skipped)} skipped",
           file=sys.stderr,flush=True)
+    if profile and sha:
+        print(f"PORT_EFFECTS {identity['title_id']} {sha} {effect_keys(applied)}", file=sys.stderr, flush=True)
     if identity['title_id'] == KOREAN_TITLE:
         arena = 'Bug Fix - Texture Corruption Fix'
         outcome = ('applied' if arena in applied else 'disabled' if not expand_arena
@@ -636,7 +691,20 @@ def generate_regional_patches(game, out, names, native_input='', expand_arena=Tr
     return report
 
 
+def check_effects(game,out):
+    names = [name for name,_ in REGIONAL_EFFECTS.values()]
+    if game_title_id(game) == KOREAN_TITLE:
+        names.insert(0, 'Bug Fix - Texture Corruption Fix')
+    report = generate_regional_patches(game,out,names,preview=True)
+    for name,reason in report['skipped'].items():
+        print(f'Effect preflight: {name} skipped ({reason})',file=sys.stderr)
+    print('PORT_EFFECT_CHECK',game_title_id(game),report['sha256'],effect_keys(report['applied']),flush=True)
+
+
 def main():
+    if len(sys.argv)==4 and sys.argv[1]=='--check-effects':
+        check_effects(Path(sys.argv[2]),Path(sys.argv[3]))
+        return
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--patches-dir',type=Path,help='third-party patch XML files (shadPS4 format)')
     p.add_argument('--patches-config',type=Path,help='patches.json: enabled/disabled external patches')

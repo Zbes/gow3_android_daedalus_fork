@@ -165,6 +165,12 @@ fi
 }
 "$python" "$base/scripts/aot_local.py" --prepare "$runtime/bin/gow3-prepare" \
     --game "$game" --out "$out"
+# BEGIN PORT PATCH CHECK
+if [ "$mode" = aot-compile ] && [ "${GOW3_EFFECT_CHECK:-0}" = 1 ]; then
+    "$python" "$base/scripts/patches.py" --check-effects "$game" "$out"
+    exit $?
+fi
+# END PORT PATCH CHECK
 # Graphics options, patch selection and the direct memory (DMEM)/VBlank the selected patches need.
 # GOW3_DEVICE_MEM_MB lets launch_env.py gate the patches by the device's RAM (insufficient-memory-budget).
 mem_kb=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null || true)

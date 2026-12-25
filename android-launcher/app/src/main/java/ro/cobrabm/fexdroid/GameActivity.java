@@ -126,6 +126,7 @@ public final class GameActivity extends Activity {
     }
     private AudioBridge audio;
     private volatile Process xvfb, game;
+    volatile boolean koreanPatchMenu;
     private volatile int shmid=-1;
     private volatile boolean destroyed;
     private boolean drawerOpen, displayOnly, startingX, hadError, swipeConsumed;
@@ -160,10 +161,7 @@ public final class GameActivity extends Activity {
                 ? new File(getFilesDir(),"pad-input.v1") : null);
         if (bionicRuntime() && !displayOnly) rumble=new PadRumble(this,pad,this::openDrawer);
         // 0.26's global scan-code workaround would invert a correctly mapped controller.
-        pad.setProfileReader(id -> {
-            String key=swapKey(id);
-            return key!=null && getSharedPreferences("gow3",MODE_PRIVATE).getBoolean(key,false);
-        });
+        pad.useProfiles(this);
         audio=new AudioBridge(new File(BASE,"audio.fifo"));
         buildScreen();
         immersive();
@@ -614,12 +612,7 @@ public final class GameActivity extends Activity {
         new FrameGenDialog(this,new File(BASE),this::refreshDrawer).show();
     }
 
-    private static String swapKey(int id) {
-        if (id==PadBridge.WIRED) return "sdl_swap.usb_xinput";
-        android.view.InputDevice d=id<0 ? null : android.view.InputDevice.getDevice(id);
-        return d==null || d.getDescriptor()==null || d.getDescriptor().isEmpty()
-                ? null : "sdl_swap.android."+d.getDescriptor();
-    }
+    private String swapKey(int id) { return PadProfiles.swapKey(this,id); }
 
     private void refreshDrawer() {
         setDetail(handleItem,handleOpacity()+"%");
@@ -930,7 +923,7 @@ public final class GameActivity extends Activity {
     // ---- Game folder: the extracted retail game in shared storage ----
     /** Known retail folder names; the selected folder is still validated by eboot.bin. */
     private static final String[] SERIALS={"CUSA01715","CUSA01740","CUSA01741","CUSA00900","CUSA00207","CUSA00208","CUSA00299",
-        "CUSA01363","CUSA03179","CUSA03014","CUSA03023"};
+        "CUSA01363","CUSA03179","CUSA03014","CUSA03023", "CUSA01623", "CUSA01720", "CUSA01725"};
     private static boolean isGame(File dir) { return dir!=null && new File(dir,"eboot.bin").isFile(); }
     private boolean hasGame() {
         // Match GameFolderManager: the selected real path is the source of truth.
@@ -1392,6 +1385,7 @@ public final class GameActivity extends Activity {
                 : process(ROOT+"/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1",
                     ROOT+"/bin/sh",BASE+"/run-gow3.sh","game"); game=launched;
             if (destroyed) { stopGame(); return; }
+            koreanPatchMenu=false;
             final PerfHudMetrics.GpuTime gpuTime = new PerfHudMetrics.GpuTime();
             final PerfHudOverlay hud = perfHud;
             if (hud != null) hud.setGameTiming(gpuTime);
@@ -1401,10 +1395,18 @@ public final class GameActivity extends Activity {
                     GameExitLog diagnostic=new GameExitLog();
                     int rejected=0;
                     boolean validatedLaunch=false;
+                    String effectPlan=null;
                     long nextFlush=0;
                     String line;
                     while ((line=r.readLine())!=null) {
                         if (line.startsWith("PORT_RENDERER ") && game == launched) rendererStatus(line);
+                        if (game == launched && line.startsWith("PORT_EFFECTS ")) {
+                            effectPlan=line.substring("PORT_EFFECTS ".length());
+                            koreanPatchMenu=effectPlan.startsWith("CUSA01741 ");
+                        } else if (effectPlan!=null && game == launched && line.startsWith("AOT: local ARM64 code ready")) {
+                            getSharedPreferences("gow3",MODE_PRIVATE).edit().putString("effects40_last",effectPlan).apply();
+                            effectPlan=null;
+                        }
                         if (line.startsWith("UB2_COST_SUMMARY ")) {
                             gpuTime.accept(line, android.os.SystemClock.elapsedRealtime());
                         }

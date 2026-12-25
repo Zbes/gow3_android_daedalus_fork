@@ -1207,7 +1207,14 @@ void PipelineCache::PumpWarmUp() {
     }
     auto& warm = *background;
     using namespace std::chrono_literals;
-    const auto pump_started = std::chrono::steady_clock::now();
+    // Both graphics and compute pipeline lookups call this. Rate-limit the
+    // ready queue too, before taking its mutex or recording batch timings.
+    const auto now = std::chrono::steady_clock::now();
+    if (now - warm.last_batch < 4ms) {
+        return;
+    }
+    warm.last_batch = now;
+    const auto pump_started = now;
     if (warm.last_pump.time_since_epoch().count()) {
         warm.pump_gap_max_ns = std::max(warm.pump_gap_max_ns,
             u64(std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -1230,11 +1237,6 @@ void PipelineCache::PumpWarmUp() {
         warm.done.fetch_add(1, std::memory_order_relaxed);
     }
 
-    const auto now = std::chrono::steady_clock::now();
-    if (now - warm.last_batch < 4ms) {
-        return;
-    }
-    warm.last_batch = now;
     ++warm.batches;
     const u32 done = warm.done + warm.pool->failed;
     Gow3Overlay::SetBackgroundLoading(done, std::max(warm.total.load(), done));

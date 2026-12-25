@@ -29,7 +29,7 @@ internal class GameFolderManager(private val activity: Activity) {
         const val REQUEST_STORAGE = 1002
         const val REQUEST_ALL_FILES_FOLDER = 1013
         private val SERIALS = arrayOf("CUSA01715", "CUSA01740", "CUSA01741", "CUSA00900", "CUSA00207", "CUSA00208", "CUSA00299",
-            "CUSA01363", "CUSA03179", "CUSA03014", "CUSA03023")
+            "CUSA01363", "CUSA03179", "CUSA03014", "CUSA03023", "CUSA01623", "CUSA01720", "CUSA01725")
     }
 
     private enum class Kind(val prefKey: String) { GAME("game_dir"), UPDATE("update_dir") }

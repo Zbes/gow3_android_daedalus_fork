@@ -426,4 +426,18 @@
     <string name="sync2_defer">GPU 읽기 지연</string>
     <string name="sync2_defer_hint">끄면 CPU가 이전 프레임의 값을 재사용하지 않습니다. 끊김이 늘 수 있습니다.</string>
     <string name="renderer_auto">자동 (권장)</string>
+    <string name="kr_menu_note">런처의 패치 탭에서 그래픽 효과를 확인하고 변경하세요.</string>
+    <string name="effect_check">패치 확인</string>
+    <string name="effect_checking">확인 중…</string>
+    <string name="effect_recheck">다시 확인</string>
+    <string name="effect_count">적용 가능한 효과 패치  %1$d / %2$d</string>
+    <string name="effect_kr_info">패치 확인을 누르면 적용 가능한 항목만 켤 수 있습니다. 변경 사항은 다음 실행부터 반영되며 ARM64 컴파일이 필요할 수 있습니다.</string>
+    <string name="effect_global_info">설치한 버전에 맞는 그래픽 패치를 확인하세요. 기존에 선택한 설정은 유지됩니다.</string>
+    <string name="effect_check_failed">버전을 확인할 수 없습니다. 게임과 업데이트 폴더를 확인한 뒤 다시 시도하세요.</string>
+    <string name="effect_unsupported">이 버전에서 지원 안 됨</string>
+    <string name="effect_applied">지난 실행에 적용됨</string>
+    <string name="effect_restore">다음 실행에 원래 효과로 복원</string>
+    <string name="effect_pending">다음 실행에 적용 예정</string>
+    <string name="effect_available">적용 가능</string>
+    <string name="effect_unchecked">미확인</string>
 </resources>

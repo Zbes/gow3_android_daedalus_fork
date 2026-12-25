@@ -34,7 +34,46 @@ int main(void) {
             'android/os/Looper.java':'package android.os; public class Looper { public static Looper getMainLooper(){return null;} }',
             'android/os/Handler.java':'package android.os; public class Handler { public Handler(Looper l){} public void postDelayed(Runnable r,int n){} }',
             'android/util/Log.java':'package android.util; public class Log { public static int e(String a,String b,Throwable c){return 0;} }',
-            'android/view/InputDevice.java':'package android.view; public class InputDevice {public static final int SOURCE_JOYSTICK=1,SOURCE_GAMEPAD=2;}',
+            'android/view/InputDevice.java':'''package android.view; public class InputDevice {
+                public static final int SOURCE_JOYSTICK=1,SOURCE_GAMEPAD=2;
+                public static InputDevice getDevice(int id) { return new InputDevice(); }
+                public String getDescriptor(){ return "fake-hid"; }
+                public String getName(){ return "HID"; }
+                public boolean isVirtual(){ return false; }
+            }''',
+            'android/content/SharedPreferences.java':'''package android.content;
+            public class SharedPreferences {
+                private final java.util.Map<String,Object> map=new java.util.HashMap<>();
+                public boolean getBoolean(String k, boolean d) {return (Boolean)map.getOrDefault(k,d);}
+                public String getString(String k,String d) {return (String)map.getOrDefault(k,d);}
+                public SharedPreferences edit(){ return this; }
+                public SharedPreferences putBoolean(String k,boolean v){map.put(k,v);return this;}
+                public SharedPreferences putString(String k,String v){map.put(k,v);return this;}
+                public void apply(){}
+            }''',
+            'android/content/Context.java':'''package android.content;
+            public class Context {
+                public static final int MODE_PRIVATE=0;
+                public final SharedPreferences prefs=new SharedPreferences();
+                public Context getApplicationContext(){return this;}
+                public SharedPreferences getSharedPreferences(String k,int m){return prefs;}
+                public <T> T getSystemService(Class<T> c){return null;}
+            }''',
+            'android/hardware/usb/UsbManager.java':'package android.hardware.usb; public class UsbManager {}',
+            'ro/cobrabm/fexdroid/UsbXbox.java':'''package ro.cobrabm.fexdroid;
+            final class UsbXbox {
+                static int pid=11;
+                static final class Port {
+                    int type=1;
+                    Port device=this;
+                    String label(){return "XInput";}
+                    int getVendorId(){return 7;}
+                    int getProductId(){return pid;}
+                }
+                static Port find(android.hardware.usb.UsbManager usb){return new Port();}
+            }''',
+            'ro/cobrabm/fexdroid/PadProfiles.java':(ROOT/'android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PadProfiles.java').read_text(),
+            'ro/cobrabm/fexdroid/PadLayout.java':(ROOT/'android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PadLayout.java').read_text(),
             'android/view/MotionEvent.java':'package android.view; public class MotionEvent {public static final int '+constants('MotionEvent')+'; public boolean isFromSource(int s){return true;} public int getDeviceId(){return 77;} public float getAxisValue(int a){return 0;}}',
             'android/view/KeyEvent.java':'package android.view; public class KeyEvent {public static final int '+constants('KeyEvent')+'; int scan,key,action; boolean gamepad=true; public KeyEvent(int s,int k){this(s,k,ACTION_DOWN);} public KeyEvent(int s,int k,int a){scan=s;key=k;action=a;} public boolean isFromSource(int src){return gamepad;} public KeyEvent keyboard(){gamepad=false;return this;} public int getScanCode(){return scan;} public int getKeyCode(){return key;} public int getAction(){return action;} public int getDeviceId(){return 23;}}',
             'ro/cobrabm/fexdroid/PadBridge.java':production,
@@ -75,6 +114,34 @@ class Harness { public static void main(String[] args) throws Exception {
  profiles.disconnected(23);
  assert profiles.profileId()==-1 && !profiles.swapped();
  System.out.println("PASS: SDL3 positions, PS4 and generic key maps, release, hotplug and isolated XInput");
+ android.content.Context context=new android.content.Context();
+ File remapFile=new File(args[0],"mapped.state");
+ PadProfiles.find(context,23).save(context.prefs,PadLayout.DEFAULT.assign(2,5));
+ PadProfiles.find(context,PadBridge.WIRED).save(context.prefs,PadLayout.DEFAULT.assign(0,10).assign(4,9));
+ PadBridge mapped=new PadBridge(remapFile);
+ mapped.useProfiles(context);
+ assert mapped.key(new KeyEvent(308,KeyEvent.KEYCODE_BUTTON_X));
+ assert Files.readString(remapFile.toPath()).startsWith("r1 ");
+ assert mapped.key(new KeyEvent(308,KeyEvent.KEYCODE_BUTTON_X,KeyEvent.ACTION_UP));
+ assert Files.readString(remapFile.toPath()).startsWith("lx=");
+ mapped.wired(new int[]{0x101,128,128,128,128,12,99});
+ String wire=Files.readString(remapFile.toPath());
+ assert wire.contains("touchpad ") && wire.contains("cross ") && wire.contains("l2=12 r2=99");
+ assert mapped.saveButtons()==4;
+ mapped.wired(new int[]{0x1000,128,128,128,128,0,0});
+ assert mapped.saveButtons()==1;
+ mapped.disconnected(PadBridge.WIRED);
+ UsbXbox.pid=12;
+ mapped.wired(new int[]{0x1000,128,128,128,128,0,0});
+ assert mapped.saveButtons()==4;
+ mapped.disconnected(PadBridge.WIRED);
+ UsbXbox.pid=11;
+ mapped.wired(new int[]{0x1000,128,128,128,128,0,0});
+ assert mapped.saveButtons()==1;
+ PadProfiles.find(context,23).save(context.prefs,PadLayout.DEFAULT);
+ assert mapped.key(new KeyEvent(308,KeyEvent.KEYCODE_BUTTON_X));
+ assert Files.readString(remapFile.toPath()).startsWith("square ");
+ System.out.println("PASS: remap HID, XInput D-pad, analog passthrough, save picker, device change and reset");
  pad.wired(new int[]{0x4911,0,255,128,128,42,99});
  String raw=Files.readString(state.toPath());
  assert raw.contains("square ") && raw.contains("options ") && raw.contains("up ") && raw.contains("l1 ") && raw.contains("l2=42 r2=99");

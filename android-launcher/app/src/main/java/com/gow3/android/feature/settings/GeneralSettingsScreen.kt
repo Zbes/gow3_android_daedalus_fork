@@ -156,6 +156,14 @@ internal fun GeneralSettingsScreen(saves: SaveManager, logs: LogManager,
                 usbXinput = checked
             }
         }
+        Text(stringResource(R.string.pad_map_title), color = LauncherColors.accent,
+            fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp))
+                .background(LauncherColors.navSurface)
+                .consoleClick { ro.cobrabm.fexdroid.PadMappingDialog.open(context) }
+                .padding(vertical = 14.dp))
+        Text(stringResource(R.string.pad_map_help), color = LauncherColors.textMuted,
+            fontSize = 13.sp)
         GameplayPreferenceSwitch(
             stringResource(R.string.settings_mobile_controller_title),
             stringResource(R.string.settings_mobile_controller_desc), mobileController

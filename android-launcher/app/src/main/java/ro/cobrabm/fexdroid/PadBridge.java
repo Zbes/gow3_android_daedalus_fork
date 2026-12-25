@@ -17,7 +17,17 @@ final class PadBridge {
     final PadPage page;
     static final int WIRED=-2;
     private int source=-1;
-    private int physicalMask, virtualMask;
+    private int physicalMask, virtualMask, hatMask;
+    private final Set<String> hats=new LinkedHashSet<>();
+    private android.content.Context profileContext;
+    private android.content.SharedPreferences preferences;
+    private PadLayout layout=PadLayout.DEFAULT;
+
+    void useProfiles(android.content.Context context) {
+        profileContext=context.getApplicationContext();
+        preferences=context.getSharedPreferences("gow3",android.content.Context.MODE_PRIVATE);
+        profileId=-1;
+    }
     int source() { return source; }
     private boolean swapFaceButtons;
     // The drawer resets pressed buttons but must remember whose layout is being edited.
@@ -27,9 +37,15 @@ final class PadBridge {
     int profileId() { return profileId; }
     boolean swapped() { return swapFaceButtons; }
     void selectProfile(int id) {
-        if (id==profileId || profileSwap==null) return;
+        if (id==profileId) return;
         profileId=id;
-        swapFaceButtons=profileSwap.test(id);
+        if (profileContext!=null) {
+            PadProfiles.Device device=PadProfiles.find(profileContext,id);
+            layout=device==null ? PadLayout.DEFAULT : device.layout(preferences);
+            swapFaceButtons=device!=null && device.swapped(preferences);
+        } else {
+            swapFaceButtons=profileSwap!=null && profileSwap.test(id);
+        }
     }
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Set<String> keys = new LinkedHashSet<>();
@@ -66,16 +82,18 @@ final class PadBridge {
     // Changing pads drops the old physical buttons without cancelling touch input.
     void releasePhysical() {
         source=-1; wiredButtons=-1;
-        keys.clear(); physicalMask=0;
+        keys.clear(); hats.clear(); physicalMask=hatMask=0;
         lx=ly=rx=ry=128; l2=r2=hatX=hatY=0;
     }
     void disconnected(int id) {
         if (source==id) { releasePhysical(); write(); }
-        if (profileId==id) { profileId=-1; swapFaceButtons=false; }
+        if (profileId==id) { profileId=-1; swapFaceButtons=false; layout=PadLayout.DEFAULT; }
     }
     private void switchTo(int id) {
         if (source==id) return;
         releasePhysical();
+        // The USB input service can reopen a different device after a pause.
+        if(id==WIRED && profileContext!=null) profileId=-1;
         selectProfile(id);
         source=id;
     }
@@ -109,8 +127,9 @@ final class PadBridge {
     private String name(KeyEvent e) { return name(buttonCode(e)); }
 
     // SDL3 Gamepad positions: A/B/X/Y are SOUTH/EAST/WEST/NORTH.
-    // Only the explicit per-controller override can change WEST and NORTH.
-    private String name(int code) {
+    private String name(int code) { return layout.map(defaultName(code)); }
+
+    private String defaultName(int code) {
         switch (code) {
             case KeyEvent.KEYCODE_BUTTON_A: return "cross";
             case KeyEvent.KEYCODE_BUTTON_B: return "circle";
@@ -134,7 +153,7 @@ final class PadBridge {
 
     boolean key(KeyEvent e) {
         int code=buttonCode(e);
-        if (name(code)==null) return false;
+        if (defaultName(code)==null) return false;
         if (e.getAction()==KeyEvent.ACTION_DOWN) {
             switchTo(e.getDeviceId());
             String name=name(code);
@@ -159,9 +178,18 @@ final class PadBridge {
         switchTo(e.getDeviceId());
         if (lx==x && ly==y && rx==z && ry==rz && l2==left && r2==right && hatX==hx && hatY==hy) return true;
         boolean edge=hx!=hatX || hy!=hatY || (left>30)!=(l2>30) || (right>30)!=(r2>30);
-        lx=x; ly=y; rx=z; ry=rz; l2=left; r2=right; hatX=hx; hatY=hy;
+        lx=x; ly=y; rx=z; ry=rz; l2=left; r2=right; setHat(hx,hy);
         if (edge) write(); else publishAxes();
         return true;
+    }
+
+    // Keep HAT and KeyEvent state separate. Some Android drivers emit both.
+    private void setHat(int x,int y) {
+        if(hatX==x && hatY==y) return;
+        hatX=x; hatY=y; hats.clear();
+        if(x!=0) hats.add(layout.map(x<0 ? "left" : "right"));
+        if(y!=0) hats.add(layout.map(y<0 ? "up" : "down"));
+        if(page!=null) hatMask=PadPage.mask(hats);
     }
 
     private static int stick(float v) { return Math.abs(v)<0.06f ? 128 : Math.max(0,Math.min(255,Math.round((v+1)*127.5f))); }
@@ -179,18 +207,18 @@ final class PadBridge {
         lx=s[1]; ly=s[2]; rx=s[3]; ry=s[4]; l2=s[5]; r2=s[6];
         if (!immediate) { publishAxes(); return; }
         keys.clear();
-        if ((b&0x10)!=0) keys.add("options");
-        if ((b&0x20)!=0) keys.add("touchpad");
-        if ((b&0x40)!=0) keys.add("l3");
-        if ((b&0x80)!=0) keys.add("r3");
-        if ((b&0x100)!=0) keys.add("l1");
-        if ((b&0x200)!=0) keys.add("r1");
+        if ((b&0x10)!=0) keys.add(layout.map("options"));
+        if ((b&0x20)!=0) keys.add(layout.map("touchpad"));
+        if ((b&0x40)!=0) keys.add(layout.map("l3"));
+        if ((b&0x80)!=0) keys.add(layout.map("r3"));
+        if ((b&0x100)!=0) keys.add(layout.map("l1"));
+        if ((b&0x200)!=0) keys.add(layout.map("r1"));
         if ((b&0x1000)!=0) keys.add(name(KeyEvent.KEYCODE_BUTTON_A));
         if ((b&0x2000)!=0) keys.add(name(KeyEvent.KEYCODE_BUTTON_B));
         if ((b&0x4000)!=0) keys.add(name(KeyEvent.KEYCODE_BUTTON_X));
         if ((b&0x8000)!=0) keys.add(name(KeyEvent.KEYCODE_BUTTON_Y));
         if (page!=null) physicalMask=PadPage.mask(keys);
-        hatX=((b>>3)&1)-((b>>2)&1); hatY=((b>>1)&1)-(b&1);
+        setHat(((b>>3)&1)-((b>>2)&1),((b>>1)&1)-(b&1));
         write();
     }
 
@@ -219,10 +247,10 @@ final class PadBridge {
     // button used to open the list can confirm an overwrite on the first report.
     int saveButtons() {
         int b=0, y=virtualLeftActive ? virtualLy : ly;
-        if (hatY<0 || y<52 || keys.contains("up") || virtualKeys.contains("up")) b|=1;
-        if (hatY>0 || y>204 || keys.contains("down") || virtualKeys.contains("down")) b|=2;
-        if (keys.contains("cross") || virtualKeys.contains("cross")) b|=4;
-        if (keys.contains("circle") || virtualKeys.contains("circle")) b|=8;
+        if (hats.contains("up") || y<52 || keys.contains("up") || virtualKeys.contains("up")) b|=1;
+        if (hats.contains("down") || y>204 || keys.contains("down") || virtualKeys.contains("down")) b|=2;
+        if (hats.contains("cross") || keys.contains("cross") || virtualKeys.contains("cross")) b|=4;
+        if (hats.contains("circle") || keys.contains("circle") || virtualKeys.contains("circle")) b|=8;
         return b;
     }
 
@@ -240,21 +268,17 @@ final class PadBridge {
         if (picker!=null) { picker.accept(saveButtons()); return; }
         int leftTrigger=Math.max(l2,virtualL2), rightTrigger=Math.max(r2,virtualR2);
         if (page!=null) {
-            int mask=physicalMask | virtualMask;
-            if (hatX<0) mask|=128; if (hatX>0) mask|=32;
-            if (hatY<0) mask|=16; if (hatY>0) mask|=64;
+            int mask=physicalMask | virtualMask | hatMask;
             page.publish(mask,virtualLeftActive ? virtualLx : lx,virtualLeftActive ? virtualLy : ly,
                 virtualRightActive ? virtualRx : rx,virtualRightActive ? virtualRy : ry,leftTrigger,rightTrigger);
             if (page.ready()) { published=null; return; }
         }
         StringBuilder text=new StringBuilder(96);
-        Set<String> all=new LinkedHashSet<>(keys); all.addAll(virtualKeys);
+        Set<String> all=new LinkedHashSet<>(keys); all.addAll(virtualKeys); all.addAll(hats);
         for (String key:all) {
             if ((key.equals("l2") && leftTrigger>0) || (key.equals("r2") && rightTrigger>0)) continue;
             text.append(key).append(' ');
         }
-        if (hatX<0) text.append("left "); if (hatX>0) text.append("right ");
-        if (hatY<0) text.append("up "); if (hatY>0) text.append("down ");
         text.append("lx=").append(virtualLeftActive ? virtualLx : lx)
             .append(" ly=").append(virtualLeftActive ? virtualLy : ly)
             .append(" rx=").append(virtualRightActive ? virtualRx : rx)

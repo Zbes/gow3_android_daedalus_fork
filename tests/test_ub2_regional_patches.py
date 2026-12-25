@@ -86,6 +86,101 @@ class RegionalDiscovery(unittest.TestCase):
                     self.assertEqual(empty,current)
             self.assertEqual(compiled,plan(sample())[1])
 
+    def test_effect_preflight_and_opt_in(self):
+        import contextlib, io
+        import xml.etree.ElementTree as ET
+        # Synthesize the distinct catalog sites with relocated offsets.
+        image = sample()
+        data = patches.REGIONAL_EFFECTS
+        self.assertEqual(7,len(data))
+        effects = [name for name,_ in data.values()]
+        catalog = {m.get('Name'):m for m in ET.parse(XML).iter('Metadata')}
+        sites={}
+        for name in effects:
+            if name=='Disable Dynamic Shadows': continue  # already at 0x700
+            for line in catalog[name].iter('Line'):
+                pattern=line.get('Pattern')
+                if pattern in sites: continue
+                pos=0xc00+128*len(sites)
+                sites[pattern]=pos
+                fragment=bytes(0 if b is None else b for b in patches.parse_pattern(pattern))
+                image[pos:pos+len(fragment)]=fragment
+                if name=='Disable SSAO':
+                    struct.pack_into('<i',image,pos+12,32)
+        fix='Bug Fix - Texture Corruption Fix'
+        sfo={'TITLE_ID':'CUSA01741','APP_VER':'01.00','TITLE':'한국어판'}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(patches,'game_sfo',return_value=sfo):
+            d=Path(tmp); game=d/'game'; out=d/'out'
+            game.mkdir();out.mkdir()
+            binary=game/'eboot.bin'; binary.write_bytes(b'regional test')
+            digest=patches.eboot_sha256(game)
+            cfg=d/'gow3.ini'
+            result=out/'patch_status.json'; table=out/'patches.bin'
+            env={'GOW3_ANDROID_PORT':'1','GOW3_BIONIC_RUNNER':'run-bionic.sh',
+                 'GOW3_DEVICE_MEM_MB':'16000'}
+            def check(sample, code=True):
+                buf=bytearray(elf(sample))
+                if not code: struct.pack_into('<I',buf,68,4)
+                (out/'eboot.elf').write_bytes(buf)
+                preview=io.StringIO()
+                before={x:x.read_bytes() if x.exists() else None for x in (table,result)}
+                with contextlib.redirect_stdout(preview):
+                    patches.check_effects(game,out)
+                self.assertEqual(before,{x:x.read_bytes() if x.exists() else None for x in before})
+                parts=preview.getvalue().strip().split()
+                self.assertEqual(parts[:3],['PORT_EFFECT_CHECK',sfo['TITLE_ID'],digest])
+                return set() if parts[3]=='-' else set(parts[3].split(','))
+            legacy=''.join(k+'=1\n' for k in data)
+            def run(keys=(),sha=digest,old=legacy,compile_only=False):
+                cfg.write_text('render_resolution=native\nengine_fps=60\nexpand_video_arena=1\n'
+                    'patch_startup_black_screen=0\n'+old+'kr_effects_eboot='+sha+'\n'+
+                    ''.join('kr_'+k+'=1\n' for k in keys))
+                plan=launch_env.derive(game,cfg,d/'state.json',
+                    dict(env,GOW3_AOT_COMPILE_ONLY=str(int(compile_only))),regional_out=out)
+                status=json.loads(result.read_text())
+                self.assertEqual(plan['patch_names'],status['applied'])
+                return status,table.read_bytes()
+            self.assertEqual(check(image),set(data))
+            base,original=run()
+            self.assertEqual(base['applied'],[fix])
+            self.assertEqual(original,run(data,sha='a'*64)[1])  # stale check
+            for key,(name,sizes) in data.items():
+                with self.subTest(key=key):
+                    status,single=run([key])
+                    self.assertEqual(status['applied'],[fix,name])
+                    self.assertEqual([s['size'] for s in status['resolved_sites'][name]],list(sizes))
+                    self.assertEqual(status['dmem_mb'],7104)
+                    self.assertNotEqual(single,original)
+                    self.assertEqual(single,run([key],compile_only=True)[1])
+            good,all_on=run(data)
+            self.assertEqual(good['applied'],[fix]+effects)
+            self.assertEqual(struct.unpack_from('<Q',all_on,16)[0],13)
+            self.assertEqual(original,run()[1])
+            self.assertEqual(check(image,False),set())
+            self.assertEqual(run(data)[1],original)
+            bad=bytearray(image)
+            first=sites[next(catalog['Disable Motion Blur'].iter('Line')).get('Pattern')]
+            bad[first]^=1
+            bad[0x1800:0x180d]=bad[0x700:0x70d]
+            struct.pack_into('<i',bad,0xc00+12,2**25)
+            self.assertEqual(check(bad),set(data)-{'patch_disable_ssao','patch_disable_motion_blur','disable_dynamic_shadows'})
+            partial,_=run(data)
+            self.assertEqual(set(partial['skipped']),{'Disable SSAO','Disable Motion Blur','Disable Dynamic Shadows'})
+            self.assertEqual(partial['applied'][0],fix)
+            self.assertEqual(len(partial['applied']),5)
+            self.assertEqual(original,run()[1])
+            for title in ('CUSA01623','CUSA01715','CUSA01720','CUSA01725'):
+                sfo['TITLE_ID']=title
+                sfo['TITLE']='localized title'
+                self.assertEqual(check(image),set(data))
+                # Korean preferences cannot change the existing regional selection.
+                plain,before=run()
+                self.assertTrue(set(effects).issubset(plain['applied']))
+                self.assertEqual(before,run(data)[1])
+                off,_=run(data,old=''.join(k+'=0\n' for k in data))
+                self.assertTrue(set(effects).isdisjoint(off['applied']))
+            print('PASS: seven effect toggles, revalidation, no preview writes, isolated Korean and four regional profiles')
+
     def test_shifted_geometry_and_half_resolution(self):
         image=sample(); spans=[(0,len(image))]
         for res in ('426x240','640x360','752x424','854x480','960x540','1280x720'):

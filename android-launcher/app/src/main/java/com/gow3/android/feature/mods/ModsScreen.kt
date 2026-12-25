@@ -22,6 +22,9 @@ import com.gow3.android.ui.components.LauncherColors
 import com.gow3.android.ui.components.ScreenColumn
 import androidx.compose.ui.platform.testTag
 import java.io.File
+import com.gow3.android.data.GameSfo
+import ro.cobrabm.fexdroid.Arm64Preparation
+import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -42,6 +45,43 @@ private val ub2Options = listOf(
     PatchOption("ub2_texture_lod", R.string.param_ub2_texture_lod),
 )
 
+private val effects = (options + ub2Options).filter {
+    it.key.startsWith("patch_disable_") || it.key == "disable_dynamic_shadows" || it.key == "patch_msaa_1x"
+}
+private data class EffectSource(val title: String, val hash: String) {
+    val korean get() = title == "CUSA01741"
+    fun keys(record: String?): Set<String>? {
+        if (hash.isEmpty() || record == null || !record.startsWith("$title $hash ")) return null
+        val value = record.removePrefix("$title $hash ")
+        if (value == "-") return emptySet()
+        return value.split(',').toSet().takeIf { keys -> keys.all { key -> effects.any { it.key == key } } }
+    }
+}
+
+// Read only the selected base/update metadata and executable. The runtime
+// checks the merged game view independently before allowing any opt-in.
+private fun effectSource(game: String?, update: String?): EffectSource? {
+    if (game.isNullOrBlank()) return null
+    val base = File(game)
+    val overlay = update?.takeIf { it.isNotBlank() }?.let { File(it) }
+    val sfo = overlay?.let { File(it, "sce_sys/param.sfo") }?.takeIf { it.isFile }
+        ?: File(base, "sce_sys/param.sfo")
+    val title = GameSfo.read(sfo)?.get("TITLE_ID") ?: return null
+    val hash = runCatching {
+        val digest = MessageDigest.getInstance("SHA-256")
+        File(overlay ?: base, "eboot.bin").inputStream().use { input ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+                val size = input.read(buffer)
+                if (size < 0) break
+                digest.update(buffer, 0, size)
+            }
+        }
+        digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+    }.getOrDefault("")
+    return EffectSource(title, hash)
+}
+
 @Composable
 internal fun ModsScreen() {
     val context = LocalContext.current
@@ -51,15 +91,28 @@ internal fun ModsScreen() {
     var saving by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    val prefs = remember(context) { context.getSharedPreferences("gow3", android.content.Context.MODE_PRIVATE) }
+    var source by remember { mutableStateOf<EffectSource?>(null) }
+    var checked by remember { mutableStateOf<Set<String>?>(null) }
+    var last by remember { mutableStateOf<Set<String>?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    var scanFailed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(config) {
         ini = withContext(Dispatchers.IO) {
             Gow3Ini.read(File(config.parentFile, "gow3.default.ini")) + Gow3Ini.read(config)
         }
+        if (isUb2) {
+            source = withContext(Dispatchers.IO) {
+                effectSource(prefs.getString("game_dir",null),prefs.getString("update_dir",null))
+            }
+            checked = source?.keys(prefs.getString("effects40_check",null))
+            last = source?.keys(prefs.getString("effects40_last",null))
+        }
         loaded = true
     }
     fun saveOptions(values: Map<String, String>) {
-        if (!loaded || saving) return
+        if (!loaded || saving || checking) return
         saving = true
         scope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -73,21 +126,88 @@ internal fun ModsScreen() {
             saving = false
         }
     }
+    val current = source
+    val korean = current?.korean == true
+    val bound = current != null && current.hash.isNotEmpty() && ini["kr_effects_eboot"] == current.hash
+    fun checkEffects(selected: EffectSource) {
+        if (saving || checking || !loaded) return
+        checking = true
+        scanFailed = false
+        checked = null
+        prefs.edit().remove("effects40_check").apply()
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { Arm64Preparation(context).checkEffectPatches() }.getOrNull()
+            }
+            checked = selected.keys(result)
+            scanFailed = checked == null
+            if (!scanFailed) prefs.edit().putString("effects40_check",result).apply()
+            checking = false
+        }
+    }
     ScreenColumn {
         Text(stringResource(R.string.nav_mods), color = LauncherColors.textPrimary,
             fontFamily = FontFamily.SansSerif, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text(stringResource(R.string.patch_next_launch), color = LauncherColors.textMuted, fontSize = 13.sp)
-        Text(stringResource(if (isUb2) R.string.patch_effect_note_regional else R.string.patch_effect_note),
-            color = LauncherColors.textMuted, fontSize = 12.sp)
+        if (current != null) {
+            Row(Modifier.fillMaxWidth().background(LauncherColors.surface, RoundedCornerShape(6.dp))
+                .consoleClick(enabled = loaded && !saving && !checking) { checkEffects(current) }
+                .padding(horizontal = 14.dp, vertical = 13.dp),verticalAlignment = Alignment.CenterVertically) {
+                Text(current.title, Modifier.weight(1f), color = LauncherColors.textPrimary, fontWeight = FontWeight.Bold)
+                Text(stringResource(when {
+                    checking -> R.string.effect_checking
+                    checked != null -> R.string.effect_recheck
+                    else -> R.string.effect_check
+                }), color = LauncherColors.accent, fontWeight = FontWeight.Bold)
+            }
+            Text(stringResource(if (korean) R.string.effect_kr_info else R.string.effect_global_info),
+                color = LauncherColors.textMuted, fontSize = 13.sp)
+            checked?.let { Text(stringResource(R.string.effect_count, it.size, effects.size),
+                color = LauncherColors.accent, fontSize = 13.sp) }
+            if (scanFailed) Text(stringResource(R.string.effect_check_failed), color = LauncherColors.accent)
+        } else {
+            Text(stringResource(if (isUb2) R.string.patch_effect_note_regional else R.string.patch_effect_note),
+                color = LauncherColors.textMuted, fontSize = 12.sp)
+        }
         if (failed) Text(stringResource(R.string.patch_save_failed), color = LauncherColors.accent)
         for (option in if (isUb2) options + ub2Options else options) {
-            val available = loaded && !saving
-            val on = (ini[option.key] ?: option.default) == "1"
+            if (korean && option.key == "patch_startup_black_screen") continue
+            val effect = option in effects && current != null
+            val isolated = effect && korean
+            val key = if (isolated) "kr_" + option.key else option.key
+            val on = (!isolated || bound) && (ini[key] ?: option.default) == "1"
+            val compatible = checked?.contains(option.key)
+            val available = loaded && !saving && !checking &&
+                (!effect || on || compatible == true || (!korean && compatible == null))
             Row(Modifier.fillMaxWidth().background(LauncherColors.surface, RoundedCornerShape(5.dp))
-                .consoleClick(enabled=available) { saveOptions(mapOf(option.key to if(on) "0" else "1")) }
+                .consoleClick(enabled=available) {
+                    val values = mutableMapOf<String,String>()
+                    if (isolated && current != null) {
+                        if (!bound) effects.forEach { values["kr_" + it.key] = "0" }
+                        values["kr_effects_eboot"] = current.hash
+                    }
+                    values[key] = if (on) "0" else "1"
+                    saveOptions(values)
+                }
                 .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(option.label), Modifier.weight(1f), color = LauncherColors.textPrimary)
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(option.label), color = LauncherColors.textPrimary)
+                    if (effect) {
+                        val previous = last?.contains(option.key) == true
+                        val status = when {
+                            checking -> R.string.effect_checking
+                            compatible == false -> R.string.effect_unsupported
+                            previous && on -> R.string.effect_applied
+                            previous -> R.string.effect_restore
+                            on -> R.string.effect_pending
+                            compatible == true -> R.string.effect_available
+                            else -> R.string.effect_unchecked
+                        }
+                        Text(stringResource(status), fontSize = 12.sp,
+                            color = if (available) LauncherColors.accent else LauncherColors.textMuted)
+                    }
+                }
                 Switch(checked = on, enabled = available, modifier=Modifier.testTag(option.key), onCheckedChange=null)
             }
         }

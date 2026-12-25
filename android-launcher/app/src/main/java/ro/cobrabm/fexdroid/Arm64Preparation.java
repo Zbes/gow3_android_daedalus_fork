@@ -22,21 +22,38 @@ public final class Arm64Preparation {
         if (process!=null) process.destroyForcibly();
     }
 
+    private String scanResult;
+
+    /** Perform the normal game/update and ARM64 preparation checks, then stop
+     * before publishing a patch plan, compiling AOT code or starting a game. */
+    public String checkEffectPatches() throws Exception {
+        synchronized (Arm64Preparation.class) {
+            scanResult=null;
+            return runOnce(ignored -> {},true)==0 ? scanResult : null;
+        }
+    }
+
     public int run(IntConsumer progress) throws Exception {
-        int code=runOnce(progress);
+        synchronized (Arm64Preparation.class) {
+            return compile(progress);
+        }
+    }
+
+    private int compile(IntConsumer progress) throws Exception {
+        int code=runOnce(progress,false);
         if (code!=-120 && code!=-240) return code;
         File ini=new File(context.getFilesDir(),"gow3port/gow3.ini");
         if (cancelled || !HudConfig.recoverFps(ini,-code)) return 5;
         recoveredFps=-code;
         if (cancelled) return 5;
-        int retry=runOnce(progress);
+        int retry=runOnce(progress,false);
         return retry<0 ? 5 : retry;
     }
 
     private volatile int recoveredFps;
     public int recoveredFps() { return recoveredFps; }
 
-    private int runOnce(IntConsumer progress) throws Exception {
+    private int runOnce(IntConsumer progress, boolean preview) throws Exception {
         File files=context.getFilesDir(), base=new File(files,"gow3port");
         RuntimeInstaller.ensure(context,files,message -> {});
         if (cancelled) return 5;
@@ -50,6 +67,7 @@ public final class Arm64Preparation {
         builder.redirectErrorStream(true);
         Map<String,String> env=builder.environment();
         env.clear();
+        if (preview) env.put("GOW3_EFFECT_CHECK","1");
         env.put("PATH","/system/bin");
         env.put("FXD_FILES",files.getAbsolutePath());
         env.put("FXD_ROOT",new File(files,"rootfs").getAbsolutePath());
@@ -69,16 +87,21 @@ public final class Arm64Preparation {
         boolean validated=false;
         int rejected=0;
         try (BufferedReader reader=new BufferedReader(new InputStreamReader(child.getInputStream()));
-             PrintWriter out=new PrintWriter(new FileOutputStream(new File(logs,"arm64-compile.log")))) {
+             PrintWriter out=new PrintWriter(new FileOutputStream(new File(logs,preview ? "effect-check.log" : "arm64-compile.log")))) {
             String line;
             while ((line=reader.readLine())!=null) {
                 out.println(line); out.flush();
+                if (preview) {
+                    if (line.startsWith("PORT_EFFECT_CHECK ")) scanResult=line.substring("PORT_EFFECT_CHECK ".length());
+                    continue;
+                }
                 if (rejected==0) rejected=FpsSelection.rejected(line);
                 int value=meter.update(line);
                 if (value>=0 && !cancelled) progress.accept(value);
                 if (line.startsWith("AOT: validated ARM64 cache ")) validated=true;
             }
             int code=child.waitFor();
+            if (preview) return !cancelled && code==0 && scanResult!=null ? 0 : 5;
             out.println("UB2_AOT_EXIT code="+code+" validated="+validated);
             if (cancelled) return 5;
             if (code==0 && validated) {

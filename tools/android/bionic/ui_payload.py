@@ -29,7 +29,13 @@ fi"""
     if start.count(old) != 1 or marker in start:
         raise ValueError('Unrecognized Vulkan preflight')
     section = script[script.index(marker):script.index(end)+len(end)]
-    return start.replace(old, section)
+    check = b'# BEGIN PORT PATCH CHECK'
+    finish = b'# END PORT PATCH CHECK'
+    anchor = b'# Graphics options, patch selection and the direct memory (DMEM)/VBlank the selected patches need.'
+    if start.count(anchor) != 1 or check in start:
+        raise ValueError('Unrecognized regional preflight')
+    probe = script[script.index(check):script.index(finish)+len(finish)]
+    return start.replace(old, section).replace(anchor, probe+b'\n'+anchor)
 
 
 def add_renderer(original):

@@ -242,7 +242,8 @@ final class SettingsDialog {
         nativeNote.setText(UiText.get(activity, "Choose the game rendering resolution. Changes apply after restart."));
         nativeNote.setTextSize(13); nativeNote.setAlpha(0.7f); box.addView(nativeNote);
         final Switch expandArena=toggle(box,"Texture corruption fix","1".equals(get("expand_video_arena","1")));
-        final Switch startupFix=toggle(box,"Startup black screen fix","1".equals(get("patch_startup_black_screen","1")));
+        final boolean korean=activity instanceof GameActivity && ((GameActivity)activity).koreanPatchMenu;
+        final Switch startupFix=korean ? null : toggle(box,"Startup black screen fix","1".equals(get("patch_startup_black_screen","1")));
         TextView arenaNote=new TextView(activity); arenaNote.setTextSize(13); arenaNote.setAlpha(0.7f);
         arenaNote.setText(UiText.get(activity, "OFF keeps the original arena. Texture errors or crashes may occur, especially at higher resolutions. Requires restart."));
         box.addView(arenaNote);
@@ -282,12 +283,18 @@ final class SettingsDialog {
         // effect_dynamic_shadows is consumed by launch_env.py to select the
         // SHA-gated Disable Dynamic Shadows eboot patch on the next launch.
         heading(box,"Game effects");
-        final Switch disableShadows=toggle(box,"Disable dynamic shadows",
+        if (korean) {
+            TextView note=new TextView(activity);
+            note.setText(com.gow3.android.R.string.kr_menu_note);
+            note.setTextSize(14);
+            box.addView(note);
+        }
+        final Switch disableShadows=korean ? null : toggle(box,"Disable dynamic shadows",
             "1".equals(get("disable_dynamic_shadows",
                            "0".equals(get("effect_dynamic_shadows","1")) ? "1" : "0")));
 
         final boolean snapOptions=!GpuDriverManager.useMaliRuntime(activity);
-        final Switch msaa1x=snapOptions ? toggle(box,"MSAA 1x","1".equals(get("patch_msaa_1x","0"))) : null;
+        final Switch msaa1x=snapOptions && !korean ? toggle(box,"MSAA 1x","1".equals(get("patch_msaa_1x","0"))) : null;
         final Switch textureLod=snapOptions ? toggle(box,"Texture LOD +0.5","1".equals(get("ub2_texture_lod","0"))) : null;
         if (snapOptions) {
             final TextView perfNote=new TextView(activity);
@@ -354,14 +361,14 @@ final class SettingsDialog {
                     }
                 }
                 changed.put("expand_video_arena",expandArena.isChecked() ? "1" : "0");
-                changed.put("patch_startup_black_screen",startupFix.isChecked() ? "1" : "0");
+                if (startupFix!=null) changed.put("patch_startup_black_screen",startupFix.isChecked() ? "1" : "0");
                 changed.put("anisotropy",anisotropyValues[Math.max(0,checkedIndex(anisotropy))]);
                 changed.putAll(FpsSelection.settings(FPS_VALUES[Math.max(0,checkedIndex(fpsLimit))]));
                 changed.put("render_resolution",RESOLUTION_VALUES[Math.max(0,checkedIndex(resolutions))]);
-                changed.put("disable_dynamic_shadows",disableShadows.isChecked() ? "1" : "0");
-                changed.put("effect_dynamic_shadows",disableShadows.isChecked() ? "0" : "1");
+                if (disableShadows!=null) changed.put("disable_dynamic_shadows",disableShadows.isChecked() ? "1" : "0");
+                if (disableShadows!=null) changed.put("effect_dynamic_shadows",disableShadows.isChecked() ? "0" : "1");
                 if (snapOptions) {
-                    changed.put("patch_msaa_1x",msaa1x.isChecked() ? "1" : "0");
+                    if (msaa1x!=null) changed.put("patch_msaa_1x",msaa1x.isChecked() ? "1" : "0");
                     changed.put("ub2_texture_lod",textureLod.isChecked() ? "1" : "0");
                 }
                 changed.put("upscaler",gsr2Spatial.isChecked() ? "gsr2" : "off");

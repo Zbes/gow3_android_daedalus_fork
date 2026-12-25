@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pad_map_title">게임패드 버튼 매핑</string>
+    <string name="pad_map_help">연결된 패드에서 버튼과 새 동작을 고르면 두 버튼의 기능이 바뀝니다. L2/R2와 아날로그 스틱은 유지됩니다. USB 직접 입력은 USB XInput 또는 Xbox GIP를 선택하세요.</string>
+    <string name="pad_map_connect">게임패드를 연결한 뒤 버튼 매핑을 다시 열어 주세요.</string>
+    <string name="pad_map_assign">%1$s 버튼에 할당</string>
+    <string name="pad_map_reset">SDL 기본값</string>
+    <string name="pad_map_save">저장</string>
+    <!-- Same order as PadLayout.BUTTONS -->
+    <string-array name="pad_map_sources">
+        <item>A / ×</item><item>B / ○</item><item>X / □</item><item>Y / △</item>
+        <item>LB / L1</item><item>RB / R1</item><item>LS / L3</item><item>RS / R3</item>
+        <item>Start / Menu</item><item>Select / View</item>
+        <item>↑ 위</item><item>↓ 아래</item>
+        <item>← 왼쪽</item><item>→ 오른쪽</item>
+    </string-array>
+    <string-array name="pad_map_targets">
+        <item>× 엑스</item><item>○ 동그라미</item>
+        <item>□ 네모</item><item>△ 세모</item>
+        <item>L1</item><item>R1</item><item>L3</item><item>R3</item>
+        <item>옵션</item><item>터치패드</item>
+        <item>↑ 위</item><item>↓ 아래</item>
+        <item>← 왼쪽</item><item>→ 오른쪽</item>
+    </string-array>
+</resources>

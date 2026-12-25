@@ -466,4 +466,18 @@
     <string name="sync2_defer">Deferred GPU readbacks</string>
     <string name="sync2_defer_hint">Turning this off also stops reusing previous frames for CPU reads. It can cause stutter.</string>
     <string name="renderer_auto">Auto (recommended)</string>
+    <string name="kr_menu_note">Manage these effects in the launcher under Patches.</string>
+    <string name="effect_check">Check compatibility</string>
+    <string name="effect_checking">Checking…</string>
+    <string name="effect_recheck">Check again</string>
+    <string name="effect_count">Compatible effects  %1$d / %2$d</string>
+    <string name="effect_kr_info">Check this game before enabling effects. Only compatible switches unlock. Changes take effect at the next launch and may require ARM64 compilation.</string>
+    <string name="effect_global_info">Check which effects match this game version. Previously selected options are preserved.</string>
+    <string name="effect_check_failed">Unable to check this version. Verify the game and update folders, then try again.</string>
+    <string name="effect_unsupported">Not supported by this version</string>
+    <string name="effect_applied">Applied on last launch</string>
+    <string name="effect_restore">Restore on next launch</string>
+    <string name="effect_pending">Selected for next launch</string>
+    <string name="effect_available">Compatible</string>
+    <string name="effect_unchecked">Not checked</string>
 </resources>

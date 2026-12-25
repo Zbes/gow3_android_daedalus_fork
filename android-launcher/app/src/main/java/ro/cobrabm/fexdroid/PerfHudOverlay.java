@@ -356,7 +356,7 @@ final class PerfHudOverlay extends View {
                     : null;
             if (f != null) {
                 usage = PerfHudMetrics.processCpuUsage(prevGameTicks, f[1], prevGameNanos, now, cores);
-                source=context.getString(R.string.hud_game)+" ";
+                // Keep the CPU percentage compact. CLK still identifies a frequency estimate.
                 prevGameTicks = f[1];
                 prevGameNanos = now;
             } else {
