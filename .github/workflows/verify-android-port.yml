@@ -1,0 +1,102 @@
+name: Publish verified Android Port 0.40
+on:
+  push:
+    branches: [verify-port-0.40]
+    paths: ['.github/workflows/verify-android-port.yml']
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'Zbes/gow3_android_daedalus_fork' && github.actor == 'Zbes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-port-0.40
+          github-token: ${{ github.token }}
+          run-id: 51832283043
+          path: delivery
+      - name: Verify the approved Android 0.40 binary and pinned signing identity
+        run: |
+          set -euo pipefail
+          apk=delivery/gow3-android-port-0.40.apk
+          echo '383602c0b6e7efe4e81c5cbcd124b851c1d6f4b2c34afb14ab61cc866ac240c3  delivery/gow3-android-port-0.40.apk' | sha256sum -c -
+          (cd delivery && sha256sum -c SHA256SUMS)
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          if ! test -x "$bt/apksigner"; then
+            bt="$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)")"
+          fi
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee /tmp/certs
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574' /tmp/certs
+          "$bt/aapt" dump badging "$apk" > /tmp/id
+          grep -F "package: name='com.gow3.android.port' versionCode='40' versionName='0.40'" /tmp/id
+      - name: Publish exactly one new APK without changing an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Zbes/gow3_android_daedalus_fork
+        run: |
+          set -euo pipefail
+          base="repos/$GH_REPO"
+          test "$(gh api "$base/git/ref/heads/android-port-0.40" --jq .object.sha)" = '7b05ad90622443e15a0bf19f670a64e2b3663e38'
+          test "$(gh api "$base/actions/runs/51832283043" --jq .conclusion)" = success
+          test "$(gh api "$base/releases/latest" --jq .tag_name)" = 0.29
+          if gh release view 0.40 >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
+          gh api "$base/tags?per_page=100" | jq -e 'all(.[]; .name != "0.40")'
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## 0.4 · 그래픽 패치 확인과 게임패드 버튼 매핑
+          
+          **[0.40 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.40/gow3-android-port-0.40.apk)** · [설치 및 설정 가이드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.40#readme)
+          
+          이전 앱의 업데이트 확인을 지원하기 위해 0.4의 버전 번호를 **0.40**으로 표기합니다. 0.29와 같은 서명입니다. **정보 → 업데이트 확인**을 이용하거나 APK를 기존 앱 위에 설치하세요.
+          
+          ### 그래픽 패치
+          
+          - **패치 → 패치 확인**에서 선택한 게임과 업데이트 파일을 검사합니다. 확인 과정에서 게임을 시작하거나 패치를 켜지 않습니다.
+          - 한국판 `CUSA01741`은 SSAO, 모션 블러, 피사계 심도, 블룸, 소프트 파티클, 동적 그림자 끄기와 MSAA 1x를 개별 선택할 수 있습니다. 일곱 가지 모두 기본 꺼짐입니다. **텍스처 깨짐 수정**은 별도 설정으로 유지합니다.
+          - 게임 버전에 맞는 항목만 켤 수 있습니다. 다음 실행에서 각 항목을 다시 검사합니다. 변경 후 요청이 표시되면 **홈 → 게임 파일 → ARM64 컴파일**을 실행하세요.
+          - 기존 해외판 설정은 유지됩니다. 상위 폴더 선택 시 `CUSA01623`, `CUSA01720`, `CUSA01725`도 찾습니다.
+          
+          ### 게임패드와 렌더링
+          
+          - **설정 → 게임패드 버튼 매핑**에서 연결한 패드의 버튼 14개를 재배치하고 SDL 기본값으로 복원할 수 있습니다. Android 입력과 USB 직접 입력 설정을 구분합니다. 아날로그 트리거, 스틱 축과 기존 진동 경로를 유지합니다.
+          - 자동 렌더러의 Sync2 경로에서 셰이더 준비 대기열 확인 횟수와 텍스처 검색 범위를 줄였습니다.
+          - 성능 HUD에서 CPU 사용률은 `CPU 25%`처럼 간단히 표시합니다. 주파수 기반 추정치에는 `CLK`를 유지합니다.
+          
+          프로젝트 실기 테스트 기기 · Lenovo Legion Y700 Gen 4 (Snapdragon 8 Elite · Adreno 830)  
+          0.29 → 0.40 설치는 Android 14 가상 기기에서 검증했습니다. 게임 파일은 포함하지 않습니다.
+          
+          ## English
+          
+          Release 0.4 uses version **0.40** for compatibility with the 0.29 updater. Install over 0.29 or use **About → Check for updates**. The signing certificate is unchanged.
+          
+          - On the Snapdragon runtime, choose **Patches → Check compatibility** to inspect your local game and update files. The check leaves active patch settings unchanged.
+          - CUSA01741 now supports seven opt-in effects when the executable matches. Disable SSAO, motion blur, depth of field, bloom, soft particles or dynamic shadows, or select MSAA 1x for supported passes. All seven start off. The texture fix remains independent. Use **Compile ARM64** if prompted.
+          - Existing settings for other regions are preserved. Parent folder selection now also recognizes CUSA01623, CUSA01720 and CUSA01725.
+          - In **Settings → Gamepad button mapping**, remap 14 digital controls or restore SDL defaults. Android and direct USB profiles are separate. Stick axes, analog triggers and rumble are unchanged.
+          - Sync2 checks the shader warm-up queue less often and narrows exact texture searches. The HUD uses a compact CPU reading.
+          
+          The update was tested on an Android 14 emulator. No game files are included.
+          
+          APK SHA-256  `383602c0b6e7efe4e81c5cbcd124b851c1d6f4b2c34afb14ab61cc866ac240c3`
+          
+          Signing certificate SHA-256  `3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574`
+          NOTES
+          gh release create 0.40 delivery/gow3-android-port-0.40.apk --target 7b05ad90622443e15a0bf19f670a64e2b3663e38 --title 'God of War III - Android 0.4 (0.40)' --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release view 0.40 --json tagName,url,isDraft,isPrerelease
+      - name: Verify the public update feed and full anonymous APK download
+        run: |
+          set -euo pipefail
+          endpoint='https://api.github.com/repos/Zbes/gow3_android_daedalus_fork/releases/latest'
+          url='https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.40/gow3-android-port-0.40.apk'
+          ok=false
+          for n in {1..12}; do
+            if curl -fLsS --retry 2 "$endpoint" -o /tmp/latest.json && jq -e --arg url "$url" --arg hash 'sha256:383602c0b6e7efe4e81c5cbcd124b851c1d6f4b2c34afb14ab61cc866ac240c3' '.tag_name=="0.40" and (.prerelease|not) and (.draft|not) and (.assets|length==1) and .assets[0].browser_download_url==$url and .assets[0].digest==$hash and .assets[0].state=="uploaded"' /tmp/latest.json; then ok=true; break; fi
+            sleep 5
+          done
+          test "$ok" = true
+          curl -fLsS --retry 4 --retry-all-errors --max-time 240 "$url" -o /tmp/published.apk
+          echo '383602c0b6e7efe4e81c5cbcd124b851c1d6f4b2c34afb14ab61cc866ac240c3  /tmp/published.apk' | sha256sum -c -
+          echo 'PASS: Public update metadata and anonymous GitHub APK download match the verified build'
