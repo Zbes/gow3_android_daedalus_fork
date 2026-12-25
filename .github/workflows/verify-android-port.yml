@@ -1,0 +1,19 @@
+name: Check regional effects and renderer changes
+on:
+  push:
+    branches: [verify-effects-0.4]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python3 tests/test_port_renderer_perf.py
+          g++ -std=c++20 -O2 -pthread -Igpu/shadps4 tests/test_warmup_inbox.cpp -o /tmp/warmup
+          /tmp/warmup
+          python3 tests/test_ub2_regional_patches.py

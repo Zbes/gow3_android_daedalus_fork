@@ -122,7 +122,7 @@ def derive(game, config, state_path, env, regional_out=None, patches_dir=None, p
     updates['GOW3_READBACK_LINEAR_SOURCE'] = (
         'override' if 'GOW3_READBACK_LINEAR' in env else 'android-safe-default')
     identity_check = patch_profile_status(game)
-    from patches import (CUSA01715_0102_ANDROID_SHA, REFERENCE_SHA256, KOREAN_TITLE,
+    from patches import (CUSA01715_0102_ANDROID_SHA, REFERENCE_SHA256, KOREAN_TITLE, REGIONAL_EFFECTS,
                          game_profile_for, generate_regional_patches)
     regional = android_port and regional_out is not None
     regional_profile = game_profile_for(game) if regional else None
@@ -147,6 +147,14 @@ def derive(game, config, state_path, env, regional_out=None, patches_dir=None, p
             updates['GOW3_RESOLUTION_STATUS'] = 'unsupported-eboot-native-fallback'
 
     names, dmem, vblank = [], None, None
+    korean = regional and identity_check['title_id'] == KOREAN_TITLE
+    if korean:
+        # 0.29 displayed switches shared with other regions but ignored their
+        # values on Korean launches. Never activate those settings on upgrade.
+        matched = discover and ini.get('kr_effects_eboot') == identity_check['eboot_sha256']
+        ini = dict(ini)
+        for key in REGIONAL_EFFECTS:
+            ini[key] = ini.get('kr_'+key, '0') if matched else '0'
     shadow_requested = disable_shadows_requested(ini)
     updates['GOW3_SHADOWS_REQUESTED'] = 'off' if shadow_requested else 'on'
     updates['GOW3_SHADOWS_STATUS'] = 'pending' if shadow_requested else 'enabled'
@@ -157,15 +165,13 @@ def derive(game, config, state_path, env, regional_out=None, patches_dir=None, p
         # An unknown Android build must never inherit desktop patch names through an env override.
         if profile is None or identity['eboot_matches'] is False:
             updates['GOW3_PATCH_STATUS'] = identity['reason']
-    korean = regional and identity['title_id'] == KOREAN_TITLE
     if korean:
-        # 0.28 ran this edition at native resolution. Recognizing a localized
-        # SFO must not also enable the other region's default resolution, intro
-        # or timing patches. Only test the user's texture arena setting.
+        # Preserve native resolution, timing and video behavior.
         updates.pop('GOW3_PATCH_INPUT_RES', None)
         patches_dir = None
         if graphics['expand_video_arena'] != '0':
             names = [graphics_options.TEXTURE_FIX]
+        names.extend(name for key,(name,_) in REGIONAL_EFFECTS.items() if ini[key] == '1')
     elif profile and identity['reason'] in ('validated','signature-discovery'):
         try:
             names = selected_patches(profile[1], profile[2], env.get('GOW3_PATCHES', ''),
