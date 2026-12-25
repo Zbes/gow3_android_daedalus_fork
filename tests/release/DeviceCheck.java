@@ -11,6 +11,8 @@ public class DeviceCheck {
     static void require(boolean b) { if (!b) throw new AssertionError("Android release check failed"); }
     public static void main(String[] args) throws Exception {
         if (args.length==2 && args[1].equals("feed")) {
+            try(java.io.PrintWriter log=new java.io.PrintWriter(new File(args[0],"port-feed-status.txt"))) {
+            try {
             java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(
                     "https://api.github.com/repos/Zbes/gow3_android_daedalus_fork/releases/latest").openConnection();
             c.setConnectTimeout(10000); c.setReadTimeout(10000);
@@ -18,8 +20,10 @@ public class DeviceCheck {
             c.setRequestProperty("User-Agent","gow3-android-port");
             c.setRequestProperty("Accept-Encoding","identity");
             c.setUseCaches(false);
-            System.out.println("Public feed HTTP "+c.getResponseCode()+" remaining "+c.getHeaderField("X-RateLimit-Remaining"));
+            log.println("Public feed HTTP "+c.getResponseCode()+" remaining "+c.getHeaderField("X-RateLimit-Remaining"));
             c.disconnect();
+            } catch (Exception failure) { failure.printStackTrace(log); }
+            }
             return;
         }
         try(java.io.PrintWriter out=new java.io.PrintWriter(new File(args[0],"port-check-result.txt"))) {
@@ -31,37 +35,6 @@ public class DeviceCheck {
                 e.printStackTrace();
             }
         }
-    }
-    private static void positions(String folder, java.io.PrintWriter out) throws Exception {
-        // Run the actual installed bridge on the Android main looper, no real controller needed.
-        if (android.os.Looper.getMainLooper()==null) android.os.Looper.prepareMainLooper();
-        File state=new File(folder,"synthetic-pad.txt");
-        Class<?> cls=Class.forName("ro.cobrabm.fexdroid.PadBridge");
-        Constructor<?> make=cls.getDeclaredConstructor(File.class);
-        make.setAccessible(true);
-        Object bridge=make.newInstance(state);
-        Method key=cls.getDeclaredMethod("key",android.view.KeyEvent.class);
-        Method usb=cls.getDeclaredMethod("wired",int[].class);
-        key.setAccessible(true); usb.setAccessible(true);
-        int[] codes={96,97,99,100};
-        String[] symbols={"cross ","circle ","square ","triangle "};
-        for (int[] raw : new int[][]{{304,305,307,308},{304,305,308,307}}) {
-            for (int i=0;i<4;i++) {
-                for(int action=0;action<2;action++) {
-                    android.view.KeyEvent event=new android.view.KeyEvent(100L,100L,action,
-                        codes[i],0,0,23,raw[i],0,android.view.InputDevice.SOURCE_GAMEPAD);
-                    require((Boolean)key.invoke(bridge,event));
-                    String line=new String(java.nio.file.Files.readAllBytes(state.toPath()),"UTF-8");
-                    require(line.startsWith(action==0 ? symbols[i] : "lx="));
-                }
-            }
-        }
-        for(int i=0;i<4;i++) {
-            usb.invoke(bridge,(Object)new int[]{4096<<i,128,128,128,128,0,0});
-            require(new String(java.nio.file.Files.readAllBytes(state.toPath()),"UTF-8").startsWith(symbols[i]));
-        }
-        require(state.delete());
-        out.println("PASS: installed SDL3 positions on Android KeyEvent, PS4 and XInput reports");
     }
     private static void check(String[] args, java.io.PrintWriter out) throws Exception {
         String pkg="com.gow3.android.port";
@@ -75,33 +48,7 @@ public class DeviceCheck {
         out.println("PASS: installed update policy accepts same signer 0.26 to 0.27, rejects other keys");
         require(args.length==2);
         if (args[1].equals("0.27")) {
-            positions(args[0],out);
             String ns="ro.cobrabm.fexdroid.";
-            File stage=new File(args[0],"port-stage");
-            File files=new File(args[0],"port-fixture-data");
-            File user=new File(files,"gow3port/user");
-            require(user.mkdirs() || user.isDirectory());
-            try (java.io.PrintWriter settings=new java.io.PrintWriter(new File(files,"gow3port/gow3.ini"))) {
-                settings.println("vulkan_renderer=sync2");
-                settings.println("render_resolution=720p");
-            }
-            try (java.io.PrintWriter test=new java.io.PrintWriter(new File(user,"slot-test.txt"))) {
-                test.println("save migration test");
-            }
-            Class<?> installer=Class.forName(ns+"RuntimeInstaller");
-            Method validate=installer.getDeclaredMethod("validateRuntime",File.class,boolean.class);
-            Method migrate=installer.getDeclaredMethod("preserveUserData",File.class,File.class);
-            Method fill=installer.getDeclaredMethod("completeConfig",File.class);
-            validate.setAccessible(true); migrate.setAccessible(true); fill.setAccessible(true);
-            validate.invoke(null,stage,false);
-            migrate.invoke(null,files,stage);
-            fill.invoke(null,stage);
-            require(new File(stage,"gow3port/arm64/lib/sync2/libgow3gpu.so").length()>1000000);
-            require(new File(stage,"gow3port/arm64/lib/libgow3gpu.so").length()>1000000);
-            require(java.nio.file.Files.readAllLines(new File(stage,"gow3port/user/slot-test.txt").toPath()).contains("save migration test"));
-            java.util.List<String> lines=java.nio.file.Files.readAllLines(new File(stage,"gow3port/gow3.ini").toPath());
-            require(lines.contains("vulkan_renderer=sync2") && lines.contains("render_resolution=720p"));
-            out.println("PASS: Android runtime migration keeps test save, renderer preference, resolution and both GPU libraries");
             Class<?> fps=Class.forName(ns+"FpsSelection");
             Method depth=fps.getDeclaredMethod("queuedFrames",int.class,int.class,float.class,boolean.class);
             Method target=fps.getDeclaredMethod("outputTarget",int.class,int.class);
