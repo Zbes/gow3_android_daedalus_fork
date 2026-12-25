@@ -53,11 +53,17 @@ for _ in range(12):
     options={key.lower():key for key in labels}
     if 'select folder' in options:
         tap(labels, options['select folder'])
-        time.sleep(1)
+    elif 'choose game folder' in options:
+        # The first-run explanation cannot be cancelled. Open the real
+        # document picker, then back out there without any player data.
+        tap(labels, options['choose game folder'])
+        time.sleep(2)
         adb('shell','input','keyevent','BACK')
     elif 'settings' in options:
         tap(labels,options['settings'])
         break
+    elif 'close app' in options and 'wait' in options:
+        tap(labels,options['wait'])
     elif 'allow' in options or 'ok' in options or 'continue' in options:
         tap(labels,next(options[k] for k in ('allow','ok','continue') if k in options))
     else:
@@ -65,10 +71,12 @@ for _ in range(12):
     time.sleep(1)
 else:
     raise RuntimeError('Did not reach launcher')
-for _ in range(4):
+direct_visible = False
+for _ in range(6):
     labels=screen()
     print('Settings',list(labels)[:20])
     if clear_home_anr(labels): continue
+    direct_visible |= 'Launch directly into the game' in labels
     if 'Test gamepad vibration' in labels:
         tap(labels,'Test gamepad vibration')
         break
@@ -80,4 +88,5 @@ print(log[-2400:])
 assert 'No external gamepad exposes a vibrator' in log
 assert 'FATAL EXCEPTION' not in log
 assert adb('shell','pidof',pkg)
+print('Direct game option displayed:', direct_visible)
 print('PASS: APK cold start, settings, real Android local datagram delivery and no-controller fallback')
