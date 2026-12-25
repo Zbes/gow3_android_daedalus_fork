@@ -37,6 +37,8 @@ internal fun FrameGenerationCard(enabled: Boolean = true) {
     val storage = remember(context) { FrameGenStorage(context) }
     var selected by remember { mutableIntStateOf(storage.enabledMultiplier()) }
     val dllFound = storage.hasDll()
+    val settings = remember(context) { context.getSharedPreferences("gow3", android.content.Context.MODE_PRIVATE) }
+    var model by remember { mutableIntStateOf(if (settings.getBoolean("port_lsfg4", false)) 4 else 3) }
     fun choose(value: Int) {
         if (storage.setMultiplier(value)) selected = value
         else Toast.makeText(context,
@@ -51,8 +53,23 @@ internal fun FrameGenerationCard(enabled: Boolean = true) {
     ) {
         Text(stringResource(R.string.framegen_section), color = LauncherColors.accent,
             fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (version in listOf(3, 4)) {
+                val current = model == version
+                Text(if (version == 3) "LSFG 3.1" else stringResource(R.string.model4_name),
+                    modifier = Modifier.weight(1f)
+                        .background(if (current) LauncherColors.selected else LauncherColors.navSurface, RoundedCornerShape(5.dp))
+                        .consoleClick(enabled = enabled) {
+                            model = version
+                            settings.edit().putBoolean("port_lsfg4", version == 4).apply()
+                        }.padding(12.dp), color = LauncherColors.textPrimary, fontSize = 14.sp,
+                    fontWeight = if (current) FontWeight.Bold else FontWeight.Normal)
+            }
+        }
+        if (model == 4) Text(stringResource(R.string.model4_hint), color = LauncherColors.textMuted, fontSize = 12.sp)
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (selected >= 2) stringResource(R.string.framegen_status_on_fmt, selected)
+            Text(if (selected >= 2 && model == 4) "LSFG 4.0 · ${selected}×"
+                else if (selected >= 2) stringResource(R.string.framegen_status_on_fmt, selected)
                 else stringResource(R.string.framegen_status_off),
                 modifier = Modifier.weight(1f), color = LauncherColors.textPrimary, fontSize = 14.sp)
             Switch(checked = selected >= 2, onCheckedChange = {

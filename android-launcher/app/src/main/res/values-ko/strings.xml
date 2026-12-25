@@ -394,4 +394,7 @@
     <string name="save_pick_new">새 저장</string>
     <string name="save_pick_delete">저장 데이터 삭제</string>
     <string name="save_pick_hint">방향키  ·  이동      ✕ / A  ·  선택      ○ / B  ·  뒤로</string>
+    <string name="model4_name">LSFG 4.0 · 실험</string>
+    <string name="model4_title">프레임 생성 (LSFG 4.0)</string>
+    <string name="model4_hint">Steam Lossless Scaling 3.3 이상의 본인 DLL이 필요합니다. 모델 변경 후 게임을 재시작하세요. 첫 실행 때 셰이더를 준비합니다. 문제가 있으면 3.1로 돌아가세요.</string>
 </resources>

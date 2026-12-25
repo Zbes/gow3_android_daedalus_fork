@@ -77,3 +77,14 @@ for item in init create_context present wait destroy_context shutdown diagnostic
     grep -q " T bb_lsfg_${item}$" out/lsfg4-symbols
 done
 echo 'PASS: LSFG 4 arm64-v8a, model and C entry points linked without player data'
+# Include license files with the provider. No game files, shaders or player DLL.
+{
+    echo 'LSFG 4 adaptation for the Android Bionic presenter (GPL-3.0-or-later)'
+    echo "Engine source https://github.com/snoozeGG/LSFG4-Android/tree/$revision"
+    echo "Bridge and patches https://github.com/Zbes/gow3_android_daedalus_fork/tree/$(git rev-parse HEAD)/tools/android/lsfg4"
+    (cd "$repo" && git submodule status)
+    (cd "$repo" && find . -type f \( -iname 'license' -o -iname 'license.md' -o -iname 'license.txt' -o -iname 'copying' -o -iname 'notice' \) -print0 | sort -z |
+        while IFS= read -r -d '' path; do
+            printf '\n---- %s ----\n' "$path"; cat "$path"
+        done)
+} > out/lsfg4-license.txt

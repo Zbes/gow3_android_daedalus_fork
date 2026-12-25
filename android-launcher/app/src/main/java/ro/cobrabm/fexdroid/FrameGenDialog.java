@@ -88,6 +88,7 @@ final class FrameGenDialog {
         return "Not active yet: enable it and start the game with your own Lossless.dll.";
     }
     void show() {
+        final boolean model4=prefs.getBoolean("port_lsfg4",false);
         Properties state=read(new File(base,"framegen.state"));
         int requested=prefs.getInt("framegen_multiplier",0);
         try { requested=Integer.parseInt(state.getProperty("multiplier",String.valueOf(requested))); }
@@ -103,7 +104,8 @@ final class FrameGenDialog {
 
         LinearLayout box=new LinearLayout(activity); box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(22),dp(8),dp(22),dp(10));
-        note(box,"Native Bloodframe · directly adapted from Bloodborne Android. "
+        if(model4) note(box,activity.getString(com.gow3.android.R.string.model4_hint),0.85f);
+        else note(box,"Native Bloodframe · directly adapted from Bloodborne Android. "
            +"Generated frames are inserted between real game frames, using shaders in your own Lossless.dll.",0.85f);
         TextView hdr=note(box,"Frame generation",1f);
         hdr.setTypeface(Typeface.DEFAULT,Typeface.BOLD); hdr.setTextSize(16);
@@ -132,11 +134,11 @@ final class FrameGenDialog {
         box.addView(flow);
         Switch performance=new Switch(activity);
         performance.setText(UiText.get(activity,"Performance model (recommended)"));performance.setChecked(fast);
-        performance.setPadding(0,dp(5),0,dp(5));box.addView(performance);
+        performance.setPadding(0,dp(5),0,dp(5));if(!model4) box.addView(performance);
         Switch half=new Switch(activity);
         half.setText(UiText.get(activity,"FP16 shaders · Adreno 830 (recommended)"));half.setChecked(fp16);
         half.setPadding(0,dp(5),0,dp(5));box.addView(half);
-        note(box,"The Bloodborne fix uses the original FP16 / FP32 SPIR-V shaders from Lossless.dll. "
+        if(!model4) note(box,"The Bloodborne fix uses the original FP16 / FP32 SPIR-V shaders from Lossless.dll. "
             +"Old DXBC translations may cause ghosting on Adreno 8xx.",0.7f);
         File dll=new File(base,"Lossless.dll");
         note(box,dll.isFile() && dll.length()>0 ? "Lossless.dll found" :
@@ -148,7 +150,7 @@ final class FrameGenDialog {
         };
         mult.setOnCheckedChangeListener((g,id)->enabled.run());enabled.run();
         ScrollView scroll=new ScrollView(activity);scroll.addView(box);
-        new AlertDialog.Builder(activity).setTitle(UiText.get(activity,"Bloodframe · Native frame generation"))
+        new AlertDialog.Builder(activity).setTitle(model4?activity.getString(com.gow3.android.R.string.model4_title):UiText.get(activity,"Bloodframe · Native frame generation"))
           .setView(scroll).setNegativeButton(UiText.get(activity,"Cancel"),null)
           .setPositiveButton(UiText.get(activity,"Apply live"),(dialog,ignored)->{
             int value=Integer.parseInt(VALUES[selected(mult)]);
@@ -166,8 +168,8 @@ final class FrameGenDialog {
             Toast.makeText(activity,!okay?"Frame generation state could not be written":
                 value>0 && (!dll.isFile()||dll.length()==0)?
                 "Imported Lossless.dll required; engine remains off":
-                value>0?"Bloodframe "+value+"× requested; verify FPS and status in this menu":
-                "Bloodframe disabled",Toast.LENGTH_LONG).show();
+                value>0?(model4?"LSFG 4.0 ":"Bloodframe ")+value+"× requested; verify FPS and status in this menu":
+                (model4?"LSFG 4.0 off":"Bloodframe disabled"),Toast.LENGTH_LONG).show();
           }).show();
     }
     private boolean saveState(int multiplier,String flow,boolean performance,boolean fp16) {

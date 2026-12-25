@@ -147,6 +147,9 @@ public final class GameActivity extends Activity {
         if (bionicRuntime()) main.post(hudConfigPoll);
     }
 
+    private boolean lsfg4() {
+        return getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("port_lsfg4",false);
+    }
     private boolean bionicRuntime() { return GpuDriverManager.supported(this); }
 
     private boolean runtimeReady;
@@ -353,7 +356,7 @@ public final class GameActivity extends Activity {
         });
 
         if (bionicRuntime()) {
-            frameGenItem=menuItem("ic_frames","Frame generation (Bloodframe)",
+            frameGenItem=menuItem("ic_frames",lsfg4()?getString(R.string.model4_title):"Frame generation (Bloodframe)",
                 "Off · 2x/3x/4x; changes apply live", this::chooseFrameGeneration);
         }
         perfHudItem=menuItem("ic_tune","Performance HUD — position / FPS / GPU / CPU","",() -> {
@@ -559,7 +562,7 @@ public final class GameActivity extends Activity {
         if (frameGenItem!=null) {
             int multiplier=getSharedPreferences("gow3",MODE_PRIVATE)
                     .getInt("framegen_multiplier",0);
-            setDetail(frameGenItem,multiplier>=2 ? multiplier+"x (native)" : "Off");
+            setDetail(frameGenItem,multiplier>=2 ? multiplier+(lsfg4()?"× · LSFG 4.0":"x (native)") : "Off");
         }
         setDetail(swapFaceItem,getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("swap_square_triangle",false) ? "On" : "Off");
     }
@@ -730,6 +733,7 @@ public final class GameActivity extends Activity {
             if (rumble!=null) env.put("GOW3_PAD_RUMBLE_SOCKET",rumble.path());
             if (pad!=null && pad.page!=null) env.put("GOW3_PAD_PAGE",pad.page.prepareReader());
             if (saveList!=null) env.put("GOW3_ANDROID_SAVE_LIST",BASE+"/save-list.ui");
+            if (lsfg4()) env.put("GOW3_PORT_LSFG4","1");
             env.put("GOW3_DISPLAY_HZ",String.valueOf(Math.round(getWindowManager().getDefaultDisplay().getRefreshRate())));
             return b.start();
         }

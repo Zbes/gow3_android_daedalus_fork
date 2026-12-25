@@ -33,7 +33,10 @@ def validate_payload(payload, expected_hash, native_only=False, application_id='
                 parts[2].lower().endswith(('.md', '.txt', '.license')) and
                 member.isfile()
             )
-            if any('lsfg' in part.lower() for part in parts) and not third_party_license:
+            # Permit only the in-process provider at its fixed path and its notices.
+            model = member.isfile() and name in ('gow3port/arm64/lib/libgow3lsfg4.so',
+                                                'gow3port/licenses/lsfg4-license.txt')
+            if any('lsfg' in part.lower() for part in parts) and not (third_party_license or model):
                 raise ValueError(f'Removed frame-generation component in runtime: {name}')
             if name.endswith('.pkg'):
                 raise ValueError('Player PKG must never be packaged')

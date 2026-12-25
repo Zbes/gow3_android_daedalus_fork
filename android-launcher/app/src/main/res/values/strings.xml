@@ -434,4 +434,7 @@
     <string name="save_pick_new">New save</string>
     <string name="save_pick_delete">Delete save</string>
     <string name="save_pick_hint">D-pad  ·  Choose      ✕ / A  ·  Select      ○ / B  ·  Back</string>
+    <string name="model4_name">LSFG 4.0 · Experimental</string>
+    <string name="model4_title">Frame generation (LSFG 4.0)</string>
+    <string name="model4_hint">Requires your own DLL from Steam Lossless Scaling 3.3 or newer. Restart the game to change models. The first run prepares shaders. If it fails, switch back to 3.1.</string>
 </resources>
