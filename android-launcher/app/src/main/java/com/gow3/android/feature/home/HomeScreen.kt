@@ -146,9 +146,7 @@ internal fun HomeScreen(
                             }
                             Text(stringResource(R.string.home_swap_rb_hint), color = LauncherColors.textMuted, fontSize = 12.sp)
                             if (supportsAot && !GpuDriverManager.useMaliRuntime(context)) {
-                                RendererSelector(iniValues["vulkan_renderer"] == "sync2") {
-                                    save("vulkan_renderer", if (it) "sync2" else "classic")
-                                }
+                                EffectSettings(iniValues, ::save)
                             }
                             if (isBionic) FrameGenerationCard(enabled = enabled)
                         }
@@ -270,9 +268,9 @@ private fun RendererSelector(enhanced: Boolean, choose: (Boolean) -> Unit) {
     Text(stringResource(R.string.renderer_title), color = LauncherColors.accent,
         fontWeight = FontWeight.Medium, fontSize = 15.sp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (mode in listOf(false, true)) {
+        for (mode in listOf(true, false)) {
             val active = enhanced == mode
-            val label = stringResource(if (mode) R.string.renderer_enhanced else R.string.renderer_classic)
+            val label = stringResource(if (mode) R.string.renderer_auto else R.string.renderer_classic)
             var focused by remember { mutableStateOf(false) }
             val shape = RoundedCornerShape(6.dp)
             Box(Modifier.weight(1f).heightIn(min = 48.dp)
@@ -290,6 +288,41 @@ private fun RendererSelector(enhanced: Boolean, choose: (Boolean) -> Unit) {
     }
     Text(stringResource(R.string.renderer_hint), color = LauncherColors.textMuted,
         fontSize = 12.sp, lineHeight = 17.sp)
+}
+
+@Composable
+private fun EffectSettings(values: Map<String, String>, save: (String, String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val automatic = values["renderer_policy"] != "classic"
+    RendererSelector(automatic) { save("renderer_policy", if (it) "auto" else "classic") }
+    if (!automatic) return
+    HomeAction(R.string.sync2_title, R.drawable.ic_tune,
+        stringResource(if (expanded) R.string.sync2_hide else R.string.sync2_show)) {
+        expanded = !expanded
+    }
+    if (expanded) {
+        for (option in ro.cobrabm.fexdroid.ScreenEffect.values()) {
+            val enabled = values[option.key] != "0"
+            var focused by remember { mutableStateOf(false) }
+            val shape = RoundedCornerShape(6.dp)
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                .background(LauncherColors.navSurface, shape)
+                .border(1.dp, if (focused) Color.White else LauncherColors.hairline, shape)
+                .onFocusChanged { focused = it.isFocused }
+                .consoleClick { save(option.key, if (enabled) "0" else "1") }
+                .padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(option.label) + " · " +
+                        stringResource(if (enabled) R.string.param_option_on else R.string.param_option_off),
+                        color = Color.White, fontSize = 15.sp)
+                    Text(stringResource(option.hint), color = LauncherColors.textMuted,
+                        fontSize = 12.sp, lineHeight = 17.sp)
+                }
+                Switch(checked = enabled, onCheckedChange = null)
+            }
+        }
+    }
 }
 
 @Composable

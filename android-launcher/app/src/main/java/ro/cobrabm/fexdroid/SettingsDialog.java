@@ -199,11 +199,12 @@ final class SettingsDialog {
         box.setPadding(dp(24),dp(4),dp(24),dp(8));
 
         final RadioGroup renderer;
+        final Switch[] effectOptions = new Switch[ScreenEffect.values().length];
         if (GpuDriverManager.isUb2(activity) && !GpuDriverManager.useMaliRuntime(activity)) {
             heading(box,activity.getString(R.string.renderer_title));
-            renderer = choices(box,new String[]{activity.getString(R.string.renderer_classic),
-                activity.getString(R.string.renderer_enhanced)},
-                "sync2".equals(get("vulkan_renderer","classic")) ? 1 : 0);
+            renderer = choices(box,new String[]{activity.getString(R.string.renderer_auto),
+                activity.getString(R.string.renderer_classic)},
+                "classic".equals(get("renderer_policy","auto")) ? 1 : 0);
             TextView note = new TextView(activity);
             note.setTextSize(13);
             note.setAlpha(0.85f);
@@ -212,6 +213,24 @@ final class SettingsDialog {
                   activity.getString(((GameActivity)activity).activeRendererLabel())+"\n" : "";
             note.setText(active + activity.getString(R.string.renderer_hint));
             box.addView(note);
+            LinearLayout options = new LinearLayout(activity);
+            options.setOrientation(LinearLayout.VERTICAL);
+            heading(options,activity.getString(R.string.sync2_title));
+            for (ScreenEffect option : ScreenEffect.values()) {
+                Switch control = toggle(options, activity.getString(option.label),
+                    !"0".equals(get(option.key,"1")));
+                control.setMinHeight(dp(48));
+                effectOptions[option.ordinal()] = control;
+                TextView hint = new TextView(activity);
+                hint.setText(option.hint);
+                hint.setTextSize(13);
+                hint.setAlpha(0.85f);
+                options.addView(hint);
+            }
+            box.addView(options);
+            options.setVisibility(checkedIndex(renderer) == 0 ? View.VISIBLE : View.GONE);
+            renderer.setOnCheckedChangeListener((group,id) ->
+                options.setVisibility(checkedIndex(group) == 0 ? View.VISIBLE : View.GONE));
         } else {
             renderer = null;
         }
@@ -324,9 +343,15 @@ final class SettingsDialog {
             .setPositiveButton(UiText.get(activity, "Apply & restart"),(d,w) -> {
                 Map<String,String> changed=new LinkedHashMap<>();
                 if (renderer != null) {
-                    String selected = checkedIndex(renderer) == 1 ? "sync2" : "classic";
-                    if (!selected.equals(get("vulkan_renderer","classic")))
-                        changed.put("vulkan_renderer",selected);
+                    String policy = checkedIndex(renderer) == 0 ? "auto" : "classic";
+                    if (!policy.equals(get("renderer_policy","auto"))) changed.put("renderer_policy",policy);
+                    if ("auto".equals(policy)) {
+                        for (ScreenEffect option : ScreenEffect.values()) {
+                            boolean enabled = effectOptions[option.ordinal()].isChecked();
+                            boolean wasEnabled = !"0".equals(get(option.key,"1"));
+                            if (enabled != wasEnabled) changed.put(option.key, enabled ? "1" : "0");
+                        }
+                    }
                 }
                 changed.put("expand_video_arena",expandArena.isChecked() ? "1" : "0");
                 changed.put("patch_startup_black_screen",startupFix.isChecked() ? "1" : "0");

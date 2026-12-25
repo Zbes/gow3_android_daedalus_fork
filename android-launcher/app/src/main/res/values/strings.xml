@@ -450,8 +450,20 @@
     <string name="renderer_title">Vulkan renderer</string>
     <string name="renderer_classic">Classic</string>
     <string name="renderer_enhanced">Enhanced · Sync2</string>
-    <string name="renderer_hint">Applies on the next game launch. Enhanced uses Vulkan 1.3 synchronization and falls back to classic submission if unavailable.</string>
+    <string name="renderer_hint">Auto uses Sync2 on supported drivers and Classic otherwise. Changes take effect on the next game launch.</string>
     <string name="renderer_fallback">Using classic rendering on this driver.</string>
     <string name="renderer_active">Active renderer</string>
     <string name="renderer_checking">Checking</string>
+    <string name="sync2_title">Screen effect optimizations</string>
+    <string name="sync2_show">Show options</string>
+    <string name="sync2_hide">Hide options</string>
+    <string name="sync2_views">Screen buffer reuse</string>
+    <string name="sync2_views_hint">Try switching this off first for weapon lighting errors.</string>
+    <string name="sync2_ubo">Turnip fragment buffers</string>
+    <string name="sync2_ubo_hint">When off, only vertex shaders use the Turnip buffer optimization.</string>
+    <string name="sync2_vrs">Variable rate shading (VRS)</string>
+    <string name="sync2_vrs_hint">When off, supported effects use full shading rate.</string>
+    <string name="sync2_defer">Deferred GPU readbacks</string>
+    <string name="sync2_defer_hint">Turning this off also stops reusing previous frames for CPU reads. It can cause stutter.</string>
+    <string name="renderer_auto">Auto (recommended)</string>
 </resources>

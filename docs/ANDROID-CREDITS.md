@@ -6,10 +6,12 @@
 
 ## Android 기능 · Android features
 
+- [SDL3 Gamepad](https://wiki.libsdl.org/SDL3/SDL_GamepadButton) — 게임패드 버튼 위치 기준 · Face-button position convention
+
 - [zFitness Bionic v3](https://github.com/zFitness/gow3_android/releases/tag/v2.1.7-bionic-v3) — Android gamepad feedback bridge
 - [Mokomis/rumblebridge](https://github.com/Mokomis/rumblebridge) — Kishi HID feedback reference
-- [snoozeGG/LSFG4-Android](https://github.com/snoozeGG/LSFG4-Android/tree/ac113a07b09aa1e0e4563c6b886ca52319b7a6ce) — LSFG 4.0 engine, [Android adapter](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.26/tools/android/lsfg4)
-- [Bionic notices](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.26/tools/android/bionic/NOTICE.txt) · [Project license](../LICENSE)
+- [snoozeGG/LSFG4-Android](https://github.com/snoozeGG/LSFG4-Android/tree/ac113a07b09aa1e0e4563c6b886ca52319b7a6ce) — LSFG 4.0 engine, [Android adapter](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.28/tools/android/lsfg4)
+- [Bionic notices](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.28/tools/android/bionic/NOTICE.txt) · [Project license](../LICENSE)
 
 ## 원본 프로젝트 기여자 · Upstream credits
 
@@ -28,3 +30,12 @@
 - **[ducvd89/Bloodborne-android-rebuild-tool](https://github.com/ducvd89/Bloodborne-android-rebuild-tool)** — original ARM64 AOT recompiler; the local compiler and native CPU backend in this release build on the adaptations used in [The Last of Us Remastered Android](https://github.com/erickmendes22/tlou-remastered-android).
 - **[JICA98/panvk-kbase-android](https://github.com/JICA98/panvk-kbase-android)**, **[MineGraph-bilibili/panvk-Android](https://github.com/MineGraph-bilibili/panvk-Android)** and **[JimVulkan/mali-panvk](https://github.com/JimVulkan/mali-panvk)** — PanVK driver development and bundled alternatives.
 - **StevenMXZ, WinNative-Emu and Mesa/Turnip contributors** — bundled drivers and their fixes.
+
+### 0.28 그래픽 변경 출처 · Graphics credits
+
+[SpartanPort](https://github.com/FelipePrado0/SpartanPort) contributors and shadPS4 contributors. Selected changes adapted for the Android renderer.
+
+- [#1218](https://github.com/FelipePrado0/SpartanPort/pull/1218) — 이미지 형식 검사와 캐시 세대 확인 · Clear format and descriptor generation guards
+- [#1296](https://github.com/FelipePrado0/SpartanPort/pull/1296) — 텍스처 확장과 축소 이미지 보존 · Texture growth and mip preservation
+- [#1325](https://github.com/FelipePrado0/SpartanPort/pull/1325) — 같은 바이트 범위의 읽기 대기 · Exact-range readback waits
+- [#1374](https://github.com/FelipePrado0/SpartanPort/pull/1374) — 메모리 압박 시 GPU 이미지 보존 · GPU-written image retention under memory pressure

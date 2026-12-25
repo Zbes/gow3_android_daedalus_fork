@@ -127,22 +127,32 @@ vulkan_status=ok
 # Test the loader before opening game data. No restart/retry once the game has begun.
 unset GOW3_PORT_RENDERER
 if [ "$mode" != aot-compile ]; then
-    want_renderer=$(setting vulkan_renderer)
+    # Old launcher preferences no longer force the legacy path.
+    policy=$(setting renderer_policy || true)
     classic_path=$LD_LIBRARY_PATH
-    if [ "$want_renderer" = sync2 ] && [ -r "$runtime/lib/sync2/libgow3gpu.so" ]; then
+    if [ "$policy" != classic ] && [ -r "$runtime/lib/sync2/libgow3gpu.so" ]; then
         export LD_LIBRARY_PATH="$runtime/lib/sync2:$classic_path"
         export GOW3_PORT_RENDERER=sync2
         echo 'PORT_RENDERER requested=sync2'
         if ! "$probe" --vulkan-only; then
             unset GOW3_PORT_RENDERER
             export LD_LIBRARY_PATH="$classic_path"
+        else
+            # Independent opt-outs. Leave global classic, AOT and driver settings untouched.
+            effect_flag() {
+                case "$(setting "sync2_$1" || true)" in 0) echo 0 ;; *) echo 1 ;; esac
+            }
+            export GOW3_PORT_VIEWS="$(effect_flag views)"
+            export GOW3_PORT_UBO="$(effect_flag ubo)"
+            export GOW3_PORT_VRS="$(effect_flag vrs)"
+            export GOW3_PORT_DEFER="$(effect_flag defer)"
         fi
     fi
     if [ "${GOW3_PORT_RENDERER:-}" != sync2 ]; then
-        if [ "$want_renderer" = sync2 ]; then
-            echo 'PORT_RENDERER active=classic-fallback reason=preflight'
-        else
+        if [ "$policy" = classic ]; then
             echo 'PORT_RENDERER active=classic'
+        else
+            echo 'PORT_RENDERER active=classic-fallback reason=preflight'
         fi
         "$probe" --vulkan-only || { echo 'Bionic Vulkan driver initialization failed' >&2; exit 4; }
     fi

@@ -4,7 +4,7 @@
 
 An unofficial Android port of **God of War III Remastered** with support for the Korean edition (`CUSA01741`). The app compiles the game code to ARM64 on your device and runs it with Bionic and Vulkan.
 
-**[Download the 0.27 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.27/gow3-android-port-0.27.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.27) · [0.27 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.27)
+**[Download the 0.28 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.28/gow3-android-port-0.28.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.28) · [0.28 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.28)
 
 Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
@@ -29,7 +29,7 @@ For quick access after the first launch, turn on **Settings → Launch directly 
 
 Press a button on the desired controller, then select **Settings → Test gamepad vibration**. After the first USB permission prompt, run the test again. Rumble goes to the external controller.
 
-Version 0.27 uses SDL3 face positions. Bottom, right, left and top correspond to ×, ○, □ and △. The old global swap is ignored. Press a controller button and use **Swap Square/Triangle** in the side menu for a manual override. Android controllers have separate settings, with one additional profile for USB XInput.
+Since 0.27, the app uses SDL3 face positions. Bottom, right, left and top correspond to ×, ○, □ and △. The old global swap is ignored. Press a controller button and use **Swap Square/Triangle** in the side menu for a manual override. Android controllers have separate settings, with one additional profile for USB XInput.
 
 The app combines continuous wired stick and trigger changes, keeps button and direction transitions in order and clears pending input when the controller disconnects.
 
@@ -51,10 +51,19 @@ Open **Home → Graphics → Vulkan renderer**. In the game, the left menu under
 
 | Option | Behavior |
 | --- | --- |
-| Classic | The default uses the original 0.25 renderer. |
-| Enhanced · Sync2 | Uses Vulkan 1.3 synchronization for regular and generated frames, checks array bounds and refreshes cached textures after partial GPU writes. Compressed textures with different mip offsets across array sizes use separate cache entries. |
+| Auto (recommended) | The 0.28 default uses Sync2 when the selected Vulkan 1.3 driver exposes the feature and both required commands. It falls back to Classic if preflight or capability checks fail. |
+| Classic | Select the original renderer manually. The dedicated Mali runtime keeps this path. |
 
-The driver and renderer are independent. Keep the same driver and resolution to compare a scene. Enhanced uses a separate cache, so its first launch may take longer. A failed preflight or unavailable Sync2 commands select classic behavior. The dedicated Mali runtime retains its original renderer.
+Upgrading resets the renderer selection to Auto. Check **Active renderer** in the game. Sync2 preserves GPU-written mip levels when images change size or layer count and skips fast clears for mismatched formats.
+
+### Screen effect optimizations
+
+Open these controls under **Auto (recommended)**. All four default to on and apply only when Sync2 and the relevant driver feature are active. Keep the driver and resolution fixed, change one option at a time, restart the game and compare the same scene.
+
+- Turn off **Screen buffer reuse** first to check weapon lighting.
+- Turn off **Turnip fragment buffers** to limit the Turnip uniform buffer optimization to vertex shaders.
+- Turn off **Variable rate shading (VRS)** for full-rate shading in supported effects.
+- Turn off **Deferred GPU readbacks** to stop reusing the previous frame for CPU reads. This may increase stutter.
 
 ## LSFG frame generation
 
@@ -79,6 +88,6 @@ The driver and renderer are independent. Keep the same driver and resolution to 
 
 ## Project
 
-[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.27/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
+[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.28/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
 
 This independent project is unaffiliated with Sony Interactive Entertainment and Santa Monica Studio. Third-party components retain their respective licenses.
