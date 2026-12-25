@@ -145,6 +145,11 @@ internal fun HomeScreen(
                                     onCheckedChange = { save("swap_rb",if (it) "1" else "0") })
                             }
                             Text(stringResource(R.string.home_swap_rb_hint), color = LauncherColors.textMuted, fontSize = 12.sp)
+                            if (supportsAot && !GpuDriverManager.useMaliRuntime(context)) {
+                                RendererSelector(iniValues["vulkan_renderer"] == "sync2") {
+                                    save("vulkan_renderer", if (it) "sync2" else "classic")
+                                }
+                            }
                             if (isBionic) FrameGenerationCard(enabled = enabled)
                         }
                         Panel.EXTRAS -> {
@@ -258,6 +263,33 @@ private fun Dashboard(tiles: List<Tile>, enabled: Boolean, title: String, versio
             }
         }
     }
+}
+
+@Composable
+private fun RendererSelector(enhanced: Boolean, choose: (Boolean) -> Unit) {
+    Text(stringResource(R.string.renderer_title), color = LauncherColors.accent,
+        fontWeight = FontWeight.Medium, fontSize = 15.sp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (mode in listOf(false, true)) {
+            val active = enhanced == mode
+            val label = stringResource(if (mode) R.string.renderer_enhanced else R.string.renderer_classic)
+            var focused by remember { mutableStateOf(false) }
+            val shape = RoundedCornerShape(6.dp)
+            Box(Modifier.weight(1f).heightIn(min = 48.dp)
+                .background(if (active) Color(0xFF0968C6) else LauncherColors.navSurface, shape)
+                .border(if (focused) 2.dp else 1.dp,
+                    if (focused) Color.White else if (active) LauncherColors.accent else LauncherColors.hairline,
+                    shape)
+                .onFocusChanged { focused = it.isFocused }
+                .consoleClick { if (!active) choose(mode) }
+                .padding(horizontal = 8.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                Text((if (active) "✓ " else "") + label, color = Color.White, fontSize = 14.sp,
+                    textAlign = TextAlign.Center, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal)
+            }
+        }
+    }
+    Text(stringResource(R.string.renderer_hint), color = LauncherColors.textMuted,
+        fontSize = 12.sp, lineHeight = 17.sp)
 }
 
 @Composable

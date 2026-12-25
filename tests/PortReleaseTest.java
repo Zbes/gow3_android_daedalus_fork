@@ -28,6 +28,11 @@ public final class PortReleaseTest {
         assert !hud.accepts(PortRelease.PACKAGE,"0.25",24,"0.24",24,true);
         assert !hud.accepts(PortRelease.PACKAGE,"0.25",25,"0.25",25,true);
         assert PortRelease.newer("0.25","0.24");
+        PortRelease renderer = new PortRelease("0.26",url.replace("0.2","0.26"),456,sha);
+        assert renderer.accepts(PortRelease.PACKAGE,"0.26",26,"0.25",25,true);
+        assert !renderer.accepts(PortRelease.PACKAGE,"0.26",26,"0.25",25,false);
+        assert !renderer.accepts(PortRelease.PACKAGE,"0.26",25,"0.25",25,true);
+        assert !renderer.accepts(PortRelease.PACKAGE,"0.26",26,"0.26",26,true);
         assert PortRelease.newer("v1.0.1","1.0");
         assert !PortRelease.newer("v0.1.0","0.1");
         assert !PortRelease.newer("0.1","0.2");

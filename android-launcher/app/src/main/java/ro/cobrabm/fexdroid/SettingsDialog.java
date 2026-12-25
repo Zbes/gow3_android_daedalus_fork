@@ -3,6 +3,7 @@ package ro.cobrabm.fexdroid;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.graphics.Typeface;
+import com.gow3.android.R;
 import android.view.View;
 import android.widget.CompoundButton;
 import android.widget.LinearLayout;
@@ -197,6 +198,24 @@ final class SettingsDialog {
         LinearLayout box=new LinearLayout(activity); box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(24),dp(4),dp(24),dp(8));
 
+        final RadioGroup renderer;
+        if (GpuDriverManager.isUb2(activity) && !GpuDriverManager.useMaliRuntime(activity)) {
+            heading(box,activity.getString(R.string.renderer_title));
+            renderer = choices(box,new String[]{activity.getString(R.string.renderer_classic),
+                activity.getString(R.string.renderer_enhanced)},
+                "sync2".equals(get("vulkan_renderer","classic")) ? 1 : 0);
+            TextView note = new TextView(activity);
+            note.setTextSize(13);
+            note.setAlpha(0.85f);
+            String active = activity instanceof GameActivity
+                ? activity.getString(R.string.renderer_active)+" · "+
+                  activity.getString(((GameActivity)activity).activeRendererLabel())+"\n" : "";
+            note.setText(active + activity.getString(R.string.renderer_hint));
+            box.addView(note);
+        } else {
+            renderer = null;
+        }
+
         heading(box,"Render resolution");
         final RadioGroup resolutions=choices(box,RESOLUTION_NAMES,
             indexOf(RESOLUTION_VALUES,canonicalResolution(get("render_resolution","720p")),5));
@@ -304,6 +323,11 @@ final class SettingsDialog {
             .setNegativeButton(UiText.get(activity, "Cancel"),null)
             .setPositiveButton(UiText.get(activity, "Apply & restart"),(d,w) -> {
                 Map<String,String> changed=new LinkedHashMap<>();
+                if (renderer != null) {
+                    String selected = checkedIndex(renderer) == 1 ? "sync2" : "classic";
+                    if (!selected.equals(get("vulkan_renderer","classic")))
+                        changed.put("vulkan_renderer",selected);
+                }
                 changed.put("expand_video_arena",expandArena.isChecked() ? "1" : "0");
                 changed.put("patch_startup_black_screen",startupFix.isChecked() ? "1" : "0");
                 changed.put("anisotropy",anisotropyValues[Math.max(0,checkedIndex(anisotropy))]);

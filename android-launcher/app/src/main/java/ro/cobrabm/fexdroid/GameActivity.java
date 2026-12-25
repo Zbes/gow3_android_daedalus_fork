@@ -51,6 +51,23 @@ public final class GameActivity extends Activity {
      *  Rootfs programs are launched through the in-tree loader when their PT_INTERP slot cannot
      *  hold the app-private path. */
     private String FILES, ROOT, BASE;
+    private volatile int rendererLabel = R.string.renderer_checking;
+
+    int activeRendererLabel() { return rendererLabel; }
+
+    private void rendererStatus(String line) {
+        if (line.startsWith("PORT_RENDERER active=sync2 ")) {
+            rendererLabel = R.string.renderer_enhanced;
+        } else if (line.startsWith("PORT_RENDERER active=classic-fallback")) {
+            if (rendererLabel != R.string.renderer_classic) runOnUiThread(() -> {
+                if (!destroyed) android.widget.Toast.makeText(this, R.string.renderer_fallback,
+                    android.widget.Toast.LENGTH_LONG).show();
+            });
+            rendererLabel = R.string.renderer_classic;
+        } else if (line.equals("PORT_RENDERER active=classic")) {
+            rendererLabel = R.string.renderer_classic;
+        }
+    }
     /** The game (e.g. CUSA01740, with eboot.bin) in shared storage, chosen by the player. */
     private String gameDir;
     /** An optional update folder (e.g. CUSA01740-patch): laid over the game at start. */
@@ -1349,6 +1366,7 @@ public final class GameActivity extends Activity {
         new File(BASE,"ime.request").delete(); new File(BASE,"ime.request.result").delete();
         try {
             final long launchTime=System.currentTimeMillis();
+            rendererLabel = R.string.renderer_checking;
             Process launched=bionicRuntime() ? process("/system/bin/sh",BASE+"/run-bionic.sh",
                     "game")
                 : process(ROOT+"/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1",
@@ -1363,6 +1381,7 @@ public final class GameActivity extends Activity {
                     long nextFlush=0;
                     String line;
                     while ((line=r.readLine())!=null) {
+                        if (line.startsWith("PORT_RENDERER ")) rendererStatus(line);
                         diagnostic.add(line);
                         if (rejected==0 && !validatedLaunch) rejected=FpsSelection.rejected(line);
                         if (!validatedLaunch && line.startsWith("FPS policy:")) validatedLaunch=true;

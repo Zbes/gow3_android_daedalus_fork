@@ -23,6 +23,7 @@
 #include "video_core/texture_cache/aliasing.h"
 #include "video_core/texture_cache/host_compatibility.h"
 #include "video_core/texture_cache/texture_cache.h"
+#include "video_core/texture_cache/port_texture_refresh.h"
 #include <vulkan/vulkan_format_traits.hpp>
 #include "video_core/texture_cache/tile_manager.h"
 
@@ -639,10 +640,22 @@ void TextureCache::InvalidateMemoryFromGPU(VAddr address, size_t max_size) {
     ResolveReadbacks(address, max_size, true, ReadbackSource::GpuPartialWrite);
     std::scoped_lock lock{mutex};
     ForEachImageInRegion(address, max_size, [&](ImageId image_id, Image& image) {
-        // Only consider images that match base address.
-        // TODO: Maybe also consider subresources
         if (image.info.guest_address != address) {
-            return;
+            // Streaming writes can update a mip or span several cached textures.
+            // ForEachImageInRegion filters page neighbours that do not share bytes.
+            if (!PortTexture::RefreshOverlap(instance.UsesPortSync2(), image.info.num_samples == 1,
+                                            image.info.props.is_depth, image.binding.is_target,
+                                            True(image.flags & ImageFlagBits::GpuModified),
+                                            True(image.flags & ImageFlagBits::Aliased))) {
+                return;
+            }
+            static unsigned traced = 0; // protected by mutex
+            if (traced < 16) {
+                ++traced;
+                std::printf("PORT_TEXTURE op=refresh size=%ux%u mips=%u layers=%u bytes=%zu\n",
+                            image.info.size.width, image.info.size.height, image.info.resources.levels,
+                            image.info.resources.layers, max_size);
+            }
         }
         // Ensure image is reuploaded when accessed again.
         InvalidateAlias(image);
@@ -1434,7 +1447,9 @@ void TextureCache::RefreshImage(Image& image) {
     TRACE_HINT(fmt::format("{:x}:{:x}", image.info.guest_address, image.info.guest_size));
 
     if (True(image.flags & ImageFlagBits::MaybeCpuDirty) &&
-        False(image.flags & ImageFlagBits::CpuDirty)) {
+        False(image.flags & ImageFlagBits::CpuDirty) &&
+        PortTexture::CanSkipByCpuHash(instance.UsesPortSync2(),
+                                      True(image.flags & ImageFlagBits::GpuDirty))) {
         // MaybeCpuDirty is used only when an image fits inside the single
         // untracked page. Comparing just its first 8x8 texels misses guest
         // writes elsewhere on that same page and incorrectly reuses a stale

@@ -407,4 +407,11 @@
     <string name="hud_power">PWR</string>
     <string name="drawer_opacity">메뉴 손잡이 불투명도</string>
     <string name="drawer_opacity_hint">0%로 숨겨도 화면 왼쪽 가장자리에서 안으로 밀면 메뉴가 열립니다.</string>
+    <string name="renderer_title">Vulkan 렌더러</string>
+    <string name="renderer_classic">기존</string>
+    <string name="renderer_enhanced">개선 · Sync2</string>
+    <string name="renderer_hint">다음 게임 실행부터 적용됩니다. 개선 모드는 Vulkan 1.3 동기화를 사용하며 미지원 시 기존 방식으로 돌아갑니다.</string>
+    <string name="renderer_fallback">이 드라이버에서는 기존 렌더링 방식을 사용합니다.</string>
+    <string name="renderer_active">현재 렌더러</string>
+    <string name="renderer_checking">확인 중</string>
 </resources>

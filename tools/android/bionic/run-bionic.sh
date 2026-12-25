@@ -122,9 +122,32 @@ trap '
 ' EXIT
 echo "Mods: load_mods=$mods_on game_view=$game"
 vulkan_status=ok
+# BEGIN PORT RENDERER
+# Only the signed, packaged alternate GPU may precede the original in the search path.
+# Test the loader before opening game data. No restart/retry once the game has begun.
+unset GOW3_PORT_RENDERER
 if [ "$mode" != aot-compile ]; then
-    "$probe" --vulkan-only || { echo 'Bionic Vulkan driver initialization failed' >&2; exit 4; }
+    want_renderer=$(setting vulkan_renderer)
+    classic_path=$LD_LIBRARY_PATH
+    if [ "$want_renderer" = sync2 ] && [ -r "$runtime/lib/sync2/libgow3gpu.so" ]; then
+        export LD_LIBRARY_PATH="$runtime/lib/sync2:$classic_path"
+        export GOW3_PORT_RENDERER=sync2
+        echo 'PORT_RENDERER requested=sync2'
+        if ! "$probe" --vulkan-only; then
+            unset GOW3_PORT_RENDERER
+            export LD_LIBRARY_PATH="$classic_path"
+        fi
+    fi
+    if [ "${GOW3_PORT_RENDERER:-}" != sync2 ]; then
+        if [ "$want_renderer" = sync2 ]; then
+            echo 'PORT_RENDERER active=classic-fallback reason=preflight'
+        else
+            echo 'PORT_RENDERER active=classic'
+        fi
+        "$probe" --vulkan-only || { echo 'Bionic Vulkan driver initialization failed' >&2; exit 4; }
+    fi
 fi
+# END PORT RENDERER
 # Native-only: validate host ISA and the selected executable/modules on every start.
 "$probe" --aot-host-check || {
     echo 'AOT: CPU does not meet the ARMv8.2 profile.' >&2

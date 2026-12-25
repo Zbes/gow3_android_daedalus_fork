@@ -1,14 +1,65 @@
 #!/usr/bin/env python3
-"""Keep the exact signed 0.24 runtime in an Android HUD and display update."""
+"""Add a second GPU library and a fixed-path selector to the verified 0.25 runtime."""
 from pathlib import Path
 from zipfile import ZipFile
+import io
 import sys
+import tarfile
 
-from rumble_payload import ASSETS, TARGETS, prepare, payload
-from stage_dual_release import digest, pin
+from rumble_payload import ASSETS, TARGETS, START, prepare, payload
+from stage_dual_release import digest, pin, tar_members
 
-BASE = Path('out/port-0.24.apk')
-SHA256 = '06914fea851d19fe67f7ad339233cc41a167fdacc323411e9a4391a5b993e0ba'
+BASE = Path('out/port-0.25.apk')
+SHA256 = '4ddbce39d91542e7264c7e95fcbca60d19b40b955850fb24cd43ef1bc30a7d7f'
+
+
+EXTRA = 'gow3port/arm64/lib/sync2/libgow3gpu.so'
+GPU = Path('out/bionic/lib/libgow3gpu.so')
+
+
+def select_renderer(start):
+    script = Path(__file__).with_name('run-bionic.sh').read_bytes()
+    marker, end = b'# BEGIN PORT RENDERER', b'# END PORT RENDERER'
+    old = b"""if [ "$mode" != aot-compile ]; then
+    "$probe" --vulkan-only || { echo 'Bionic Vulkan driver initialization failed' >&2; exit 4; }
+fi"""
+    if start.count(old) != 1 or marker in start:
+        raise ValueError('Unrecognized Vulkan preflight')
+    section = script[script.index(marker):script.index(end)+len(end)]
+    return start.replace(old, section)
+
+
+def add_renderer(original):
+    result = io.BytesIO()
+    with tarfile.open(fileobj=io.BytesIO(original),mode='r:gz') as src, \
+            tarfile.open(fileobj=result,mode='w:gz',compresslevel=5) as dst:
+        for member in src:
+            if member.name == EXTRA:
+                raise ValueError('Duplicate renderer')
+            if member.name == START:
+                script = select_renderer(src.extractfile(member).read())
+                member.size = len(script)
+                dst.addfile(member, io.BytesIO(script))
+            else:
+                dst.addfile(member, src.extractfile(member) if member.isfile() else None)
+        info = tarfile.TarInfo(EXTRA)
+        info.mode,info.size = 0o755,GPU.stat().st_size
+        with GPU.open('rb') as f:
+            dst.addfile(info, f)
+    return result.getvalue()
+
+
+def verify_renderer(reference, built):
+    original = payload(reference, 'runtime')
+    expected = tar_members(original)
+    with tarfile.open(fileobj=io.BytesIO(original),mode='r:gz') as src:
+        script = select_renderer(src.extractfile(START).read())
+    expected[START] = (*expected[START][:3],digest(script))
+    expected[EXTRA] = (0o755,tarfile.REGTYPE,'',digest(GPU.read_bytes()))
+    actual = tar_members(payload(built, 'runtime'))
+    if expected != actual:
+        raise ValueError('Unapproved native payload delta')
+    print('PASS: verified 0.25 runtime members, only renderer selector and optional ARM64 GPU added',len(actual))
 
 
 def contents(z):
@@ -30,15 +81,21 @@ def main():
             prepare(reference)
             for prefix in TARGETS:
                 data = payload(reference, prefix)
+                if prefix == 'runtime':
+                    data = add_renderer(data)
+                    checksum = (digest(data) + '\n').encode()
+                else:
+                    checksum = reference.read('assets/'+prefix+'.sha256')
                 (ASSETS / (prefix + '.payload')).write_bytes(data)
-                (ASSETS / (prefix + '.sha256')).write_bytes(reference.read('assets/'+prefix+'.sha256'))
+                (ASSETS / (prefix + '.sha256')).write_bytes(checksum)
         elif len(sys.argv) == 3 and sys.argv[1] == 'verify':
             with ZipFile(sys.argv[2]) as built:
                 a, b = contents(reference), contents(built)
                 changed = [name for name in a.keys() | b.keys() if a.get(name) != b.get(name)]
-                if changed:
+                if set(changed) != {'assets/runtime.payload','assets/runtime.sha256'}:
                     raise ValueError('Unexpected packaged changes: '+str(changed))
-                print('PASS: all',len(a),'native libraries, runtime payloads and assets match signed 0.24')
+                verify_renderer(reference, built)
+                print('PASS: unchanged 0.25 Mali, driver, JNI and notice entries',len(a)-len(changed))
         else:
             raise ValueError('Expected prepare or verify APK')
 

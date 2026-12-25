@@ -447,4 +447,11 @@
     <string name="hud_power">PWR</string>
     <string name="drawer_opacity">Menu handle opacity</string>
     <string name="drawer_opacity_hint">At 0% the handle is hidden. Swipe in from the left edge to open the menu.</string>
+    <string name="renderer_title">Vulkan renderer</string>
+    <string name="renderer_classic">Classic</string>
+    <string name="renderer_enhanced">Enhanced · Sync2</string>
+    <string name="renderer_hint">Applies on the next game launch. Enhanced uses Vulkan 1.3 synchronization and falls back to classic submission if unavailable.</string>
+    <string name="renderer_fallback">Using classic rendering on this driver.</string>
+    <string name="renderer_active">Active renderer</string>
+    <string name="renderer_checking">Checking</string>
 </resources>
