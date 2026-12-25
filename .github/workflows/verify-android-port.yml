@@ -1,75 +1,75 @@
-name: Publish verified Android release 0.1
+name: Test public Android 0.1 download and update UI
 on:
   push:
     branches: [verify-port-0.1]
 permissions:
   contents: read
-  actions: read
 jobs:
-  publish:
-    if: github.repository == 'Zbes/gow3_android_daedalus_fork' && github.actor == 'Zbes'
+  android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      actions: read
-      contents: write
+    timeout-minutes: 18
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          name: verified-gow3-android-port-0.1
-          github-token: ${{ github.token }}
-          run-id: 51783088384
-          path: delivery
-      - name: Verify the exact tested APK
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-36 build-tools;36.0.0'
+      - name: Fetch the published release without credentials
         run: |
           set -euo pipefail
-          echo '004d68c7e2642e5e129d23d842077eca039bc7e03e08bee3d1d59045a706367f  delivery/gow3-android-port-0.1.apk' | sha256sum -c -
-          cd delivery && sha256sum -c SHA256SUMS
-      - name: Publish one signed APK to the 0.1 release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: Zbes/gow3_android_daedalus_fork
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          echo "BT=$bt" >> "$GITHUB_ENV"
+          mkdir delivery
+          cd delivery
+          echo '004d68c7e2642e5e129d23d842077eca039bc7e03e08bee3d1d59045a706367f  gow3-android-port-0.1.apk' > SHA256SUMS
+          curl -fsSL --retry 3 --retry-all-errors 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.1/gow3-android-port-0.1.apk' -o gow3-android-port-0.1.apk
+          sha256sum -c SHA256SUMS
+          "$bt/apksigner" verify --verbose --print-certs gow3-android-port-0.1.apk | tee /tmp/certs
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 9fc9a9b90d9f49a93e0b636394c311c7e789c799843b9d74e7c45a10b4023ef6' /tmp/certs
+      - name: Exercise the actual signed release on Android 14
         run: |
           set -euo pipefail
-          if gh release view 0.1 >/dev/null 2>&1; then echo "Already published. Not replacing it."; exit 1; fi
-          test "$(gh api repos/$GH_REPO/git/ref/heads/android-port-0.1 --jq .object.sha)" = 'ce02ce635c24a9706e5302435ebb219193009dcf'
-          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          ## Android ARM64 · 0.1
-          
-          Download **gow3-android-port-0.1.apk** below and install it on Android 11 or later. Select your own game folder on first launch. Game files and saves are not included.
-          
-          - English is the default. Switch to Korean under **Settings → Language → 한국어**.
-          - Supports CUSA01741 and local ARM64 AOT compilation.
-          - For GameSir X5s use PS mode. For Razer Kishi V3 Pro use HID. Press a button on the controller you want to use, then choose **Settings → Test gamepad vibration**. Wired USB XInput is experimental.
-          - Android 13+ can send gamepad input through shared memory. The launcher retains the file fallback and avoids redundant HUD configuration reads.
-          - Enable **Launch directly into the game** after setup to skip the launcher.
-          - Includes GPU telemetry fallbacks and a saved diagnostic log for exit code 23. Actual GPU counters depend on device access.
-          - **About → Check for updates** checks for newer signed APKs. Android asks you to confirm installation.
-          
-          ## 한국어 안내
-          
-          아래 **gow3-android-port-0.1.apk**를 설치하세요. 게임 파일은 포함되어 있지 않습니다.
-          
-          - **Settings → Language → 한국어**에서 한글 메뉴로 바꿀 수 있습니다.
-          - 기존 테스트판과 별도로 설치됩니다. 이전 앱에서 세이브를 먼저 내보내고 새 앱에서 **설정 → 세이브 가져오기**를 선택하세요.
-          - 한국판은 CUSA01741 폴더를 선택하고 ARM64 컴파일을 마치세요. 이후 **설정 → 게임 바로 실행**을 켜면 런처를 건너뜁니다.
-          - X5s는 PS 모드, 키시 V3 Pro는 HID 모드를 권장합니다. 사용할 패드의 버튼을 누른 뒤 **설정 → 게임패드 진동 테스트**를 선택하세요. USB 권한을 허용한 뒤에는 한 번 더 누르세요.
-          - 유선 XInput은 **설정 → USB XInput**에서 켤 수 있는 실험 기능입니다.
-          - Android 13 이상에서는 런타임 연결이 확인되면 공유 메모리로 패드 입력을 전달합니다. HUD 설정 파일을 반복해서 읽는 횟수도 줄였습니다.
-          - **정보 → 업데이트 확인**에서 새 버전을 받을 수 있습니다. 설치 전 패키지 이름과 버전, 용량, SHA-256 및 서명을 검사합니다.
-          - 게임 중 오류 23이 다시 발생하면 **설정 → 로그 내보내기**로 종료 기록을 확인할 수 있습니다.
-          
-          **SHA-256**  `004d68c7e2642e5e129d23d842077eca039bc7e03e08bee3d1d59045a706367f`
-          NOTES
-          gh release create 0.1 delivery/gow3-android-port-0.1.apk --target ce02ce635c24a9706e5302435ebb219193009dcf --title 'God of War III - Android 0.1' --notes-file "$RUNNER_TEMP/notes.md" --latest
-          gh release view 0.1 --json tagName,url,isDraft,isPrerelease
-      - name: Test public Android updates and a direct, unauthenticated APK download
-        run: |
-          set -euo pipefail
-          endpoint=https://api.github.com/repos/Zbes/gow3_android_daedalus_fork/releases/latest
-          url=https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.1/gow3-android-port-0.1.apk
-          curl --fail --location --silent --show-error --retry 3 --retry-all-errors "$endpoint" -o /tmp/latest.json
-          jq -e --arg url "$url" --arg hash 'sha256:004d68c7e2642e5e129d23d842077eca039bc7e03e08bee3d1d59045a706367f' '.tag_name=="0.1" and (.prerelease|not) and (.draft|not) and (.assets | length==1) and .assets[0].browser_download_url==$url and .assets[0].digest==$hash and .assets[0].state=="uploaded"' /tmp/latest.json
-          curl --fail --location --silent --show-error --retry 3 --retry-all-errors "$url" -o /tmp/published.apk
-          echo '004d68c7e2642e5e129d23d842077eca039bc7e03e08bee3d1d59045a706367f  /tmp/published.apk' | sha256sum -c -
-          echo 'PASS: public GitHub release metadata and anonymous APK download match the verified build'
+          (cd delivery && sha256sum -c SHA256SUMS)
+          mkdir -p /tmp/device-check /tmp/device-build
+          javac --release 11 -d /tmp/device-build tests/release/DeviceCheck.java
+          "$BT/d8" --min-api 30 --lib "$ANDROID_HOME/platforms/android-36/android.jar" --output /tmp/device-check /tmp/device-build/ro/cobrabm/fexdroid/DeviceCheck.class
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          test -c /dev/kvm
+          if ! test -w /dev/kvm; then sudo -n setfacl -m "u:$USER:rw" /dev/kvm; fi
+          image="system-images;android-34;google_apis;x86_64"
+          sdkmanager --install "emulator" "platform-tools" "$image" > /tmp/avd-install.log
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --name test --package "$image" --device pixel_6
+          avdmanager list avd
+          if ! test -s "$ANDROID_AVD_HOME/test.ini"; then
+            ini=$(find "$HOME" "$RUNNER_TEMP" -name test.ini -print -quit)
+            test -s "$ini"
+            export ANDROID_AVD_HOME="$(dirname "$ini")"
+          fi
+          emulator -list-avds
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -no-metrics -memory 3072 > /tmp/avd.log 2>&1 &
+          trap 'tail -25 /tmp/avd.log; adb emu kill || true' EXIT
+          emupid=$!
+          for i in {1..90}; do
+            kill -0 "$emupid"
+            if adb devices | grep -q '^emulator-'; then break; fi
+            sleep 2
+          done
+          timeout 20 adb wait-for-device
+          for i in {1..100}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          python3 tests/release/verify_published.py
+
