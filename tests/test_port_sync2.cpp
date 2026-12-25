@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include "video_core/renderer_vulkan/vk_port_sync.h"
 #include "video_core/renderer_vulkan/vk_port_layers.h"
 #include "video_core/texture_cache/port_texture_refresh.h"
@@ -117,6 +118,125 @@ int main() {
         Check(vkAllocateMemory(device,&info,nullptr,&mem));
         return mem;
     };
+    // Treat a single deterministic byte pool as both a one-layer and an
+    // eight-layer BC3 chain, exactly like two descriptors of the same memory.
+    {
+        constexpr unsigned levels=9;
+        VkBufferImageCopy regions[2][levels]{};
+        unsigned bytes=0;
+        for (unsigned k=0; k<2; ++k) {
+            unsigned off=0;
+            for (unsigned m=0; m<levels; ++m) {
+                unsigned extent=512u>>m, blocks=(extent+3)/4, layers=k?8:1;
+                auto& r=regions[k][m];
+                r.bufferOffset=off;
+                r.imageExtent={extent,extent,1};
+                r.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,m,0,layers};
+                off+=blocks*blocks*16*layers;
+            }
+            bytes=off;
+        }
+        single.mips_layout[1].offset=regions[0][1].bufferOffset;
+        array.mips_layout[1].offset=regions[1][1].bufferOffset;
+        VkBufferCreateInfo data{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        data.usage=VK_BUFFER_USAGE_TRANSFER_SRC_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        data.size=3*bytes;
+        VkBuffer poolData{};
+        Check(vkCreateBuffer(device,&data,nullptr,&poolData));
+        VkMemoryRequirements required;
+        vkGetBufferMemoryRequirements(device,poolData,&required);
+        auto hostMemory=allocate(required,VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        Check(vkBindBufferMemory(device,poolData,hostMemory,0));
+        void* ptr=nullptr;
+        Check(vkMapMemory(device,hostMemory,0,data.size,0,&ptr));
+        auto raw=static_cast<unsigned char*>(ptr);
+        for (unsigned i=0;i<bytes;i++) raw[i]=static_cast<unsigned char>(i*37u+(i>>9)+(i>>16)*13u);
+        VkImage bc[3]{};
+        VkDeviceMemory vram[3]{};
+        VkCommandBufferBeginInfo start{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        Check(vkBeginCommandBuffer(cmd[0],&start));
+        auto transfer=vk::PipelineStageFlagBits::eTransfer;
+        auto transition=[&](int k,bool read) {
+            vk::ImageMemoryBarrier bar{
+                .srcAccessMask=read?vk::AccessFlags(vk::AccessFlagBits::eTransferWrite):vk::AccessFlags{},
+                .dstAccessMask=read?vk::AccessFlagBits::eTransferRead:vk::AccessFlagBits::eTransferWrite,
+                .oldLayout=read?vk::ImageLayout::eTransferDstOptimal:vk::ImageLayout::eUndefined,
+                .newLayout=read?vk::ImageLayout::eTransferSrcOptimal:vk::ImageLayout::eTransferDstOptimal,
+                .srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED,.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED,
+                .image=bc[k],.subresourceRange={vk::ImageAspectFlagBits::eColor,0,levels,0,k?8u:1u}};
+            PortSync::Barrier(true,cmd[0],transfer,transfer,{},{},{},bar);
+        };
+        for (int k=0;k<3;k++) {
+            VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+            image.imageType=VK_IMAGE_TYPE_2D;
+            image.format=VK_FORMAT_BC3_UNORM_BLOCK;
+            image.extent={512,512,1};
+            image.arrayLayers=k?8:1;
+            image.mipLevels=levels;
+            image.samples=VK_SAMPLE_COUNT_1_BIT;
+            image.usage=VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+            Check(vkCreateImage(device,&image,nullptr,&bc[k]));
+            vkGetImageMemoryRequirements(device,bc[k],&required);
+            vram[k]=allocate(required,0);
+            Check(vkBindImageMemory(device,bc[k],vram[k],0));
+            transition(k,false);
+            vkCmdCopyBufferToImage(cmd[0],poolData,bc[k],VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,levels,regions[k?1:0]);
+        }
+        transition(0,true);
+        vk::MemoryBarrier uploaded{.srcAccessMask=vk::AccessFlagBits::eTransferWrite,
+                                    .dstAccessMask=vk::AccessFlagBits::eTransferWrite};
+        PortSync::Barrier(true,cmd[0],transfer,transfer,{},uploaded,{},{});
+        for (int k=1;k<=2;k++) {
+            bool split=SeparateMipLayouts(single,array,k==2,true,false,false,false);
+            assert(split==(k==2));
+            if (!split) {
+                for (unsigned m=0;m<levels;m++) {
+                    VkImageCopy copy{};
+                    copy.srcSubresource=copy.dstSubresource=regions[0][m].imageSubresource;
+                    copy.extent=regions[0][m].imageExtent;
+                    vkCmdCopyImage(cmd[0],bc[0],VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                   bc[k],VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&copy);
+                }
+            }
+            transition(k,true);
+            for (auto r:regions[1]) {
+                r.bufferOffset+=k*bytes;
+                vkCmdCopyImageToBuffer(cmd[0],bc[k],VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,poolData,1,&r);
+            }
+        }
+        vk::MemoryBarrier readable{.srcAccessMask=vk::AccessFlagBits::eTransferWrite,
+                                    .dstAccessMask=vk::AccessFlagBits::eHostRead};
+        PortSync::Barrier(true,cmd[0],transfer,vk::PipelineStageFlagBits::eHost,{},readable,{},{});
+        Check(vkEndCommandBuffer(cmd[0]));
+        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        submit.commandBufferCount=1;
+        submit.pCommandBuffers=cmd;
+        Check(vkQueueSubmit(queue,1,&submit,VK_NULL_HANDLE));
+        Check(vkQueueWaitIdle(queue));
+        for (int k=1;k<=2;k++) {
+            unsigned different=0;
+            for (unsigned m=0;m<levels;m++) {
+                unsigned off=regions[1][m].bufferOffset;
+                unsigned size=((m+1==levels?bytes:regions[1][m+1].bufferOffset)-off)/8;
+                for (unsigned i=0;i<8;i++) {
+                    unsigned start=off+i*size;
+                    bool changed=std::memcmp(raw+start,raw+k*bytes+start,size)!=0;
+                    assert(changed==(k==1 && m>0 && i==0));
+                    different+=changed;
+                }
+            }
+            std::printf("PASS: Vulkan BC3 synthetic 512x512, %s mismatches %u/72, %u bytes checked\n",
+                        k==1?"single-layer overlay":"separate layouts",different,bytes);
+        }
+        vkUnmapMemory(device,hostMemory);
+        vkDestroyBuffer(device,poolData,nullptr);
+        vkFreeMemory(device,hostMemory,nullptr);
+        for (int i=0;i<3;i++) {
+            vkDestroyImage(device,bc[i],nullptr);
+            vkFreeMemory(device,vram[i],nullptr);
+        }
+        Check(vkResetCommandPool(device,pool,0));
+    }
     VkImageCreateInfo im{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     im.imageType=VK_IMAGE_TYPE_2D;
     im.format=VK_FORMAT_R8G8B8A8_UNORM;
