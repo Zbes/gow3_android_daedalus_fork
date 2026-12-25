@@ -93,7 +93,8 @@ class AotLocalTests(unittest.TestCase):
         keys = set()
         for title, version in [('CUSA01715', '01.00'), ('CUSA01623', '01.02'),
                                ('CUSA01720', '01.01'), ('CUSA01725', '01.00'),
-                               ('CUSA01740', '01.09'), ('CUSA98765', '02.00')]:
+                               ('CUSA01740', '01.09'), ('CUSA01741', '01.00'),
+                               ('CUSA01741', '01.02'), ('CUSA98765', '02.00')]:
             self.set_game(title, version)
             work = self.compile()
             keys.add(work)

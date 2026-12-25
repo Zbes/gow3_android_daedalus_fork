@@ -1,0 +1,53 @@
+name: Daedalus 3.0.0 ARM64 gamepad build
+on:
+  push:
+    branches: [bionic-3.0.0-rumble]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GOW3_JOBS: '4'
+      GOW3_UB2_NATIVE_ONLY: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;36.0.0 ndk;29.0.14206865'
+      - name: Check regional AOT, cache validation and Android controls
+        run: |
+          set -euo pipefail
+          for t in ub2_aot_local ub2_regional_patches ub2_native_only ub2_aot_launcher_gate gow3_dual_release android_requested_controls; do
+            python3 -m unittest discover -s tests -p "test_${t}.py"
+          done
+          cc -std=c11 -O2 -I. -Isrc -pthread tests/test_pad_bionic.c -o /tmp/test-pad
+          /tmp/test-pad
+      - name: Verify original ARM64 release and prepare the toolchain
+        run: |
+          set -euo pipefail
+          git submodule update --init third_party/LibAtrac9
+          echo "GOW3_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          mkdir -p out
+          curl -fLsS --retry 4 --max-time 240 'https://github.com/erickmendes22/gow3_android_daedalus_fork/releases/download/v3.0.0-daedalus-bionic/God-of-War-III-Daedalus-Fork-v3.0.0-bionic-arm64.apk' -o out/upstream.apk
+          echo '69d5bbcbdc41663a98ecfb5cc0dc081742f1a26263fad6692ce0a51d666bea2a  out/upstream.apk' | sha256sum -c -
+          python3 tools/android/bionic/validate_apk.py out/upstream.apk --dual-release --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt"
+      - uses: actions/cache@v4
+        id: native-deps
+        with:
+          path: .local-deps/android/bionic-prefix
+          key: bionic-ndk29-api30-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
+      - name: Build pinned Android dependencies
+        if: steps.native-deps.outputs.cache-hit != 'true'
+        run: bash tools/android/bionic/build_deps.sh
+      - name: Compile the original AOT launcher and test metadata
+        run: bash android-launcher/gradlew -p android-launcher :app:compileReleaseJavaWithJavac :app:testReleaseUnitTest --tests com.gow3.android.GameSfoTest -Pgow3Bionic=true -Pgow3BionicUboTest=true -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --no-daemon --max-workers=2
