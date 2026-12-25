@@ -1,75 +1,38 @@
-name: Test public Android 0.1 download and update UI
+name: Verify native audio and active Bionic options
 on:
   push:
-    branches: [verify-port-0.1]
+    branches: [verify-port-0.2]
 permissions:
   contents: read
 jobs:
   android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: 'platforms;android-36 build-tools;36.0.0'
-      - name: Fetch the published release without credentials
+      - name: Audit shipped Android code and graphics switches
         run: |
           set -euo pipefail
-          bt="$ANDROID_HOME/build-tools/36.0.0"
-          echo "BT=$bt" >> "$GITHUB_ENV"
-          mkdir delivery
-          cd delivery
-          echo '004d68c7e2642e5e129d23d842077eca039bc7e03e08bee3d1d59045a706367f  gow3-android-port-0.1.apk' > SHA256SUMS
-          curl -fsSL --retry 3 --retry-all-errors 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.1/gow3-android-port-0.1.apk' -o gow3-android-port-0.1.apk
-          sha256sum -c SHA256SUMS
-          "$bt/apksigner" verify --verbose --print-certs gow3-android-port-0.1.apk | tee /tmp/certs
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 9fc9a9b90d9f49a93e0b636394c311c7e789c799843b9d74e7c45a10b4023ef6' /tmp/certs
-      - name: Exercise the actual signed release on Android 14
+          curl -fsSL --retry 3 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.1/gow3-android-port-0.1.apk' -o /tmp/current.apk
+          echo '004d68c7e2642e5e129d23d842077eca039bc7e03e08bee3d1d59045a706367f  /tmp/current.apk' | sha256sum -c -
+          python3 - <<'PY'
+          import tarfile, zipfile,io,re
+          with zipfile.ZipFile('/tmp/current.apk') as z:
+              for name in ('runtime','runtime.mali'):
+                  print('Runtime:',name)
+                  with tarfile.open(fileobj=io.BytesIO(z.read('assets/'+name+'.payload')),mode='r:gz') as tar:
+                      for e in tar.getmembers():
+                          if not e.isfile() or not e.name.endswith(('launch_env.py','run-bionic.sh','gow3.default.ini','graphics_options.py','God_of_War_III_Remastered.xml')):continue
+                          print(e.name)
+                          for ln in tar.extractfile(e).read().decode(errors='replace').splitlines():
+                              if re.search('skip_intro|patch_skip_video|Skip Intro|Skip Any Video|spatial-only|GOW3_GSR2_SPATIAL_ONLY|GOW3_FSR1|readback|ub2_texture_lod|expand_video_arena', ln,re.I):
+                                  print('HUDTEST',ln.strip()[:160])
+          PY
+      - name: Test block transport
         run: |
           set -euo pipefail
-          (cd delivery && sha256sum -c SHA256SUMS)
-          mkdir -p /tmp/device-check /tmp/device-build
-          javac --release 11 -d /tmp/device-build tests/release/DeviceCheck.java
-          "$BT/d8" --min-api 30 --lib "$ANDROID_HOME/platforms/android-36/android.jar" --output /tmp/device-check /tmp/device-build/ro/cobrabm/fexdroid/DeviceCheck.class
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-          test -c /dev/kvm
-          if ! test -w /dev/kvm; then sudo -n setfacl -m "u:$USER:rw" /dev/kvm; fi
-          image="system-images;android-34;google_apis;x86_64"
-          sdkmanager --install "emulator" "platform-tools" "$image" > /tmp/avd-install.log
-          export ANDROID_USER_HOME="$HOME/.android"
-          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
-          mkdir -p "$ANDROID_AVD_HOME"
-          echo no | avdmanager create avd --name test --package "$image" --device pixel_6
-          avdmanager list avd
-          if ! test -s "$ANDROID_AVD_HOME/test.ini"; then
-            ini=$(find "$HOME" "$RUNNER_TEMP" -name test.ini -print -quit)
-            test -s "$ini"
-            export ANDROID_AVD_HOME="$(dirname "$ini")"
-          fi
-          emulator -list-avds
-          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -no-metrics -memory 3072 > /tmp/avd.log 2>&1 &
-          trap 'tail -25 /tmp/avd.log; adb emu kill || true' EXIT
-          emupid=$!
-          for i in {1..90}; do
-            kill -0 "$emupid"
-            if adb devices | grep -q '^emulator-'; then break; fi
-            sleep 2
-          done
-          timeout 20 adb wait-for-device
-          for i in {1..100}; do
-            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
-            sleep 2
-          done
-          adb shell input keyevent 82
-          adb shell settings put global window_animation_scale 0
-          adb shell settings put global transition_animation_scale 0
-          adb shell settings put global animator_duration_scale 0
-          python3 tests/release/verify_published.py
-
+          cc -std=c11 -O2 -I. -Isrc -pthread tests/test_audio_blocks.c -o /tmp/test-blocks
+          /tmp/test-blocks
+          cc -std=c11 -O1 -I. -Isrc -pthread -fsanitize=address,undefined -fno-omit-frame-pointer tests/test_audio_blocks.c -o /tmp/test-blocks-safe
+          /tmp/test-blocks-safe --quick
