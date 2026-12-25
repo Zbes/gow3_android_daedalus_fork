@@ -10,8 +10,8 @@
 
 - [zFitness Bionic v3](https://github.com/zFitness/gow3_android/releases/tag/v2.1.7-bionic-v3) — Android gamepad feedback bridge
 - [Mokomis/rumblebridge](https://github.com/Mokomis/rumblebridge) — Kishi HID feedback reference
-- [snoozeGG/LSFG4-Android](https://github.com/snoozeGG/LSFG4-Android/tree/ac113a07b09aa1e0e4563c6b886ca52319b7a6ce) — LSFG 4.0 engine, [Android adapter](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.29/tools/android/lsfg4)
-- [Bionic notices](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.29/tools/android/bionic/NOTICE.txt) · [Project license](../LICENSE)
+- [snoozeGG/LSFG4-Android](https://github.com/snoozeGG/LSFG4-Android/tree/ac113a07b09aa1e0e4563c6b886ca52319b7a6ce) — LSFG 4.0 engine, [Android adapter](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.40/tools/android/lsfg4)
+- [Bionic notices](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.40/tools/android/bionic/NOTICE.txt) · [Project license](../LICENSE)
 
 ## 원본 프로젝트 기여자 · Upstream credits
 
@@ -47,3 +47,9 @@
 SpartanPort 기여자들의 메모리 분할, 고정 주소 교체 및 GPU 동기화 변경을 검토했습니다. 0.29는 기존 ARM64 실행기를 유지합니다.
 
 Thanks to the SpartanPort contributors for their work on flexible mappings, fixed replacements and GPU synchronization. The review covers these changes. The shipped ARM64 runner is unchanged.
+
+### 0.40 성능 개선과 입력 설정 · Performance and controls
+
+- [SpartanPort · Sabarivasan](https://github.com/FelipePrado0/SpartanPort/commit/e4607fa8f1a563ff8423e2f6dbbbc381b61af97d) — 셰이더 준비 대기열 검사 간격 · Pipeline warm-up queue cadence
+- [SpartanPort · Lucas Daniel Duarte Cabral](https://github.com/FelipePrado0/SpartanPort/commit/964cfa94d4d0e466f74eb001241a2083b11f6f48) — 정확한 주소 기준의 텍스처 검색 · Exact-address texture lookup
+- [zFitness Bionic v4](https://github.com/zFitness/gow3_android/tree/v2.1.7-bionic-v4) — 버튼 매핑 기능 참고 · Controller mapping reference. This port stores digital assignments separately for Android and direct USB input.

@@ -4,7 +4,7 @@
 
 한국판 `CUSA01741`을 지원하는 **God of War III Remastered**의 비공식 Android 포트입니다. 기기에서 게임 코드를 ARM64로 미리 컴파일하고, Android의 Bionic과 Vulkan으로 실행합니다.
 
-**[0.29 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.29/gow3-android-port-0.29.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.29) · [0.29 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.29)
+**[0.40 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.40/gow3-android-port-0.40.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.40) · [0.40 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.40)
 
 Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
@@ -33,6 +33,10 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
 0.27부터 SDL3의 버튼 위치 기준을 적용합니다. 아래·오른쪽·왼쪽·위쪽은 각각 ×·○·□·△입니다. 기존 전역 교환 설정은 적용되지 않습니다. 필요하면 패드 버튼을 누른 다음 왼쪽 메뉴에서 **네모와 세모 버튼 바꾸기**를 선택하세요. Android 패드별로 저장하며 USB XInput은 별도 설정을 사용합니다.
 
+**설정 → 게임패드 버튼 매핑**에서 연결된 패드를 선택합니다. 원래 버튼과 새 동작을 고르면 두 버튼의 기능이 서로 바뀝니다. **저장**을 눌러 적용하고, 원래 배열로 돌아갈 때는 **SDL 기본값 → 저장**을 선택하세요. 방향키를 포함한 14개 버튼을 바꿀 수 있습니다. 스틱 방향과 아날로그 트리거는 그대로 유지됩니다.
+
+Android 입력과 USB 직접 입력은 서로 다른 설정을 사용합니다. USB XInput을 사용 중이면 목록에서 USB 항목을 선택하세요. 같은 USB 프로토콜과 제조사·제품 ID를 쓰는 패드는 설정을 공유합니다.
+
 유선 패드의 연속 스틱·트리거 입력을 최신 값으로 합칩니다. 버튼을 누르고 떼는 동작과 방향 전환은 순서대로 처리하며, 패드를 분리하면 대기 입력을 지웁니다.
 
 ## 게임 중 조작
@@ -47,7 +51,28 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
 **BAT TEMP**는 배터리 온도, **PWR**는 방전 중인 기기 전체의 추정 전력입니다. 전류를 제공하지 않는 기기는 배터리 잔량 변화를 측정하는 동안 `…`가 표시됩니다. `—`는 측정값이 없음을 뜻합니다. **GPU %**는 사용률, **GAME %**는 게임 프로세스 기준 사용률입니다. **HEADROOM**은 여유 용량, **MHz**와 **CLK**는 클럭 정보입니다. 기기에서 허용하는 항목만 표시합니다.
 
-## 0.29에서 확인할 사항
+## 그래픽 패치 확인
+
+1. 홈에서 게임과 업데이트 폴더를 선택한 후 **패치 → 패치 확인**을 누릅니다. Snapdragon용 ARM64 실행 환경에서 게임을 시작하지 않고 선택한 파일을 검사합니다.
+2. **적용 가능**으로 표시된 항목 중 필요한 것만 켭니다. 한국판은 일곱 가지 추가 패치가 모두 꺼진 상태로 시작합니다. 이전 버전의 해외판 설정을 한국판에 자동으로 적용하지 않습니다.
+3. 게임을 다시 실행합니다. 필요할 때는 **홈 → 게임 파일 → ARM64 컴파일**을 실행합니다. 패치 탭에서 **다음 실행에 적용 예정**과 **지난 실행에 적용됨**을 구분할 수 있습니다.
+
+| 선택 항목 | 스위치를 켜면 |
+| --- | --- |
+| SSAO 끄기 | 물체가 맞닿는 부분의 음영을 줄입니다. |
+| 모션 블러 끄기 | 움직일 때 흐려지는 효과를 줄입니다. |
+| 피사계 심도 끄기 | 초점 밖 배경의 흐림을 줄입니다. |
+| 블룸 끄기 | 밝은 물체 주변의 빛 번짐을 줄입니다. |
+| 소프트 파티클 끄기 | 연기와 지형이 만나는 경계를 부드럽게 하는 처리를 줄입니다. |
+| 동적 그림자 끄기 | 동적 조명의 그림자 처리를 줄입니다. |
+| MSAA 1x | 지원하는 장면을 단일 샘플로 처리합니다. 가장자리에 계단 현상이 늘어날 수 있습니다. |
+
+**텍스처 깨짐 수정**은 위 일곱 항목과 별개입니다. 기존 설정을 유지합니다. 게임 버전별로 적용 가능한 항목이 다르며 실행 시 다시 검증합니다. 한국판의 실행 파일이 바뀌면 다시 확인한 뒤 원하는 항목을 선택하세요. 기존 해외판은 이전 설정과 선택 방식을 유지합니다.
+
+## 렌더링과 성능 HUD
+
+- 셰이더 준비 대기열을 4ms 간격으로 확인하고, 시작 주소가 일치하는 텍스처를 찾을 때 첫 페이지만 검색합니다. 일반적인 범위 검색은 기존 방식을 사용합니다.
+- HUD에서 CPU 사용률은 **CPU 25%** 형식으로 표시합니다. 클럭 비율만 확인할 수 있을 때는 **CLK** 표시를 유지합니다.
 
 - **한국판 CUSA01741**에서 **비디오 메모리 영역 확장**을 켜면 설치한 게임에서 텍스처 패치 위치를 검사합니다. 일치하는 위치가 한 곳이고 메모리 검사를 통과하면 게임의 메모리 한도를 5,056 MiB에서 7,104 MiB로 늘립니다. 검사에 실패하면 기존 한도를 유지합니다. 원본 게임 파일은 바뀌지 않습니다.
 - **업데이트 후 첫 실행**에 패치 구성이 바뀌면 홈에서 **ARM64 컴파일**을 한 번 실행하세요. 저장 데이터나 셰이더 캐시를 지울 필요는 없습니다.
@@ -99,6 +124,6 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
 ## 프로젝트 정보
 
-[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.29/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
+[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.40/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
 
 이 프로젝트는 Sony Interactive Entertainment 및 Santa Monica Studio와 관계없는 비공식 포트입니다. 각 외부 구성 요소에는 해당 라이선스가 적용됩니다.
