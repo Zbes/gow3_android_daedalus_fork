@@ -1,20 +1,20 @@
 # God of War III - Android
 
-[Download 0.1 for ARM64](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.1/gow3-android-port-0.1.apk) · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.1)
+[Download 0.2 for ARM64](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.2/gow3-android-port-0.2.apk) · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.2)
 
 Android 11 or later on ARM64. This app uses the Bionic 3.0.0 runtime and requires your own game files. Credits and open-source notices are under **About**. English is the default. Choose **Settings → Language → 한국어** for Korean.
 
-## Experimental LSFG 4 branch
+## LSFG 4.0 (experimental)
 
 Select **Home → Graphics → LSFG 4.0** and restart the game. LSFG 3.1 remains the default. Import your own Steam Lossless Scaling 3.3 or newer DLL in Settings. Enable frame generation separately and start at 2×. Multipliers and model versions are separate settings. The first launch prepares a local shader cache. For problems, switch back to LSFG 3.1 and restart. Use one frame generator at a time.
 
 **홈 → 그래픽 → LSFG 4.0**에서 선택하고 게임을 다시 시작하세요. 기본 모델은 3.1입니다. 설정에서 본인이 보유한 Steam Lossless Scaling 3.3 이상의 DLL을 가져오고 프레임 생성을 켜세요. 먼저 2배로 시험해 보세요. 첫 실행은 셰이더 준비 때문에 오래 걸릴 수 있습니다. 문제가 생기면 3.1로 바꾸고 게임을 다시 시작하세요.
 
-This branch compiles the [LSFG 4 engine](https://github.com/snoozeGG/LSFG4-Android/tree/ac113a07b09aa1e0e4563c6b886ca52319b7a6ce) and [adapter](tools/android/lsfg4) as a separate Vulkan library. Its source, notices and changes are pinned in the build script. The app calls it directly with Android hardware buffers. It uses host synchronization and fixed multipliers. The capture service, overlays, adaptive mode and touch injection from the standalone application are out of scope. Hardware validation is pending. No DLL or game assets are included.
+This version compiles the [LSFG 4 engine](https://github.com/snoozeGG/LSFG4-Android/tree/ac113a07b09aa1e0e4563c6b886ca52319b7a6ce) and [adapter](tools/android/lsfg4) as a separate Vulkan library. Its source, notices and changes are pinned in the build script. The app calls it directly with Android hardware buffers. It uses host synchronization and fixed multipliers. The capture service, overlays, adaptive mode and touch injection from the standalone application are out of scope. Hardware validation is pending. No DLL or game assets are included.
 
-## 0.2 development branch
+## Android 0.2
 
-The latest public release remains 0.1. The test workflow discards its temporary APK. Install updates only from Releases after checking the original signing identity.
+**Upgrading from 0.1 requires a fresh install.** Export any saves you need before uninstalling 0.1. Install the 0.2 APK and import the backup. Version 0.2 establishes the signing identity for future in-place updates.
 
 - The new blue launcher uses Home, Patches, Settings and About. Intro and video skip controls were removed.
 - Android draws the save list with system fonts. Use the D-pad or left stick to select, A / Cross to confirm and B / Circle to cancel. Tap the highlighted slot to confirm, or tap Back to cancel. The runtime keeps all save file operations.
@@ -22,15 +22,15 @@ The latest public release remains 0.1. The test workflow discards its temporary 
 - The performance overlay shows the detected GPU model when available. It omits counters that the driver does not expose. The native audio buffer now copies contiguous blocks. Neither change guarantees a frame rate increase.
 - The current GSR2 option applies a spatial filter at the selected resolution. Temporal reconstruction and FSR are unavailable in this build.
 
-## 0.2 개발 버전
+## 0.2 주요 변경 사항
 
 - 저장 목록은 Android 글꼴을 사용합니다. 방향키나 왼쪽 스틱으로 고른 뒤 A(×)로 확인하고 B(○)로 취소합니다. 목록에서 선택된 칸을 터치하면 확인하고 뒤로 가기를 누르면 취소합니다.
 - 게임 안에서 글자 일부가 흩어져 보이면 **패치 → 글자 및 텍스처 호환 모드**를 켜고 게임을 다시 시작해 보세요. 성능이 떨어질 수 있습니다. 옵션을 끄면 기존 설정으로 복원됩니다.
-- 정식 업데이트는 0.1과 동일한 서명으로만 제공합니다. 앱을 삭제하면 앱 내부의 세이브를 잃을 수 있습니다.
+- **0.1에서 0.2로 이동할 때는 새로 설치해야 합니다.** 0.1에 저장 데이터가 있다면 먼저 내보내세요. 0.2부터는 동일한 서명키를 사용해 업데이트합니다.
 
 ## 설치 및 실행
 
-- GitHub Releases에서 **gow3-android-port-0.1.apk**를 받으세요. 패키지 ID는 `com.gow3.android.port`입니다. 기존 테스트판과 함께 설치할 수 있습니다. 기존 앱에서 세이브를 내보낸 뒤 새 앱의 **설정 → 세이브 가져오기**로 옮기세요.
+- GitHub Releases에서 **gow3-android-port-0.2.apk**를 받으세요. 패키지 ID는 `com.gow3.android.port`입니다. 백업이 있으면 **설정 → 세이브 가져오기**로 복구하세요.
 - 한국판은 `eboot.bin`이 있는 `CUSA01741` 폴더를 선택하세요. 업데이트 폴더는 별도로 선택합니다. 게임 자체의 언어 파일은 바뀌지 않습니다.
 - 첫 컴파일을 마친 후 **설정 → 게임 바로 실행**을 켜면 앱 아이콘에서 런처 화면을 건너뜁니다. 게임 중에는 왼쪽 가장자리 메뉴에서 **런처로 돌아가기**를 선택하세요.
 
@@ -38,7 +38,7 @@ The latest public release remains 0.1. The test workflow discards its temporary 
 
 **정보 → 업데이트 확인**을 누르면 이 저장소의 최신 정식 릴리즈를 확인합니다. **다운로드 및 설치**를 선택한 뒤 Android에서 설치를 확인하세요. 설치 권한을 허용하는 화면이 열리면 이 앱에 대한 권한을 설정하고 앱으로 돌아와 **업데이트 설치**를 누르세요. APK 크기와 SHA-256, 패키지 이름, 버전, 서명이 일치해야 설치 화면이 열립니다. 게임과 세이브는 업데이트 대상에 포함되지 않습니다.
 
-For future releases increase both versionCode and versionName, use a numeric tag such as 0.2, and publish a signed `gow3-android-port-0.2.apk` asset with the same signing certificate. A fresh CI test signature cannot update the installed release.
+For future releases increase both versionCode and versionName, use a numeric tag such as 0.3, and publish a signed `gow3-android-port-0.3.apk` asset with the same signing certificate. A fresh CI test signature cannot update the installed release.
 
 ## 외장 패드 진동
 
@@ -62,5 +62,7 @@ For future releases increase both versionCode and versionName, use a numeric tag
 ## Build
 
 The Android workflow checks the pinned [upstream runtime](https://github.com/erickmendes22/gow3_android_daedalus_fork/releases/tag/v3.0.0-daedalus-bionic) and the native ABI, runs the AOT and controller tests, verifies the APK and signs a temporary CI build for testing. Release signing is separate. Never put signing keys or player data in the repository.
+
+Release certificate SHA-256 from 0.2 onwards is `3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574`. [Signing and update checks](tools/android/release/README.md).
 
 See [the original project documentation](https://github.com/Zbes/gow3_android_daedalus_fork/blob/deb84d38785bc0860b25ae1548841a847a370841/README.md#원본-프로젝트-문서) for the upstream project history. The [license](LICENSE) and bundled third-party notices apply.

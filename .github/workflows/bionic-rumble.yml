@@ -1,7 +1,5 @@
-name: God of War III - Android 0.2
+name: Test Android Port ARM64 with optional LSFG 4
 on:
-  push:
-    branches: [android-port-0.2]
   workflow_dispatch:
 permissions:
   contents: read
@@ -61,9 +59,37 @@ jobs:
         with:
           path: .local-deps/android/bionic-prefix
           key: bionic-ndk29-api30-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
+      - uses: actions/cache@v4
+        with:
+          path: .cache/lsfg4
+          key: lsfg4-arm64-29-${{ hashFiles('tools/android/lsfg4/build.sh') }}-${{ github.sha }}
+          restore-keys: |
+            lsfg4-arm64-29-${{ hashFiles('tools/android/lsfg4/build.sh') }}-
+            lsfg4-arm64-29-
+      - name: Build experimental Vulkan model without a DLL or game
+        run: |
+          set -euo pipefail
+          export GOW3_NDK="$ANDROID_HOME/ndk/29.0.14206865"
+          sudo apt-get update -qq
+          sudo apt-get install -qy ccache ninja-build
+          bash tools/android/lsfg4/build.sh
+          python3 - <<'PY'
+          import tarfile,zipfile,io
+          z=zipfile.ZipFile('out/upstream.apk')
+          for p in ('runtime','runtime.mali'):
+              with tarfile.open(fileobj=io.BytesIO(z.read('assets/'+p+'.payload')),mode='r:gz') as t:
+                  code=t.extractfile("gow3port/run-bionic.sh").read().decode()
+                  print(p,[line for line in code.splitlines() if "GOW3_LSFG_LIB" in line])
+                  assert 'export GOW3_LSFG_LIB="$runtime/lib/libbloodframe.so"' in code
+          PY
       - name: Build pinned Android dependencies
         if: steps.native-deps.outputs.cache-hit != 'true'
         run: bash tools/android/bionic/build_deps.sh
+      - uses: actions/cache/save@v4
+        if: steps.native-deps.outputs.cache-hit != 'true'
+        with:
+          path: .local-deps/android/bionic-prefix
+          key: bionic-ndk29-api30-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
       - name: Build and test the APK
         run: bash tools/android/bionic/build_rumble.sh
       # Keep the disposable test APK on this runner only.
