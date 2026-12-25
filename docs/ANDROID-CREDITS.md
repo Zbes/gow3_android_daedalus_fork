@@ -1,0 +1,30 @@
+# 기여자와 사용한 프로젝트 · Credits
+
+[한국어 안내](../README.md) · [English guide](../README.en.md)
+
+이 포트는 [Daedalus Bionic 3.0.0](https://github.com/erickmendes22/gow3_android_daedalus_fork/releases/tag/v3.0.0-daedalus-bionic)과 아래 프로젝트의 작업을 바탕으로 합니다. 각 구성 요소의 저작권과 라이선스는 원저작자에게 있습니다.
+
+## Android 기능 · Android features
+
+- [zFitness Bionic v3](https://github.com/zFitness/gow3_android/releases/tag/v2.1.7-bionic-v3) — Android gamepad feedback bridge
+- [Mokomis/rumblebridge](https://github.com/Mokomis/rumblebridge) — Kishi HID feedback reference
+- [snoozeGG/LSFG4-Android](https://github.com/snoozeGG/LSFG4-Android/tree/ac113a07b09aa1e0e4563c6b886ca52319b7a6ce) — LSFG 4.0 engine, [Android adapter](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.24/tools/android/lsfg4)
+- [Bionic notices](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.24/tools/android/bionic/NOTICE.txt) · [Project license](../LICENSE)
+
+## 원본 프로젝트 기여자 · Upstream credits
+
+- **erickmendes22 / Daedalus Emulator** — fork maintenance and Android adaptations.
+- **[zFitness/gow3_android](https://github.com/zFitness/gow3_android)** — Android project used as the base.
+- **[ducvd89/Bloodborne-Android](https://github.com/ducvd89/Bloodborne-Android)** — Android/Bionic infrastructure adapted for Vulkan driver loading, AHardwareBuffer presentation, native preparation and dependency builds.
+- **[FelipePrado0/gow3_pc](https://github.com/FelipePrado0/gow3_pc)** and **[R-V-L/gow3_pc](https://github.com/R-V-L/gow3_pc)** — upstream projects and port improvements.
+- **[deadinside28/bloodborne_pc](https://github.com/deadinside28/bloodborne_pc)** — project underlying the chain of ports.
+- **[cuesta4/shadPS4](https://github.com/cuesta4/shadPS4)** and **[the shadPS4 team](https://github.com/shadps4-emu/shadPS4)** — renderer and graphics fixes.
+- **[FEX-Emu](https://github.com/FEX-Emu/FEX)** — dynamic x86-64 to ARM64 translation used in earlier versions; retained here as historical attribution.
+- **[fexdroid](https://github.com/cobrabm12/fexdroid)** — Android infrastructure used by the original project.
+- **kvicken, cuesta4 and illusion0001** — patches and work underlying the resolution, texture, video and frame rate adaptations.
+- **[Alpish08/gow3_android_daedalus_fork](https://github.com/Alpish08/gow3_android_daedalus_fork)** — reference implementation for read-only shader uniform buffers (UBO), adapted from [commit 8290c9f](https://github.com/Alpish08/gow3_android_daedalus_fork/commit/8290c9faa91e6997439fa6e5592e87570cd0bce6).
+- **[contatg/PistonPort-Android](https://github.com/contatg/PistonPort-Android)** — reference port for Mali performance work, especially on-demand shader indexing and lazy loading of compatible shader metadata.
+- **[JICA98/Bachata-S4](https://github.com/JICA98/Bachata-S4)** and **[zenithblue-oss/shadps4-arm64](https://github.com/zenithblue-oss/shadps4-arm64)** — Mali/PanVK compatibility references, including descriptor-set fallbacks, image operations and shader resource handling.
+- **[ducvd89/Bloodborne-android-rebuild-tool](https://github.com/ducvd89/Bloodborne-android-rebuild-tool)** — original ARM64 AOT recompiler; the local compiler and native CPU backend in this release build on the adaptations used in [The Last of Us Remastered Android](https://github.com/erickmendes22/tlou-remastered-android).
+- **[JICA98/panvk-kbase-android](https://github.com/JICA98/panvk-kbase-android)**, **[MineGraph-bilibili/panvk-Android](https://github.com/MineGraph-bilibili/panvk-Android)** and **[JimVulkan/mali-panvk](https://github.com/JimVulkan/mali-panvk)** — PanVK driver development and bundled alternatives.
+- **StevenMXZ, WinNative-Emu and Mesa/Turnip contributors** — bundled drivers and their fixes.

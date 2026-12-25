@@ -1,88 +1,64 @@
-# God of War III — Daedalus Fork · Bionic
+# God of War III - Android
 
-**Version: 3.0.0 - Bionic**
+[한국어](README.md) · **English**
 
-[Source for version 3.0.0](https://github.com/erickmendes22/gow3_android_daedalus_fork/tree/ab63209f53442e7e7f025fd09d06198e0c46e102)
+An unofficial Android port of **God of War III Remastered** with support for the Korean edition (`CUSA01741`). The app compiles the game code to ARM64 on your device and runs it with Bionic and Vulkan.
 
-[Português (Brasil)](README.md) | **English**
+**[Download the 0.24 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.24/gow3-android-port-0.24.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.24) · [0.24 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.24)
 
-Fork maintained by **erickmendes22 — [Daedalus Emulator](https://www.youtube.com/@daedalusemulator)**, based on [zFitness's Android project](https://github.com/zFitness/gow3_android) and the work of upstream contributors.
+Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
-## Native Android/Bionic runtime
+Provide your own game files. Frame generation is optional and requires your own `Lossless.dll`. Neither is included in the APK.
 
-This version uses **Bionic, Android's native system library**, with **AHardwareBuffer** presentation and Vulkan integration for system or custom drivers.
+## Install and play
 
-The game's original **x86-64 code is compiled locally to native ARM64 ahead of time (AOT)**, replacing FEX in this release. The launcher displays compilation progress and starts the game only after the compiled code has been validated. Compatible cached code is reused when possible. The shadPS4-based renderer translates graphics to Vulkan.
+1. Install the APK and open it. Grant file access when prompted.
+2. Choose **Select folder** or **Install PKG**. For the Korean edition, select the `CUSA01741` folder containing `eboot.bin`. If the game update is in a separate folder, select it in **Home → Game files**.
+3. The launcher defaults to English. Choose **Settings → Language → 한국어** for Korean. Available game voices and subtitles depend on your game files.
+4. Choose the resolution and target FPS, then start the game. The first launch compiles and validates ARM64 code on your device.
 
-A single APK includes independent Snapdragon/Adreno and supported Mali/PanVK rendering paths, selected automatically according to the device.
+For quick access after the first launch, turn on **Settings → Launch directly into the game**. To reopen the launcher, swipe in from the left during play and choose **Return to launcher**.
 
-The project is dedicated to **God of War III Remastered**.
+## Controllers and rumble
 
-## Main features
+| Controller | Setup |
+| --- | --- |
+| Razer Kishi V3 Pro in HID mode | Select HID mode in Razer Nexus. Leave USB XInput off in the app. |
+| Razer Kishi V3 Pro over USB XInput | Connect in XInput mode, enable **Settings → USB XInput** and grant USB access when prompted. |
+| GameSir X5s | Connect in PS compatibility mode for the Android gamepad vibration path. |
 
-- **Driver selection:** system Vulkan, bundled Turnip, compatible PanVK alternatives or custom drivers.
-- **Selectable render resolutions**, including 720p, 900p and 1080p.
-- **CPU and GPU optimizations**, including uniform buffers (UBO), shader execution, descriptor management, memory allocation and graphics synchronization.
-- **Texture cache coherence fixes** in the renderer.
-- **Optional graphics patches**, with regional executable validation and additional MSAA 1x and texture LOD options on compatible Adreno devices.
-- **Direct PKG installation**, including updates for the selected game.
-- **Unified FPS selection:** 30, 60, 120 or 240 FPS, with frame pacing designed to decouple rendering from the display refresh rate.
-- **Customizable performance HUD:** FPS, GPU and CPU information, position and size.
-- **Switchable Actions and Classic touchscreen controls**, with independent editable layouts.
-- **Redesigned English and Brazilian Portuguese interface**, including in-game settings, with automatic system language detection and English fallback.
-- **Portuguese game language selection** based on the edition and languages available in the installed files.
-- **Save management and log export.**
+Press a button on the desired controller, then select **Settings → Test gamepad vibration**. After the first USB permission prompt, run the test again. Rumble goes to the external controller.
 
-The actual frame rate depends on hardware, drivers and game settings; the selected FPS is a target, not a guaranteed result.
+Version 0.24 combines continuous wired stick and trigger changes, keeps button and direction transitions in order and clears pending input when the controller disconnects.
 
-## Requirements
+## In-game controls
 
-- **Android 11 or later.**
-- **ARM64 — arm64-v8a** device with a CPU meeting the runtime's ARMv8.2 requirements; no root required.
-- GPU and driver supporting the Vulkan features required by the runtime. The dedicated Mali/PanVK path requires a compatible Mali CSF GPU and Android 15 or later.
-- Your own copy of **God of War III Remastered**.
+| Feature | How to use it |
+| --- | --- |
+| Quick menu | Swipe in from the left edge to adjust the display, graphics, frame generation and touch controls. |
+| Confirm and return | Select with A / Cross and go back with B / Circle. |
+| Save and load | Choose a slot using the D-pad or left stick, or tap the slot directly. The save screen supports Korean text. |
+| Performance HUD | Enable the HUD in Settings. Open the quick menu and set the horizontal anchor to center and the vertical anchor to top. |
 
-Patches depend on the game edition and executable version. Regional patch discovery and validation are performed against the installed game; unsupported patches are not applied blindly.
+The HUD displays FPS, CPU, available GPU readings, memory, battery temperature and estimated discharge power. GPU utilization depends on the driver. Headroom indicates spare capacity and MHz indicates clock speed. Memory and battery readings cover the whole device.
 
-## Installation
+## LSFG frame generation
 
-1. Download and install the APK from [Releases](https://github.com/erickmendes22/gow3_android_daedalus_fork/releases).
-2. Grant the file access permission requested on first launch.
-3. Select a folder containing the extracted game or use **Install PKG**.
-4. Configure your preferred resolution, patches and driver.
-5. Launch the game. On first use or after changes affecting the executable, wait for automatic ARM64 compilation and validation to finish.
+**LSFG 3.1** is the default. Experimental **LSFG 4.0** requires `Lossless.dll` from your Steam copy of Lossless Scaling 3.3 or newer.
 
-Performance varies with the device, driver, resolution and selected effects.
+1. On your PC, right-click Lossless Scaling in the Steam library. Choose **Manage → Browse local files**.
+2. Copy `Lossless.dll` to your Android device.
+3. Select **Settings → Import Lossless.dll** and pick the file. The app does not check the DLL version. Replace any copy from a release older than 3.3.
+4. Select **Home → Graphics → LSFG 4.0**, enable frame generation, choose a multiplier and restart the game. Start with **2×**.
 
-## Credits
+## Updates and backups
 
-- **erickmendes22 / Daedalus Emulator** — fork maintenance and Android adaptations.
-- **[zFitness/gow3_android](https://github.com/zFitness/gow3_android)** — Android project used as the base.
-- **[ducvd89/Bloodborne-Android](https://github.com/ducvd89/Bloodborne-Android)** — Android/Bionic infrastructure adapted for Vulkan driver loading, AHardwareBuffer presentation, native preparation and dependency builds.
-- **[FelipePrado0/gow3_pc](https://github.com/FelipePrado0/gow3_pc)** and **[R-V-L/gow3_pc](https://github.com/R-V-L/gow3_pc)** — upstream projects and port improvements.
-- **[deadinside28/bloodborne_pc](https://github.com/deadinside28/bloodborne_pc)** — project underlying the chain of ports.
-- **[cuesta4/shadPS4](https://github.com/cuesta4/shadPS4)** and **[the shadPS4 team](https://github.com/shadps4-emu/shadPS4)** — renderer and graphics fixes.
-- **[FEX-Emu](https://github.com/FEX-Emu/FEX)** — dynamic x86-64 to ARM64 translation used in earlier versions; retained here as historical attribution.
-- **[fexdroid](https://github.com/cobrabm12/fexdroid)** — Android infrastructure used by the original project.
-- **kvicken, cuesta4 and illusion0001** — patches and work underlying the resolution, texture, video and frame rate adaptations.
-- **[Alpish08/gow3_android_daedalus_fork](https://github.com/Alpish08/gow3_android_daedalus_fork)** — reference implementation for read-only shader uniform buffers (UBO), adapted from [commit 8290c9f](https://github.com/Alpish08/gow3_android_daedalus_fork/commit/8290c9faa91e6997439fa6e5592e87570cd0bce6).
-- **[contatg/PistonPort-Android](https://github.com/contatg/PistonPort-Android)** — reference port for Mali performance work, especially on-demand shader indexing and lazy loading of compatible shader metadata.
-- **[JICA98/Bachata-S4](https://github.com/JICA98/Bachata-S4)** and **[zenithblue-oss/shadps4-arm64](https://github.com/zenithblue-oss/shadps4-arm64)** — Mali/PanVK compatibility references, including descriptor-set fallbacks, image operations and shader resource handling.
-- **[ducvd89/Bloodborne-android-rebuild-tool](https://github.com/ducvd89/Bloodborne-android-rebuild-tool)** — original ARM64 AOT recompiler; the local compiler and native CPU backend in this release build on the adaptations used in [The Last of Us Remastered Android](https://github.com/erickmendes22/tlou-remastered-android).
-- **[JICA98/panvk-kbase-android](https://github.com/JICA98/panvk-kbase-android)**, **[MineGraph-bilibili/panvk-Android](https://github.com/MineGraph-bilibili/panvk-Android)** and **[JimVulkan/mali-panvk](https://github.com/JimVulkan/mali-panvk)** — PanVK driver development and bundled alternatives.
-- **StevenMXZ, WinNative-Emu and Mesa/Turnip contributors** — bundled drivers and their fixes.
+- From 0.2 onward, choose **About → Check for updates → Download and install**, or install the new APK over the current app.
+- Version 0.1 used a different signing key. Export saves before uninstalling it and installing the current release.
+- Use **Settings** to export and import saves. **Export logs** creates a separate archive of runtime logs.
 
-Further attribution is available in the [Bionic runtime notices](tools/android/bionic/NOTICE.txt) and the licenses of the included components.
+## Project
 
-## Support
+[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.24/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
 
-**YouTube:** [@daedalusemulator](https://www.youtube.com/@daedalusemulator)  
-**Issues and suggestions:** [GitHub Issues](https://github.com/erickmendes22/gow3_android_daedalus_fork/issues)
-
-When reporting a problem, include your device, driver, game version and logs exported by the app.
-
-## License
-
-**GNU GPL v2 or later.** See [LICENSE](LICENSE). Third-party components retain their respective licenses.
-
-No game files are distributed. This project is not affiliated with Sony Interactive Entertainment or Santa Monica Studio.
+This independent project is unaffiliated with Sony Interactive Entertainment and Santa Monica Studio. Third-party components retain their respective licenses.
