@@ -112,4 +112,33 @@ class Gow3IniTest {
         assertEquals("480p", Gow3Ini.read(file)["render_resolution"])
     }
 
+    @Test
+    fun retirePresetRestoresOnlySettingsStillOverridden() {
+        val file = File(tempDir(), "gow3.ini")
+        file.writeText("# game\nport_text_compat=1\nshow_fps=1\nrender_resolution=540p\n" +
+            "deferred_readback=0\nport_previous_deferred_readback=1\n" +
+            "stale_readback=0\nport_previous_stale_readback=0\n" +
+            "expand_video_arena=1\nport_previous_expand_video_arena=0\n" +
+            "ub2_texture_lod=1\nport_previous_ub2_texture_lod=0\n")
+        val before = file.readText()
+        val blocked = File(file.path + ".tmp")
+        assertTrue(blocked.mkdir())
+        assertFalse(Gow3Ini.retireTextPreset(file))
+        assertEquals(before, file.readText())
+        assertTrue(blocked.delete())
+        assertTrue(Gow3Ini.retireTextPreset(file))
+        val next = file.readText()
+        assertEquals("# game\nshow_fps=1\nrender_resolution=540p\ndeferred_readback=1\n" +
+            "stale_readback=0\nexpand_video_arena=0\nub2_texture_lod=1\n", next)
+        assertTrue(Gow3Ini.retireTextPreset(file))
+        assertEquals(next, file.readText())
+    }
+
+    @Test
+    fun inactivePresetNeverChangesCurrentValues() {
+        val file = File(tempDir(), "gow3.ini")
+        file.writeText("port_text_compat=0\nport_previous_deferred_readback=1\ndeferred_readback=0\n")
+        assertTrue(Gow3Ini.retireTextPreset(file))
+        assertEquals("deferred_readback=0\n", file.readText())
+    }
 }

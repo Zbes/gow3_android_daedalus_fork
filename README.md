@@ -1,6 +1,6 @@
 # God of War III - Android
 
-[Download 0.2 for ARM64](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.2/gow3-android-port-0.2.apk) · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.2)
+[Download 0.23 for ARM64](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.23/gow3-android-port-0.23.apk) · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.23)
 
 Android 11 or later on ARM64. This app uses the Bionic 3.0.0 runtime and requires your own game files. Credits and open-source notices are under **About**. English is the default. Choose **Settings → Language → 한국어** for Korean.
 
@@ -12,25 +12,33 @@ Select **Home → Graphics → LSFG 4.0** and restart the game. LSFG 3.1 remains
 
 This version compiles the [LSFG 4 engine](https://github.com/snoozeGG/LSFG4-Android/tree/ac113a07b09aa1e0e4563c6b886ca52319b7a6ce) and [adapter](tools/android/lsfg4) as a separate Vulkan library. Its source, notices and changes are pinned in the build script. The app calls it directly with Android hardware buffers. It uses host synchronization and fixed multipliers. The capture service, overlays, adaptive mode and touch injection from the standalone application are out of scope. Hardware validation is pending. No DLL or game assets are included.
 
-## Android 0.2
+## Android 0.23
 
-**Upgrading from 0.1 requires a fresh install.** Export any saves you need before uninstalling 0.1. Install the 0.2 APK and import the backup. Version 0.2 establishes the signing identity for future in-place updates.
+**Install directly over 0.2.** The package and signing certificate are unchanged. The legacy 0.1 test build uses a different key. Back up saves before removing 0.1.
+
+- Swipe in from the left to open the quick menu. Select with A / Cross and return with B / Circle. The new blue panels cover Android dialogs and the save picker.
+- The top row shows FPS, CPU, GPU, device RAM, battery temperature and estimated battery discharge power. It keeps manual placement and drag support. GPU usage depends on driver support. Headroom and clock readings have distinct labels. During external power or charging the strip shows connection status.
+- The old combined text and texture preset is retired. On first launch the app restores only settings still matching that preset.
+- Export logs from Settings for recent app process exit reasons, if available, and observations of presentation gaps. The app does not upload logs.
 
 - The new blue launcher uses Home, Patches, Settings and About. Intro and video skip controls were removed.
 - Android draws the save list with system fonts. Use the D-pad or left stick to select, A / Cross to confirm and B / Circle to cancel. Tap the highlighted slot to confirm, or tap Back to cancel. The runtime keeps all save file operations.
-- If Korean characters in game textures break up, try the optional **Text and texture compatibility** patch and restart. This changes readback and texture settings and can reduce performance. Disable it to restore your previous values.
+
 - The performance overlay shows the detected GPU model when available. It omits counters that the driver does not expose. The native audio buffer now copies contiguous blocks. Neither change guarantees a frame rate increase.
 - The current GSR2 option applies a spatial filter at the selected resolution. Temporal reconstruction and FSR are unavailable in this build.
 
-## 0.2 주요 변경 사항
+## 0.23 주요 변경 사항
+
+- **0.2 위에 바로 설치하세요.** 왼쪽 빠른 메뉴, 저장 목록, 앱에서 표시하는 게임 중 팝업을 파란색으로 통일했습니다. A / ✕는 선택, B / ○는 돌아가기입니다.
+- 상단 가로형 HUD에서 FPS, CPU, GPU, 메모리, 배터리 온도, 전력을 확인할 수 있습니다. HUD를 끌 때와 앱이 백그라운드로 갈 때는 측정을 중단합니다.
 
 - 저장 목록은 Android 글꼴을 사용합니다. 방향키나 왼쪽 스틱으로 고른 뒤 A(×)로 확인하고 B(○)로 취소합니다. 목록에서 선택된 칸을 터치하면 확인하고 뒤로 가기를 누르면 취소합니다.
-- 게임 안에서 글자 일부가 흩어져 보이면 **패치 → 글자 및 텍스처 호환 모드**를 켜고 게임을 다시 시작해 보세요. 성능이 떨어질 수 있습니다. 옵션을 끄면 기존 설정으로 복원됩니다.
+- 글자 및 텍스처 호환 모드를 제거했습니다. 0.2에서 켠 경우 이 모드가 바꾼 설정 중 이후에 직접 변경하지 않은 항목만 복원합니다.
 - **0.1에서 0.2로 이동할 때는 새로 설치해야 합니다.** 0.1에 저장 데이터가 있다면 먼저 내보내세요. 0.2부터는 동일한 서명키를 사용해 업데이트합니다.
 
 ## 설치 및 실행
 
-- GitHub Releases에서 **gow3-android-port-0.2.apk**를 받으세요. 패키지 ID는 `com.gow3.android.port`입니다. 백업이 있으면 **설정 → 세이브 가져오기**로 복구하세요.
+- GitHub Releases에서 **gow3-android-port-0.23.apk**를 받으세요. 패키지 ID는 `com.gow3.android.port`입니다. 백업이 있으면 **설정 → 세이브 가져오기**로 복구하세요.
 - 한국판은 `eboot.bin`이 있는 `CUSA01741` 폴더를 선택하세요. 업데이트 폴더는 별도로 선택합니다. 게임 자체의 언어 파일은 바뀌지 않습니다.
 - 첫 컴파일을 마친 후 **설정 → 게임 바로 실행**을 켜면 앱 아이콘에서 런처 화면을 건너뜁니다. 게임 중에는 왼쪽 가장자리 메뉴에서 **런처로 돌아가기**를 선택하세요.
 
@@ -38,7 +46,7 @@ This version compiles the [LSFG 4 engine](https://github.com/snoozeGG/LSFG4-Andr
 
 **정보 → 업데이트 확인**을 누르면 이 저장소의 최신 정식 릴리즈를 확인합니다. **다운로드 및 설치**를 선택한 뒤 Android에서 설치를 확인하세요. 설치 권한을 허용하는 화면이 열리면 이 앱에 대한 권한을 설정하고 앱으로 돌아와 **업데이트 설치**를 누르세요. APK 크기와 SHA-256, 패키지 이름, 버전, 서명이 일치해야 설치 화면이 열립니다. 게임과 세이브는 업데이트 대상에 포함되지 않습니다.
 
-For future releases increase both versionCode and versionName, use a numeric tag such as 0.3, and publish a signed `gow3-android-port-0.3.apk` asset with the same signing certificate. A fresh CI test signature cannot update the installed release.
+Future updates should use increasing numeric dot components (0.24 follows 0.23), a higher versionCode, the same signing certificate and the asset name matching the release tag.
 
 ## 외장 패드 진동
 
@@ -55,11 +63,15 @@ For future releases increase both versionCode and versionName, use a numeric tag
 
 - Android 13 이상에서 앱과 런타임이 공유 메모리를 사용할 수 있으면 버튼과 스틱 상태를 파일로 쓰고 읽는 과정을 생략합니다. 런타임이 연결을 확인하기 전에는 기존 입력 파일을 유지합니다.
 
+- CPU는 기기 전체 사용률을 우선 표시합니다. **게임**은 게임 프로세스의 CPU 사용률, **CLK**는 최대 클럭 대비 현재 클럭 비율입니다. RAM은 기기 총 메모리에서 사용 가능한 메모리를 뺀 값입니다. 배터리 온도는 °C, 방전 전력은 기기 전체의 전압과 순간 전류로 계산한 추정치입니다. 전원 연결 시에는 충전 또는 외부 전원 상태를 표시합니다.
+- 화면이 멈추면 복구 후 **설정 → 로그 내보내기**에서 ZIP을 저장하세요. 게임 프레임이나 상태 확인이 4초 이상 정체되면 `presentation-events.log`에 당시 메모리와 발열 상태가 기록될 수 있습니다. Android가 기록한 최근 앱 종료 사유는 내보낼 때 `android-exit-history.log`에 포함됩니다. 기록만으로 시스템 정지의 원인을 단정할 수 없습니다.
 - HUD에서 GPU 뒤의 %는 드라이버 사용률입니다. **여유**는 Android가 제공하는 가용 용량 추정치이고 **MHz**는 읽은 클럭입니다. 측정할 수 없으면 그 상태를 표시합니다.
 - 게임 중 23 오류가 나면 **설정 → 로그 내보내기**에서 ZIP을 저장하세요. `logs/last-exit-23.log`에 종료 기록과 직전 로그를 보관합니다. 원인을 확인할 때는 게임 파일 대신 해당 로그의 `STOP:` 줄과 당시 상황을 공유하세요.
 - Kishi HID 참고 자료는 [rumblebridge](https://github.com/Mokomis/rumblebridge), 모드 단축키는 [Razer 한국어 안내서](https://dl.razerzone.com/master-guides/KishiV3Pro/RazerKishiV3Pro-kr.pdf)에 있습니다.
 
 ## Build
+
+For this UI update, the release workflow verifies the public 0.2 APK hash and signing certificate, rebuilds the Android app and compares both ARM64 runtimes, libraries and assets byte for byte. The full native build remains available.
 
 The Android workflow checks the pinned [upstream runtime](https://github.com/erickmendes22/gow3_android_daedalus_fork/releases/tag/v3.0.0-daedalus-bionic) and the native ABI, runs the AOT and controller tests, verifies the APK and signs a temporary CI build for testing. Release signing is separate. Never put signing keys or player data in the repository.
 

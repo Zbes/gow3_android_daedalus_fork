@@ -46,7 +46,7 @@ internal object LaunchParams {
             groupRes = R.string.param_group_fps,
             options = listOf(LaunchOption("0", R.string.fps_left),
                 LaunchOption("4", R.string.fps_center),
-                LaunchOption("1", R.string.fps_right)), defaultValue = "1",
+                LaunchOption("1", R.string.fps_right)), defaultValue = "4",
         ),
         LaunchParam(
             key = "overlay_anchor_y", labelRes = R.string.param_fps_vertical,

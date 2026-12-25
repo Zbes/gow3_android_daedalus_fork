@@ -53,7 +53,7 @@ final class HudConfig {
     static HudConfig load(File file) {
         Map<String,String> m = readValues(file);
         return new HudConfig("1".equals(m.get(ENABLED)),
-                number(m.get(ANCHOR), 1), number(m.get(VERTICAL), 0), 0, 0,
+                number(m.get(ANCHOR), 4), number(m.get(VERTICAL), 0), 0, 0,
                 Integer.parseInt(FpsSelection.selected(m)));
     }
     static synchronized boolean update(File file, Map<String,String> changes) {

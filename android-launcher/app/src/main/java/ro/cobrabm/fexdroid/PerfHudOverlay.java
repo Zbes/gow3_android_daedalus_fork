@@ -3,11 +3,14 @@ package ro.cobrabm.fexdroid;
 import android.content.Context;
 import com.gow3.android.R;
 
-import android.content.SharedPreferences;
+import android.app.ActivityManager;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.BatteryManager;
+import android.os.SystemClock;
 import java.io.FileInputStream;
 import java.util.Properties;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
@@ -22,13 +25,8 @@ import android.view.View;
 
 import java.io.File;
 
-/**
- * 性能 HUD 悬浮层：横向单行文本
- * 「FPS 60 · GPU 42% · CPU 23%」画在半透明黑底圆角矩形上。FPS 来自 Gow3Present
- * 呈现帧计数器的 1 秒差分；GPU/CPU 占用由后台 HandlerThread 周期读系统计数文件，缺失时
- * 显示 N/A。拖动只消费落在 HUD 边界内的触摸，其余事件穿透到下层输入层。
- * 线程边界（design D6）：主线程只做 UI 与触摸，采样线程只做读数与差分；
- * Activity onDestroy 必须 {@link #release()}，保证无残留周期任务。
+/** One horizontal strip. All OS reads and sample formatting run on a
+ * low-priority worker. Drawing, pointer handling and layout run on the UI thread.
  */
 final class PerfHudOverlay extends View {
     /** 采样周期（约 1 秒，spec「按固定周期刷新」）。 */
@@ -40,18 +38,25 @@ final class PerfHudOverlay extends View {
     /** HUD 距屏幕边缘的默认留白与默认停靠边距（dp）。 */
     private static final float MARGIN_DP = 8f;
 
-    private final SharedPreferences prefs;
-    /** 位置校验/默认位置计算用的纯逻辑（design D4）。 */
     private final float marginPx;
+    private final ActivityManager memory;
+    private final ActivityManager.MemoryInfo info=new ActivityManager.MemoryInfo();
+    private final BatteryManager battery;
+    private final IntentFilter batteryState=new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
+    private long nextMemory;
+    private String memoryLong="—",memoryShort="—",temperature="—",drawPower="—";
 
     private final Paint pBg = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pText = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private final Paint pSep = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
-    private final float textPx, padPx, lineH, cornerPx, gapPx, sepW;
+    private final float cornerPx;
+    private final String[] captions;
+    private final String[] readings={"—","—","—","—","—","—"};
+    private final float[] columns=new float[6];
+    private float scale=1f, graphWidth, space;
+    private String compactMemory="—",compactGpu="—",compactFps="—";
     /** 最近一次绘制出的 HUD 矩形（视图坐标系）：触摸命中与拖动夹紧都用它。 */
     private final RectF hudRect = new RectF();
-    /** 横向单行的基线（pad + 行高的视觉居中偏移）。 */
-    private final float baseline;
 
     // ---- 采样快照：采样线程写、主线程读，volatile 保证可见性（design D6，不持锁绘制） ----
     private volatile int snapFps = 0;
@@ -93,7 +98,7 @@ final class PerfHudOverlay extends View {
     }
     private float hudX, hudY;          // Position is derived from the anchor and actual measured HUD size.
     private final float density = getResources().getDisplayMetrics().density;
-    private int anchor = 1, vertical = 0;
+    private int anchor = 4, vertical = 0;
     private boolean dragging;
     private float grabDx, grabDy;
 
@@ -106,32 +111,28 @@ final class PerfHudOverlay extends View {
     PerfHudOverlay(Context context) {
         super(context);
         this.context = context;
-        this.prefs = context.getSharedPreferences("gow3", Context.MODE_PRIVATE);
-        float density = context.getResources().getDisplayMetrics().density;
-        marginPx = MARGIN_DP * density;
-        textPx = 12f * density;      // 与抽屉摘要文本（12sp）一致的字号
-        padPx = 8f * density;
-        lineH = textPx * 1.35f;
-        cornerPx = 7f * density;
-        number.setTextSize(18f*density);
-        number.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        number.setColor(0xffffffff);
-        label.setTextSize(10f*density);
-        label.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        label.setColor(0xff87dfff);
-        line.setColor(0xff62e4ff);
+        memory=context.getSystemService(ActivityManager.class);
+        battery=context.getSystemService(BatteryManager.class);
+        marginPx=MARGIN_DP*density;
+        cornerPx=7*density;
+        captions=new String[]{"FPS","CPU","GPU","RAM",context.getString(R.string.hud_battery),
+            context.getString(R.string.hud_power)};
+        Typeface medium=Typeface.create("sans-serif-medium",Typeface.NORMAL);
+        number.setTextSize(17*density);
+        number.setTypeface(medium);
+        number.setColor(0xff7bffcf);
+        label.setTextSize(11*density);
+        label.setTypeface(medium);
+        label.setColor(0xff8cdeff);
+        line.setColor(0xff6ff5d0);
         line.setStyle(Paint.Style.STROKE);
         line.setStrokeCap(Paint.Cap.ROUND);
         line.setStrokeWidth(1.5f*density);
-        gapPx = padPx;               // 段间距
-        pBg.setColor(0xe0071b39);
-        pText.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        pText.setTextSize(textPx);
-        pSep.setTypeface(Typeface.MONOSPACE);
-        pSep.setTextSize(textPx);
-        pSep.setColor(0xff8e9097);   // 分隔点用抽屉摘要的灰色
-        sepW = pSep.measureText(" · ");
-        baseline = padPx + lineH * 0.78f; // 手工基线：视觉上垂直居中
+        pBg.setColor(0xe6071b38);
+        pText.setTypeface(medium);
+        pText.setTextSize(14*density);
+        pText.setColor(0xfff5fbff);
+        pSep.setColor(0x5684caff);
         uiHandler = new Handler(Looper.getMainLooper());
         setElevation(density * 2f); // 盖在 SurfaceView 之上，仍低于抽屉（drawer 有 16dp elevation）
     }
@@ -154,9 +155,12 @@ final class PerfHudOverlay extends View {
         sampler = new HandlerThread("perf-hud", Process.THREAD_PRIORITY_BACKGROUND);
         sampler.start();
         samplerHandler = new Handler(sampler.getLooper());
-        lastSampleNanos=0; lastFrames=-1;
         samples=cursor=0;
-        samplerHandler.post(this::tick);
+        samplerHandler.post(() -> {
+            lastSampleNanos=0; lastFrames=-1; nextMemory=0;
+            prevCpuSys=null; prevGameTicks=-1;
+            tick();
+        });
     }
 
     /** 停止采样并退出采样线程；Activity 销毁时必须调用（spec「退出游戏停止采样」）。 */
@@ -175,13 +179,21 @@ final class PerfHudOverlay extends View {
         Handler owner=samplerHandler;
         if (running && owner!=null && owner.getLooper()==Looper.myLooper()) {
             try { sampleFps(); } catch (Throwable ignored) {}
-            try { sampleCpu(); } catch (Throwable ignored) {}
-            try { sampleGpu(); } catch (Throwable ignored) {}
+            try { sampleCpu(); } catch (RuntimeException ignored) { snapCpu=null; }
+            try { sampleGpu(); } catch (RuntimeException ignored) { snapGpu=null; }
+            sampleDevice();
             if (running && owner==samplerHandler) {
                 final int sample=snapFps;
                 final boolean valid=lastSampleNanos>0 && sample>0;
+                String rate=rateText(), cpu=cpuText(), gpu=gpuText();
+                String shortRate=rate.contains(" LSFG ") ? rate.substring(0,rate.indexOf(" LSFG ")) : rate;
+                String shortGpu=snapGpu!=null ? snapGpu : gpu;
+                String ram=memoryLong,brief=memoryShort,temp=temperature,power=drawPower;
                 uiHandler.post(() -> {
                     if (!running || owner!=samplerHandler) return;
+                    readings[0]=rate; readings[1]=cpu; readings[2]=gpu;
+                    readings[3]=ram; readings[4]=temp; readings[5]=power;
+                    compactMemory=brief; compactGpu=shortGpu; compactFps=shortRate;
                     if (valid || samples>0) {
                         history[cursor]=Math.max(0,sample);
                         cursor=(cursor+1)%history.length;
@@ -194,10 +206,32 @@ final class PerfHudOverlay extends View {
         }
     }
 
-    /** 帧率段文本：帧生成生效时为「源→上屏 LSFG Nx」，否则单一帧率。 */
-    private String fpsText() {
-        String seg = snapFpsSegment;
-        return seg != null ? "FPS " + seg : "FPS " + snapFps;
+    private void sampleDevice() {
+        long now=SystemClock.elapsedRealtime();
+        if (now>=nextMemory) {
+            nextMemory=now+3000;
+            try {
+                memory.getMemoryInfo(info);
+                memoryLong=PerfHudMetrics.memory(info.totalMem,info.availMem,false);
+                memoryShort=PerfHudMetrics.memory(info.totalMem,info.availMem,true);
+            } catch (RuntimeException ignored) { memoryLong=memoryShort="—"; }
+        }
+        temperature=drawPower="—";
+        try {
+            // A sticky query registers no receiver. Sample only while the HUD is visible.
+            Intent state=context.registerReceiver(null,batteryState);
+            if (state==null || !state.getBooleanExtra(BatteryManager.EXTRA_PRESENT,true)) return;
+            temperature=PerfHudMetrics.batteryTemperature(state.getIntExtra(
+                BatteryManager.EXTRA_TEMPERATURE,Integer.MIN_VALUE));
+            int plugged=state.getIntExtra(BatteryManager.EXTRA_PLUGGED,-1);
+            int status=state.getIntExtra(BatteryManager.EXTRA_STATUS,BatteryManager.BATTERY_STATUS_UNKNOWN);
+            if (plugged<0) return;
+            boolean charging=status==BatteryManager.BATTERY_STATUS_CHARGING;
+            int ua=plugged!=0 || charging || battery==null ? Integer.MIN_VALUE :
+                battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
+            drawPower=PerfHudMetrics.power(ua,state.getIntExtra(BatteryManager.EXTRA_VOLTAGE,-1),
+                plugged!=0,charging,context.getString(R.string.hud_connected),context.getString(R.string.hud_charging));
+        } catch (RuntimeException ignored) { /* keep any independent measurement */ }
     }
 
     /** Atomic native presenter telemetry: source/presented FPS and actual 2x/3x/4x. */
@@ -242,7 +276,7 @@ final class PerfHudOverlay extends View {
      * 频率比值估算。每级失败只影响本级，不允许抛出中断采样循环。
      */
     private void sampleCpu() {
-        boolean frequencyEstimate=false;
+        String source="";
         int usage = PerfHudMetrics.INVALID;
         long now = System.nanoTime();
         long[] sys = PerfHudMetrics.cpuTotals(PerfHudMetrics.readFirstLine("/proc/stat"));
@@ -258,17 +292,18 @@ final class PerfHudOverlay extends View {
                     : null;
             if (f != null) {
                 usage = PerfHudMetrics.processCpuUsage(prevGameTicks, f[1], prevGameNanos, now, cores);
+                source=context.getString(R.string.hud_game)+" ";
                 prevGameTicks = f[1];
                 prevGameNanos = now;
             } else {
                 prevGameTicks = -1;
-                frequencyEstimate=true;
+                source="CLK ";
                 usage = PerfHudMetrics.cpuFreqLoad(
                         readFreqs("/sys/devices/system/cpu/cpu%d/cpufreq/scaling_cur_freq"),
                         readFreqs("/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq"));
             }
         }
-        snapCpu = usage >= 0 ? (frequencyEstimate ? "CLK " : "") + usage + "%" : null;
+        snapCpu = usage >= 0 ? source + usage + "%" : null;
     }
 
     /** 逐核读一个 cpufreq 文件；读不到的核记 0，cpuFreqLoad 会自动跳过。 */
@@ -394,11 +429,49 @@ final class PerfHudOverlay extends View {
     private String cpuText() { return snapCpu!=null ? snapCpu : "—"; }
     private String rateText() { return snapFpsSegment==null ? String.valueOf(snapFps) : snapFpsSegment; }
 
+    private boolean compact;
+    private String value(int i) {
+        if (compact) {
+            if (i==0) return compactFps;
+            if (i==2) return compactGpu;
+            if (i==3) return compactMemory;
+        }
+        return readings[i];
+    }
+
+    private float measureStrip() {
+        float width=space*2;
+        for (int i=0;i<readings.length;i++) {
+            float valueWidth=(i==0?number:pText).measureText(value(i));
+            // Reserve room for small fluctuations to avoid moving the whole strip.
+            if (i==0) valueWidth=Math.max(valueWidth,number.measureText("100"));
+            if (i==1 || i==2) valueWidth=Math.max(valueWidth,pText.measureText("100%"));
+            if (i==5) valueWidth=Math.max(valueWidth,pText.measureText("≈10.0 W"));
+            columns[i]=label.measureText(captions[i])+5*density+valueWidth+(i==0?graphWidth:0);
+            width+=columns[i]+(i==0?0:2*space);
+        }
+        return width;
+    }
+
     private void updateMetrics() {
-        float metric=Math.max(pText.measureText(gpuText()),pText.measureText(cpuText()));
-        float width=Math.max(177*density,Math.max(number.measureText(rateText())+100*density,metric+55*density));
         float available=Math.max(1,getWidth()-2*marginPx);
-        hudRect.set(0,0,Math.min(available,width),76*density);
+        space=11*density;
+        graphWidth=58*density;
+        compact=false;
+        float width=measureStrip();
+        if (width>available) {
+            compact=true;
+            space=7*density;
+            graphWidth=40*density;
+            width=measureStrip();
+        }
+        if (width>available) {
+            graphWidth=0;
+            space=5*density;
+            width=measureStrip();
+        }
+        scale=Math.min(1f,available/width);
+        hudRect.set(0,0,width*scale,34*density*scale);
     }
     private void alignToAnchor() {
         final float w = hudRect.width(), h = hudRect.height();
@@ -458,33 +531,33 @@ final class PerfHudOverlay extends View {
         updateMetrics();
         if (!dragging) alignToAnchor(); // Recalculate whenever LSFG changes text width.
         c.save();
-        c.translate(hudX, hudY);
-        c.drawRoundRect(hudRect, cornerPx, cornerPx, pBg);
-        final float d=density, end=hudRect.width()-padPx, left=40*d;
-        c.clipRect(0,0,hudRect.width(),hudRect.height());
-        c.drawText("FPS",padPx,21*d,label);
-        String fps=rateText();
-        c.drawText(fps,left,22*d,number);
-        float graphStart=left+number.measureText(fps)+9*d;
-        if(samples>1 && end>graphStart+10*d) {
-            int ceiling=30;
-            for(int i=0;i<samples;i++)ceiling=Math.max(ceiling,history[i]);
-            trace.reset();
-            for(int i=0;i<samples;i++) {
-                int v=history[(cursor+history.length-samples+i)%history.length];
-                float x=end-(samples-1-i)*(end-graphStart)/(history.length-1);
-                float y=(24-15f*v/ceiling)*d;
-                if(i==0)trace.moveTo(x,y); else trace.lineTo(x,y);
+        c.translate(hudX,hudY);
+        c.drawRoundRect(hudRect,cornerPx,cornerPx,pBg);
+        c.scale(scale,scale);
+        final float d=density;
+        float x=space;
+        for (int i=0;i<readings.length;i++) {
+            if (i>0) {
+                c.drawRect(x+space,9*d,x+space+d,25*d,pSep);
+                x+=2*space;
             }
-            c.drawPath(trace,line);
+            c.drawText(captions[i],x,21*d,label);
+            float start=x+label.measureText(captions[i])+5*d;
+            c.drawText(value(i),start,i==0?23*d:22*d,i==0?number:pText);
+            x+=columns[i];
+            if (i==0 && graphWidth>0 && samples>1) {
+                int ceiling=30;
+                for(int j=0;j<samples;j++) ceiling=Math.max(ceiling,history[j]);
+                trace.rewind();
+                for(int j=0;j<samples;j++) {
+                    int v=history[(cursor+history.length-samples+j)%history.length];
+                    float gx=x-(samples-1-j)*(graphWidth-8*d)/(history.length-1);
+                    float gy=(24-14f*v/ceiling)*d;
+                    if (j==0) trace.moveTo(gx,gy); else trace.lineTo(gx,gy);
+                }
+                c.drawPath(trace,line);
+            }
         }
-        pSep.setColor(0x405bb1ed);
-        c.drawRect(padPx,30*d,end,31*d,pSep);
-        pText.setColor(0xffedf6ff);
-        c.drawText("GPU",padPx,48*d,label);
-        c.drawText("CPU",padPx,65*d,label);
-        c.drawText(gpuText(),left,48*d,pText);
-        c.drawText(cpuText(),left,65*d,pText);
         c.restore();
     }
 
@@ -505,10 +578,10 @@ final class PerfHudOverlay extends View {
                 if (!dragging) return false;
                 dragging = false;
                 // Dragging snaps to one of the nine user-requested anchor points.
-                float centerX = hudX + hudRect.width() * 0.5f;
+                float travel=getWidth()-hudRect.width()-2*marginPx;
+                float centerX = travel>density ? (hudX-marginPx)/travel : 0.5f;
                 float centerY = hudY + hudRect.height() * 0.5f;
-                anchor = centerX < getWidth() / 3f ? 0
-                        : centerX > getWidth() * 2f / 3f ? 1 : 4;
+                anchor = centerX < 1f/3f ? 0 : centerX > 2f/3f ? 1 : 4;
                 vertical = centerY < getHeight() / 3f ? 0
                         : centerY > getHeight() * 2f / 3f ? 2 : 1;
                 java.util.Map<String,String> changed = new java.util.LinkedHashMap<>();
@@ -522,6 +595,7 @@ final class PerfHudOverlay extends View {
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 dragging = false;
+                invalidate();
                 return true;
             default:
                 return dragging;

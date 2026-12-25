@@ -34,6 +34,10 @@ final class PerfHudMetrics {
         "/sys/class/kgsl/kgsl-3d0/gpu_busy_percent",
         "/sys/class/kgsl/kgsl-3d0/gpu_load",
         "/sys/class/devfreq/3d00000.qcom,kgsl-3d0/load",
+        "/sys/class/devfreq/3d00000.qcom,kgsl-3d0/gpu_load",
+        "/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/devfreq/3d00000.qcom,kgsl-3d0/load",
+        "/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/devfreq/3d00000.qcom,kgsl-3d0/gpu_load",
+        "/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/devfreq/3d00000.qcom,kgsl-3d0/gpu_busy_percentage",
         "/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/kgsl/kgsl-3d0/gpubusy",
         "/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/kgsl/kgsl-3d0/gpu_busy_percentage",
         "/sys/class/misc/mali0/device/utilisation",
@@ -110,6 +114,33 @@ final class PerfHudMetrics {
             return value>=0 && value<=100 ? (int)Math.round(value) : INVALID;
         } catch (NumberFormatException e) { return INVALID; }
     }
+    /** RAM used by the whole device. Android counts reclaimable memory as available. */
+    static String memory(long total,long available,boolean compact) {
+        if (total<=0 || available<0 || available>total) return "—";
+        long used=total-available;
+        String percent=Math.round(used*100.0/total)+"%";
+        if (compact) return percent;
+        return percent+String.format(Locale.ROOT,"  %.1f/%.1f GiB",used/1073741824.0,total/1073741824.0);
+    }
+
+    static String batteryTemperature(int tenths) {
+        if (tenths < -500 || tenths > 1200) return "—";
+        return String.format(Locale.ROOT,"%.1f°C",tenths/10.0);
+    }
+
+    // Net battery current in microamps times millivolts gives nanowatts.
+    // USB power, idle charging, and reversed or missing readings cannot
+    // measure total device consumption. Never report them as zero watts.
+    static String power(int microamps,int millivolts,boolean plugged,boolean charging,
+                        String external,String charge) {
+        if (charging) return charge;
+        if (plugged) return external;
+        if (microamps>=0 || microamps==Integer.MIN_VALUE || millivolts<2000 || millivolts>20000)
+            return "—";
+        double watts=-(double)microamps*millivolts/1_000_000_000.0;
+        return watts>=0.05 && watts<=200.0 ? String.format(Locale.ROOT,"≈%.1f W",watts) : "—";
+    }
+
     static int validHeadroom(float value) {
         return value>=0 && value<=100 ? Math.round(value) : INVALID;
     }

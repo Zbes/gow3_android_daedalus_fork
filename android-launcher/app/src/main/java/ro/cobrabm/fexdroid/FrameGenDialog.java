@@ -108,13 +108,13 @@ final class FrameGenDialog {
         else note(box,"Native Bloodframe · directly adapted from Bloodborne Android. "
            +"Generated frames are inserted between real game frames, using shaders in your own Lossless.dll.",0.85f);
         TextView hdr=note(box,"Frame generation",1f);
-        hdr.setTypeface(Typeface.DEFAULT,Typeface.BOLD); hdr.setTextSize(16);
+        hdr.setTextColor(ConsoleUi.ICE); hdr.setTypeface(Typeface.DEFAULT,Typeface.BOLD); hdr.setTextSize(16);
         RadioGroup mult=new RadioGroup(activity);
         int which=0;
         for(int i=0;i<VALUES.length;i++) if(VALUES[i].equals(String.valueOf(requested))) which=i;
         for(int i=0;i<NAMES.length;i++) {
             RadioButton b=new RadioButton(activity); b.setId(View.generateViewId());
-            b.setText(UiText.get(activity,NAMES[i])); b.setTextSize(15); mult.addView(b);
+            b.setText(UiText.get(activity,NAMES[i])); b.setTextSize(15); b.setMinHeight(dp(42)); mult.addView(b);
             if(i==which) mult.check(b.getId());
         }
         box.addView(mult);
@@ -150,7 +150,7 @@ final class FrameGenDialog {
         };
         mult.setOnCheckedChangeListener((g,id)->enabled.run());enabled.run();
         ScrollView scroll=new ScrollView(activity);scroll.addView(box);
-        new AlertDialog.Builder(activity).setTitle(model4?activity.getString(com.gow3.android.R.string.model4_title):UiText.get(activity,"Bloodframe · Native frame generation"))
+        ConsoleUi.dialog(activity).setTitle(model4?activity.getString(com.gow3.android.R.string.model4_title):UiText.get(activity,"Bloodframe · Native frame generation"))
           .setView(scroll).setNegativeButton(UiText.get(activity,"Cancel"),null)
           .setPositiveButton(UiText.get(activity,"Apply live"),(dialog,ignored)->{
             int value=Integer.parseInt(VALUES[selected(mult)]);

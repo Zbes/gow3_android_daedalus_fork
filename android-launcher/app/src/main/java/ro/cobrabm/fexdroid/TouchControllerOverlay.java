@@ -308,7 +308,7 @@ final class TouchControllerOverlay extends View {
         PointF p=center(name);
         c.save();c.scale(size(name),size(name),p.x,p.y);
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(name.equals(dragged) ? 0xffe8dfc9 : pressed.contains(name) ? 0xaae8dfc9 : 0x4230394c);
+        paint.setColor(name.equals(dragged) ? 0xff158ddd : pressed.contains(name) ? 0xb00b79cf : 0x58062959);
         c.drawCircle(p.x,p.y,r,paint);
         paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(3); paint.setColor(accent);
         c.drawCircle(p.x,p.y,r,paint);
@@ -325,9 +325,9 @@ final class TouchControllerOverlay extends View {
         boolean lit=pressed.contains(name) ||
             (name.equals("touchpad") && pressed.contains("touchpad_right"));
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(name.equals(dragged) ? 0xffe8dfc9 : lit ? 0xaae8dfc9 : 0x4230394c);
+        paint.setColor(name.equals(dragged) ? 0xff158ddd : lit ? 0xb00b79cf : 0x58062959);
         c.drawRoundRect(p.x-width/2,p.y-25,p.x+width/2,p.y+25,14,14,paint);
-        paint.setStyle(Paint.Style.STROKE); paint.setColor(0xbbc6ad76); paint.setStrokeWidth(2);
+        paint.setStyle(Paint.Style.STROKE); paint.setColor(0xd68de6ff); paint.setStrokeWidth(2);
         c.drawRoundRect(p.x-width/2,p.y-25,p.x+width/2,p.y+25,14,14,paint);
         paint.setStyle(Paint.Style.FILL); paint.setTypeface(Typeface.DEFAULT_BOLD);
         paint.setTextSize(19); paint.setTextAlign(Paint.Align.CENTER);
@@ -344,14 +344,14 @@ final class TouchControllerOverlay extends View {
         c.save();c.scale(s,s,p.x,p.y);
         boolean down=pressed.contains(name) || (name.equals("rage") && pressed.contains("l3") && pressed.contains("r3"));
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(name.equals(dragged) ? 0xaae2a46d : down ? 0xaab32a22 : 0x70140912);
+        paint.setColor(name.equals(dragged) ? 0xc607a4d8 : down ? 0xd30073c8 : 0x8606234d);
         c.drawCircle(p.x,p.y,radius,paint);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(name.equals("r2") ? 3f : 1.8f);
-        paint.setColor(down ? 0xffffd5a2 : 0xccdbac7c);
+        paint.setColor(down ? 0xffffffff : 0xdc8de6ff);
         c.drawCircle(p.x,p.y,radius,paint);
         c.save();c.translate(p.x,p.y);
-        paint.setColor(0xffe8d2bb);
+        paint.setColor(0xffebf6ff);
         paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(3f);
         Bitmap icon=actionIcons.get(name);
         if (icon!=null) {
@@ -382,9 +382,9 @@ final class TouchControllerOverlay extends View {
         boolean active=false;
         for(int i=0;i<controls.size();i++) if(name.equals(controls.valueAt(i))) active=true;
         c.save();c.scale(s,s,p.x,p.y);
-        paint.setStyle(Paint.Style.STROKE);paint.setColor(0x88dbac7c);
+        paint.setStyle(Paint.Style.STROKE);paint.setColor(0xa585dcff);
         paint.setStrokeWidth(2f);c.drawCircle(p.x,p.y,66,paint);
-        paint.setStyle(Paint.Style.FILL);paint.setColor(0x66b83d27);
+        paint.setStyle(Paint.Style.FILL);paint.setColor(0x96006ac4);
         {
             float x=p.x,y=p.y;
             for(int i=0;i<controls.size();i++)if(name.equals(controls.valueAt(i))) {
@@ -413,17 +413,17 @@ final class TouchControllerOverlay extends View {
         c.save();c.translate(p.x,p.y);c.scale(s,s);
         RectF rim=new RectF(-54,-38,54,38);
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor("rightstick".equals(dragged) ? 0xaae2a46d : 0x70140912);c.drawOval(rim,paint);
-        paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.8f);paint.setColor(0xccdbac7c);
+        paint.setColor("rightstick".equals(dragged) ? 0xc607a4d8 : 0x8606234d);c.drawOval(rim,paint);
+        paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.8f);paint.setColor(0xdc8de6ff);
         c.drawOval(rim,paint);
-        paint.setColor(0xffe8d2bb);paint.setStrokeWidth(2);
+        paint.setColor(0xffebf6ff);paint.setStrokeWidth(2);
         c.drawLine(-49,0,-45,0,paint);c.drawLine(45,0,49,0,paint);
         c.drawLine(0,-33,0,-29,paint);c.drawLine(0,29,0,33,paint);
         if(active && Math.hypot(nx,ny)>.05) {
-            paint.setColor(0xffefbd67);paint.setStrokeWidth(2.3f);
+            paint.setColor(0xff8de6ff);paint.setStrokeWidth(2.3f);
             c.drawLine(0,0,indicator[0],indicator[1],paint);
             c.drawArc(rim,(float)Math.toDegrees(Math.atan2(ny,nx))-22,44,false,paint);
-            paint.setStyle(Paint.Style.FILL);paint.setColor(0x99efbd67);c.drawCircle(0,0,2.5f,paint);
+            paint.setStyle(Paint.Style.FILL);paint.setColor(0xbb8de6ff);c.drawCircle(0,0,2.5f,paint);
         }
         Bitmap icon=actionIcons.get("dodge");
         if(icon!=null) {
@@ -479,10 +479,10 @@ final class TouchControllerOverlay extends View {
             gowAction(c,"touchpad","",27);
         }
         if (modal || editing || weaponsOpen) {
-        circle(c,"up",25,"▲",0xffc6ad76);
-        circle(c,"left",25,"◀",0xffc6ad76);
-        circle(c,"right",25,"▶",0xffc6ad76);
-        circle(c,"down",25,"▼",0xffc6ad76);
+        circle(c,"up",25,"▲",0xff9ce7ff);
+        circle(c,"left",25,"◀",0xff9ce7ff);
+        circle(c,"right",25,"▶",0xff9ce7ff);
+        circle(c,"down",25,"▼",0xff9ce7ff);
         }
         if (!modal || editing) {
             gowAction(c,"triangle","△",33);
@@ -496,11 +496,11 @@ final class TouchControllerOverlay extends View {
         }
         }
         if (editing) {
-            paint.setStyle(Paint.Style.FILL);paint.setColor(0xdd15171d);
+            paint.setStyle(Paint.Style.FILL);paint.setColor(0xf204326d);
             float doneX=getWidth()/scale()/2;
             c.drawRoundRect(doneX-92,6,doneX+92,64,13,13,paint);
             paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(2);
-            paint.setColor(0xffc6ad76);c.drawRoundRect(doneX-92,6,doneX+92,64,13,13,paint);
+            paint.setColor(0xff9ce7ff);c.drawRoundRect(doneX-92,6,doneX+92,64,13,13,paint);
             paint.setStyle(Paint.Style.FILL);paint.setTextSize(19);
             paint.setTextAlign(Paint.Align.CENTER);
             c.drawText(UiText.get(getContext(),"DONE"),doneX,35-(paint.ascent()+paint.descent())/2,paint);

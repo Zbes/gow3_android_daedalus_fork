@@ -1,7 +1,7 @@
-name: Prepare Android 0.2 for offline release signing
+name: Prepare Android 0.23 for offline release signing
 on:
   push:
-    branches: [lsfg4-arm64]
+    branches: [build-port-0.23]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
           cache: gradle
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-36 platforms;android-37.0 build-tools;36.0.0 ndk;29.0.14206865'
+          packages: 'platforms;android-36 platforms;android-37.0 build-tools;36.0.0'
       - name: Check regional AOT, cache validation and Android controls
         run: |
           set -euo pipefail
@@ -43,55 +43,19 @@ jobs:
           javac -d /tmp/rumble-tests android-launcher/app/src/main/java/ro/cobrabm/fexdroid/KishiFrame.java tests/KishiFrameTest.java
           java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.KishiFrameTest
           drv=android-launcher/app/src/main/java/ro/cobrabm/fexdroid
-          javac -d /tmp/rumble-tests "$drv"/{WiredXbox,PerfHudMetrics,GameExitLog}.java tests/UsbAndHudTest.java
+          javac -d /tmp/rumble-tests "$drv"/{WiredXbox,PerfHudMetrics,GameExitLog,FrameWatch}.java tests/UsbAndHudTest.java
           java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.UsbAndHudTest
           javac -d /tmp/rumble-tests android-launcher/app/src/main/java/com/gow3/android/data/PortRelease.java tests/PortReleaseTest.java
           java -ea -cp /tmp/rumble-tests PortReleaseTest
-      - name: Verify original ARM64 release and prepare the toolchain
+      - name: Pin both ARM64 runtimes to the signed 0.2 build for this UI update
         run: |
           set -euo pipefail
-          git submodule update --init third_party/LibAtrac9
-          echo "GOW3_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
           mkdir -p out
-          curl -fLsS --retry 4 --max-time 240 'https://github.com/erickmendes22/gow3_android_daedalus_fork/releases/download/v3.0.0-daedalus-bionic/God-of-War-III-Daedalus-Fork-v3.0.0-bionic-arm64.apk' -o out/upstream.apk
-          echo '69d5bbcbdc41663a98ecfb5cc0dc081742f1a26263fad6692ce0a51d666bea2a  out/upstream.apk' | sha256sum -c -
-          python3 tools/android/bionic/validate_apk.py out/upstream.apk --dual-release --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt"
-      - uses: actions/cache@v4
-        id: native-deps
-        with:
-          path: .local-deps/android/bionic-prefix
-          key: bionic-ndk29-api30-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
-      - uses: actions/cache@v4
-        with:
-          path: .cache/lsfg4
-          key: lsfg4-arm64-29-${{ hashFiles('tools/android/lsfg4/build.sh') }}-${{ github.sha }}
-          restore-keys: |
-            lsfg4-arm64-29-${{ hashFiles('tools/android/lsfg4/build.sh') }}-
-            lsfg4-arm64-29-
-      - name: Build experimental Vulkan model without a DLL or game
-        run: |
-          set -euo pipefail
-          export GOW3_NDK="$ANDROID_HOME/ndk/29.0.14206865"
-          sudo apt-get update -qq
-          sudo apt-get install -qy ccache ninja-build
-          bash tools/android/lsfg4/build.sh
-          python3 - <<'PY'
-          import tarfile,zipfile,io
-          z=zipfile.ZipFile('out/upstream.apk')
-          for p in ('runtime','runtime.mali'):
-              with tarfile.open(fileobj=io.BytesIO(z.read('assets/'+p+'.payload')),mode='r:gz') as t:
-                  code=t.extractfile("gow3port/run-bionic.sh").read().decode()
-                  print(p,[line for line in code.splitlines() if "GOW3_LSFG_LIB" in line])
-                  assert 'export GOW3_LSFG_LIB="$runtime/lib/libbloodframe.so"' in code
-          PY
-      - name: Build pinned Android dependencies
-        if: steps.native-deps.outputs.cache-hit != 'true'
-        run: bash tools/android/bionic/build_deps.sh
-      - uses: actions/cache/save@v4
-        if: steps.native-deps.outputs.cache-hit != 'true'
-        with:
-          path: .local-deps/android/bionic-prefix
-          key: bionic-ndk29-api30-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
+          curl -fsSL --retry 4 --max-time 240 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.2/gow3-android-port-0.2.apk' -o /tmp/prev.apk
+          echo '1edb35ec21cd1f9e37daded4dd3df251b620fd04031a455279394f8484114721  /tmp/prev.apk' | sha256sum -c -
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 30 --print-certs /tmp/prev.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574'
+          cp /tmp/prev.apk out/port-0.2.apk
+          echo "GOW3_UI_ONLY=1" >> "$GITHUB_ENV"
       - name: Build and test the APK
         run: bash tools/android/bionic/build_rumble.sh
       # Keep the disposable test APK on this runner only.
@@ -119,7 +83,7 @@ jobs:
             echo "REQUEST_ITEM=$item"
             sdk "$file" "out/$item.work.apk"
           done
-          grep -F "package: name='com.gow3.android.port' versionCode='2' versionName='0.2'" out/approval/port.id
+          grep -F "package: name='com.gow3.android.port' versionCode='23' versionName='0.23'" out/approval/port.id
           grep -F "package: name='com.gow3.android.port' versionCode='1' versionName='upgrade-check'" out/approval/fixture.id
           unzip -Z1 out/approval/fixture.bin
           test "$(unzip -Z1 out/approval/fixture.bin | grep -vE '^(AndroidManifest.xml|resources.arsc)$' | wc -l)" -eq 0

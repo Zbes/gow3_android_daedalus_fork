@@ -272,7 +272,7 @@
     <string name="settings_title">설정</string>
     <string name="settings_language_section">언어</string>
     <string name="settings_hud_section">HUD 및 조작</string>
-    <string name="settings_hud_label">성능 HUD · FPS / GPU / CPU</string>
+    <string name="settings_hud_label">성능 HUD · FPS, CPU, GPU, 메모리, 배터리 온도 및 전력</string>
     <string name="settings_hud_save_failed">HUD 설정을 저장할 수 없습니다.</string>
     <string name="settings_driver_section">Vulkan 드라이버</string>
     <string name="settings_saves_section">세이브 및 로그</string>
@@ -387,8 +387,6 @@
     <string name="deck_launch">게임 시작</string>
     <string name="deck_gpu">그래픽 프로세서</string>
     <string name="deck_gsr">GSR2 필터</string>
-    <string name="texture_safe">글자 및 텍스처 호환 모드</string>
-    <string name="texture_help">한글이나 텍스처가 깨질 때 켜세요. 재시작 후 그래픽 데이터를 동기화하고 기본 텍스처 LOD를 사용합니다. 프레임이 낮아질 수 있습니다. 끄면 이전 설정으로 돌아갑니다.</string>
     <string name="save_pick_load">게임 불러오기</string>
     <string name="save_pick_save">게임 저장</string>
     <string name="save_pick_new">새 저장</string>
@@ -397,4 +395,9 @@
     <string name="model4_name">LSFG 4.0 · 실험</string>
     <string name="model4_title">프레임 생성 (LSFG 4.0)</string>
     <string name="model4_hint">Steam Lossless Scaling 3.3 이상의 본인 DLL이 필요합니다. 모델 변경 후 게임을 재시작하세요. 첫 실행 때 셰이더를 준비합니다. 문제가 있으면 3.1로 돌아가세요.</string>
+    <string name="hud_charging">충전 중</string>
+    <string name="hud_connected">외부 전원</string>
+    <string name="hud_game">게임</string>
+    <string name="hud_battery">배터리</string>
+    <string name="hud_power">전력</string>
 </resources>
