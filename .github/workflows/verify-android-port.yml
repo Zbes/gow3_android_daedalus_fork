@@ -1,0 +1,16 @@
+name: Review Android VMA split and fixed remapping behavior
+on:
+  push:
+    branches: [verify-port-0.29]
+    paths: ['.github/workflows/verify-android-port.yml']
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tests/release/review_vma.py
