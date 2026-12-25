@@ -96,3 +96,7 @@ jobs:
           "$llvm/llvm-strip" --strip-unneeded out/bionic/lib/libgow3gpu.so
           readelf -dW out/bionic/lib/libgow3gpu.so | grep -E 'SONAME|NEEDED|RPATH'
           du -h out/bionic/lib/libgow3gpu.so
+      - name: Verify renderer ABI, driver commands and frame generation
+        run: |
+          set -euo pipefail
+          python3 tools/android/bionic/verify_renderer.py /tmp/prev.apk out/bionic/lib/libgow3gpu.so

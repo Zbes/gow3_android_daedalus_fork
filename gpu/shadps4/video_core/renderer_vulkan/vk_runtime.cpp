@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <boost/container/small_vector.hpp>
+#include <atomic>
+#include <cstdio>
+#include "video_core/renderer_vulkan/vk_port_layers.h"
 #include "gow3_toggles.h"
 #include "video_core/buffer_cache/buffer.h"
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
@@ -31,6 +34,22 @@ static vk::ImageType ConvertImageType(AmdGpu::ImageType type) noexcept {
     default:
         UNREACHABLE_MSG("Unexpected image type {}", u32(type));
     }
+}
+
+// Different array sizes are expected when merging single-slice render targets.
+// Report the actual subresource rather than assuming that every mismatch is a fault.
+static void TraceLayers(const char* op, const VideoCore::ImageInfo& src,
+                        const VideoCore::ImageInfo& dst, u32 src_base, u32 dst_base,
+                        u32 mip, u32 count) {
+    if (src.resources.layers == dst.resources.layers && count == src.resources.layers &&
+        !src_base && !dst_base) return;
+    static std::atomic_uint samples{0};
+    if (samples.load(std::memory_order_relaxed) >= 48 ||
+        samples.fetch_add(1, std::memory_order_relaxed) >= 48) return;
+    std::printf("PORT_TEXTURE op=%s src=%ux%u/%u format=%u dst=%ux%u/%u format=%u "
+                "base=%u->%u mip=%u layers=%u\n", op, src.size.width, src.size.height,
+                src.resources.layers, unsigned(src.pixel_format), dst.size.width, dst.size.height,
+                dst.resources.layers, unsigned(dst.pixel_format), src_base, dst_base, mip, count);
 }
 
 static std::pair<u32, u32> SanitizeCopyLayers(const VideoCore::ImageInfo& src_info,
@@ -357,6 +376,8 @@ void Runtime::CopyImage(VideoCore::Image* src, VideoCore::Image* dst) {
 
         const auto [src_layers, dst_layers] = SanitizeCopyLayers(src->info, dst->info, mip_d);
 
+        if (instance.UsesPortSync2() && src_is_2d && dst_is_2d)
+            TraceLayers("copy", src->info, dst->info, 0, 0, mip, src_layers);
         vk::ImageCopy region{};
         region.srcSubresource.aspectMask = src_aspect;
         region.srcSubresource.mipLevel = mip;
@@ -488,8 +509,16 @@ void Runtime::CopyMip(VideoCore::Image* src, VideoCore::Image* dst, u32 mip, u32
     ASSERT(mip_block_h == (src->info.size.height >> src_dim));
     ASSERT(mip_block_p == (src->info.pitch >> src_dim));
 
-    const auto [src_layers, dst_layers] =
+    auto [src_layers, dst_layers] =
         SanitizeCopyLayers(src->info, dst->info, src->info.size.depth);
+    if (instance.UsesPortSync2() && ConvertImageType(src->info.type) == vk::ImageType::e2D &&
+        ConvertImageType(dst->info.type) == vk::ImageType::e2D) {
+        src_layers = dst_layers = PortLayers::Shared(
+            {src->info.resources.layers, 0, src_layers},
+            {dst->info.resources.layers, slice, dst_layers});
+        TraceLayers("mip", src->info, dst->info, 0, slice, mip, src_layers);
+        if (!src_layers) return;
+    }
 
     const vk::ImageCopy image_copy{
         .srcSubresource{
@@ -611,6 +640,18 @@ void Runtime::CopyDepthStencil(VideoCore::Image* src, VideoCore::Image* dst,
 void Runtime::ResolveImage(VideoCore::Image* src, VideoCore::Image* dst,
                            const VideoCore::SubresourceRange& src_range,
                            const VideoCore::SubresourceRange& dst_range) {
+    auto [src_layers, dst_layers] = SanitizeCopyLayers(src->info, dst->info, 1);
+    const bool bounded = instance.UsesPortSync2() &&
+                         ConvertImageType(src->info.type) == vk::ImageType::e2D &&
+                         ConvertImageType(dst->info.type) == vk::ImageType::e2D;
+    if (bounded) {
+        src_layers = dst_layers = PortLayers::Shared(
+            {src->info.resources.layers, src_range.base.layer, src_range.extent.layers},
+            {dst->info.resources.layers, dst_range.base.layer, dst_range.extent.layers});
+        TraceLayers("resolve", src->info, dst->info, src_range.base.layer,
+                    dst_range.base.layer, dst_range.base.level, src_layers);
+        if (!src_layers) return;
+    }
     SetBackingSamples(dst, 1, false);
     scheduler.EndRendering();
 
@@ -627,7 +668,6 @@ void Runtime::ResolveImage(VideoCore::Image* src, VideoCore::Image* dst,
         FlushBarriers();
     }
 
-    const auto [src_layers, dst_layers] = SanitizeCopyLayers(src->info, dst->info, 1);
     if (!needs_resolve) {
         const vk::ImageCopy region = {
             .srcSubresource{

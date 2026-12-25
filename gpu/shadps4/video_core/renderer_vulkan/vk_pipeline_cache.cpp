@@ -376,7 +376,8 @@ std::vector<u8> PipelineCache::LoadDriverCache() {
         const auto key = fmt::format("{:x}-{:x}-{:x}-{:016x}", state.identity.vendor,
             state.identity.device, state.identity.driver, DriverCacheFile::Checksum(state.identity.uuid));
         state.directory = Common::FS::GetUserPath(Common::FS::PathType::CacheDir) /
-            Common::ElfInfo::Instance().GameSerial() / "driver-v1" / key;
+            Common::ElfInfo::Instance().GameSerial() /
+            (instance.UsesPortSync2() ? "driver-sync2-v1" : "driver-v1") / key;
         return DriverCacheFile::Load(state.File(0), state.identity);
     } catch (...) {
         driver_cache.reset();

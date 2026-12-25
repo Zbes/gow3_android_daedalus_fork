@@ -65,6 +65,8 @@ public:
         return physical_device;
     }
 
+    bool UsesPortSync2() const { return port_sync2; }
+
     /// Returns the Vulkan device
     vk::Device GetDevice() const {
         return *device;
@@ -560,6 +562,7 @@ private:
     vk::UniqueInstance instance;
     vk::PhysicalDevice physical_device;
     vk::UniqueDevice device;
+    bool port_sync2 = false;
     vk::PhysicalDeviceProperties properties;
     vk::PhysicalDeviceMemoryProperties memory_properties;
     vk::PhysicalDeviceVulkan11Properties vk11_props;

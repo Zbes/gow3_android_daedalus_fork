@@ -18,6 +18,8 @@
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
 
+#include "video_core/renderer_vulkan/vk_port_sync.h"
+
 #include <vk_mem_alloc.h>
 
 namespace Vulkan {
@@ -741,6 +743,21 @@ bool Instance::CreateDevice() {
     device = std::move(dev);
 
     VULKAN_HPP_DEFAULT_DISPATCHER.init(*device);
+#ifdef __ANDROID__
+    const char* requested_renderer = std::getenv("GOW3_PORT_RENDERER");
+    port_sync2 = PortSync::Enabled(requested_renderer, properties.apiVersion,
+                                   vk13_features.synchronization2,
+                                   VULKAN_HPP_DEFAULT_DISPATCHER.vkQueueSubmit2 != nullptr,
+                                   VULKAN_HPP_DEFAULT_DISPATCHER.vkCmdPipelineBarrier2 != nullptr);
+    if (requested_renderer) {
+        std::printf("PORT_RENDERER active=%s api=%u.%u sync2=%u submit2=%u barrier2=%u\n",
+                    port_sync2 ? "sync2" : "classic-fallback", VK_API_VERSION_MAJOR(properties.apiVersion),
+                    VK_API_VERSION_MINOR(properties.apiVersion), unsigned(vk13_features.synchronization2),
+                    unsigned(VULKAN_HPP_DEFAULT_DISPATCHER.vkQueueSubmit2 != nullptr),
+                    unsigned(VULKAN_HPP_DEFAULT_DISPATCHER.vkCmdPipelineBarrier2 != nullptr));
+        std::fflush(stdout);
+    }
+#endif
     if (ub2_vrs_2x2 && !VULKAN_HPP_DEFAULT_DISPATCHER.vkCmdSetFragmentShadingRateKHR) {
         ub2_vrs_2x2 = false;
         std::printf("UB2_VRS fallback=missing-device-command\n");

@@ -23,6 +23,7 @@
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/host_copy_wait.h"
+#include "video_core/renderer_vulkan/vk_port_sync.h"
 #include "gow3_threads.h"
 #include "video_core/renderer_vulkan/ub2_qcom_gpu_policy.h"
 
@@ -590,7 +591,9 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
 
     ImGui::Core::TextureManager::Submit();
     phase(5);
-    auto submit_result = instance.GetGraphicsQueue().submit(submit_info, info.fence);
+    const auto submit_result = instance.UsesPortSync2()
+        ? PortSync::Submit(instance.GetGraphicsQueue(), current_cmdbuf, info)
+        : instance.GetGraphicsQueue().submit(submit_info, info.fence);
     phase(6);
     ASSERT_MSG(submit_result != vk::Result::eErrorDeviceLost, "Device lost during submit");
 

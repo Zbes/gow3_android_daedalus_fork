@@ -14,6 +14,8 @@
 #include <miniz.h>
 
 #include <condition_variable>
+#include <cstdlib>
+#include <string_view>
 #include <functional>
 #include <future>
 #include <mutex>
@@ -94,6 +96,12 @@ void DataBase::Open(u8 uniform_buffer_level) {
 
     const auto& game_info = Common::ElfInfo::Instance();
     std::string cache_name{game_info.GameSerial()};
+#ifdef __ANDROID__
+    if (const char* selected = std::getenv("GOW3_PORT_RENDERER");
+        selected && std::string_view{selected} == "sync2") {
+        cache_name += "-sync2-v1";
+    }
+#endif
     if (uniform_buffer_level) {
         cache_name += "-ubo" + std::to_string(uniform_buffer_level);
     }

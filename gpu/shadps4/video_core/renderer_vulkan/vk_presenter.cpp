@@ -13,6 +13,7 @@
 #include "video_core/renderdoc.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
 #include "video_core/renderer_vulkan/vk_ahb_acquire_wait.h"
+#include "video_core/renderer_vulkan/vk_port_sync.h"
 #include "gow3_overlay.h"
 #include "gow3_settings.h"
 #include "gow3_graphics.h"
@@ -688,7 +689,7 @@ void Presenter::PresentLoadingFrame() {
     const auto release_queues = swapchain.ReleaseQueues();
     const auto barrier = [&](vk::ImageLayout from, vk::ImageLayout to, vk::AccessFlags src,
                              vk::AccessFlags dst) {
-        cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands,
+        PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eAllCommands,
                                vk::PipelineStageFlagBits::eAllCommands, {}, {}, {},
                                vk::ImageMemoryBarrier{
                                    .srcAccessMask = src,
@@ -834,7 +835,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
                 .subresourceRange = color_range,
             },
         };
-        cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands,
+        PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eAllCommands,
                                vk::PipelineStageFlagBits::eTransfer, vk::DependencyFlagBits::eByRegion,
                                {}, {}, pre_barriers);
         // A full-size blit overwrites the entire Android hardware buffer.
@@ -850,7 +851,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
                 .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
                 .dstAccessMask = vk::AccessFlagBits::eTransferWrite,
             };
-            cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+            PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eTransfer,
                                    vk::PipelineStageFlagBits::eTransfer,
                                    vk::DependencyFlagBits::eByRegion, clear_done, {}, {});
         }
@@ -885,7 +886,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
                 .subresourceRange = color_range,
             },
         };
-        cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+        PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eTransfer,
                                vk::PipelineStageFlagBits::eAllCommands,
                                vk::DependencyFlagBits::eByRegion, {}, {}, post_barriers);
         if (overlay) {
@@ -900,7 +901,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
                 .image = swapchain_image,
                 .subresourceRange = color_range,
             };
-            cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eColorAttachmentOutput,
+            PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eColorAttachmentOutput,
                                    vk::PipelineStageFlagBits::eBottomOfPipe,
                                    vk::DependencyFlagBits::eByRegion, {}, {}, to_present);
         }
@@ -1080,7 +1081,7 @@ bool Presenter::PresentWithLsfg(Frame* frame) {
                 .subresourceRange = color_range,
             },
         };
-        cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands,
+        PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eAllCommands,
                                vk::PipelineStageFlagBits::eTransfer,
                                vk::DependencyFlagBits::eByRegion, {}, {}, pre_barriers);
         cmdbuf.blitImage(output.image, vk::ImageLayout::eTransferSrcOptimal, dst,
@@ -1098,7 +1099,7 @@ bool Presenter::PresentWithLsfg(Frame* frame) {
             .image = dst,
             .subresourceRange = color_range,
         };
-        cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+        PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eTransfer,
                                vk::PipelineStageFlagBits::eBottomOfPipe,
                                vk::DependencyFlagBits::eByRegion, {}, {}, to_present);
         // Return the generated image to Bloodframe in GENERAL layout.
@@ -1115,7 +1116,7 @@ bool Presenter::PresentWithLsfg(Frame* frame) {
             .image = output.image,
             .subresourceRange = color_range,
         };
-        cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands,
+        PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eAllCommands,
                                vk::PipelineStageFlagBits::eBottomOfPipe,
                                vk::DependencyFlagBits::eByRegion, {}, {}, output_release);
         // 交付节奏：第一个生成帧立即上，后续生成帧按 spacing 依次拉开（真实帧最后）。
@@ -1191,7 +1192,7 @@ bool Presenter::PresentWithLsfg(Frame* frame) {
                 .subresourceRange = color_range,
             },
         };
-        cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands,
+        PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eAllCommands,
                                vk::PipelineStageFlagBits::eTransfer,
                                vk::DependencyFlagBits::eByRegion, {}, {}, pre_barriers);
         const vk::ClearColorValue black{std::array<float, 4>{0.0f, 0.0f, 0.0f, 1.0f}};
@@ -1200,7 +1201,7 @@ bool Presenter::PresentWithLsfg(Frame* frame) {
             .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
             .dstAccessMask = vk::AccessFlagBits::eTransferWrite,
         };
-        cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+        PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eTransfer,
                                vk::PipelineStageFlagBits::eTransfer,
                                vk::DependencyFlagBits::eByRegion, clear_done, {}, {});
         cmdbuf.blitImage(frame->image, vk::ImageLayout::eTransferSrcOptimal, dst,
@@ -1234,7 +1235,7 @@ bool Presenter::PresentWithLsfg(Frame* frame) {
                 .subresourceRange = color_range,
             },
         };
-        cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+        PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eTransfer,
                                vk::PipelineStageFlagBits::eAllCommands,
                                vk::DependencyFlagBits::eByRegion, {}, {}, post_barriers);
         if (overlay) {
@@ -1250,7 +1251,7 @@ bool Presenter::PresentWithLsfg(Frame* frame) {
                 .image = dst,
                 .subresourceRange = color_range,
             };
-            cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eColorAttachmentOutput,
+            PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eColorAttachmentOutput,
                                    vk::PipelineStageFlagBits::eBottomOfPipe,
                                    vk::DependencyFlagBits::eByRegion, {}, {}, to_present);
         } else {
@@ -1266,7 +1267,7 @@ bool Presenter::PresentWithLsfg(Frame* frame) {
                     .image = dst,
                     .subresourceRange = color_range,
                 };
-                cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands,
+                PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eAllCommands,
                                        vk::PipelineStageFlagBits::eAllCommands,
                                        vk::DependencyFlagBits::eByRegion, {}, {}, hand_over);
             }
