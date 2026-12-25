@@ -1,17 +1,16 @@
-name: Prepare Android 0.23 for offline release signing
+name: Verify signed Android 0.23 update
 on:
   push:
     branches: [build-port-0.23]
-  workflow_dispatch:
+    paths:
+      - '.github/workflows/lsfg4-arm64.yml'
+      - 'tools/android/release/verify_update.py'
 permissions:
   contents: read
 jobs:
-  apk:
+  verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      GOW3_JOBS: '4'
-      GOW3_UB2_NATIVE_ONLY: '1'
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,47 +18,16 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '25'
-          cache: gradle
+          java-version: '17'
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-36 platforms;android-37.0 build-tools;36.0.0'
-      - name: Check regional AOT, cache validation and Android controls
-        run: |
-          set -euo pipefail
-          for t in ub2_aot_local ub2_regional_patches ub2_native_only ub2_aot_launcher_gate gow3_dual_release gow3_release_ui android_requested_controls android_game_language gow3_fps_policy; do
-            python3 -m unittest discover -s tests -p "test_${t}.py"
-          done
-          cc -std=c11 -O2 -I. -Isrc -pthread tests/test_pad_bionic.c -o /tmp/test-pad
-          /tmp/test-pad
-          cc -std=c11 -O2 -Wall -Wextra -Werror -Isrc tests/test_save_picker.c -o /tmp/test-save
-          /tmp/test-save
-          cc -std=c11 -O2 -I. -Isrc -pthread tests/test_audio_blocks.c -o /tmp/test-blocks
-          /tmp/test-blocks
-          cc -std=c11 -O1 -I. -Isrc -pthread -fsanitize=address,undefined -fno-omit-frame-pointer tests/test_audio_blocks.c -o /tmp/test-blocks-safe
-          /tmp/test-blocks-safe --quick
-          cc -std=c11 -O2 -Itools/android/bionic/present tests/test_gow3_present_pacing.c -o /tmp/test-pacing
-          /tmp/test-pacing
-          javac -d /tmp/rumble-tests android-launcher/app/src/main/java/ro/cobrabm/fexdroid/KishiFrame.java tests/KishiFrameTest.java
-          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.KishiFrameTest
-          drv=android-launcher/app/src/main/java/ro/cobrabm/fexdroid
-          javac -d /tmp/rumble-tests "$drv"/{WiredXbox,PerfHudMetrics,GameExitLog,FrameWatch}.java tests/UsbAndHudTest.java
-          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.UsbAndHudTest
-          javac -d /tmp/rumble-tests android-launcher/app/src/main/java/com/gow3/android/data/PortRelease.java tests/PortReleaseTest.java
-          java -ea -cp /tmp/rumble-tests PortReleaseTest
-      - name: Pin both ARM64 runtimes to the signed 0.2 build for this UI update
-        run: |
-          set -euo pipefail
-          mkdir -p out
-          curl -fsSL --retry 4 --max-time 240 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.2/gow3-android-port-0.2.apk' -o /tmp/prev.apk
-          echo '1edb35ec21cd1f9e37daded4dd3df251b620fd04031a455279394f8484114721  /tmp/prev.apk' | sha256sum -c -
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 30 --print-certs /tmp/prev.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574'
-          cp /tmp/prev.apk out/port-0.2.apk
-          echo "GOW3_UI_ONLY=1" >> "$GITHUB_ENV"
-      - name: Build and test the APK
-        run: bash tools/android/bionic/build_rumble.sh
-      # Keep the disposable test APK on this runner only.
-      - name: Generate Android SDK v3 requests for the release and an empty upgrade fixture
+          packages: 'platforms;android-36 build-tools;36.0.0'
+      - uses: actions/cache/restore@v4
+        with:
+          path: out/approval
+          key: android-port-offline-6b98ea647707912fac696da894ddf253ac014238-51799357277-1
+          fail-on-cache-miss: true
+      - name: Assemble the two SDK v3 signatures and check the immutable application bytes
         run: |
           set -euo pipefail
           bt="$ANDROID_HOME/build-tools/36.0.0"
@@ -71,24 +39,85 @@ jobs:
           mkdir -p "$RUNNER_TEMP/approval"
           javac -cp "$jar" -d "$RUNNER_TEMP/approval" "$owner/OfflineApk.java"
           sdk() { java -cp "$jar:$RUNNER_TEMP/approval" OfflineApk "$owner/port.pem" "$@"; }
-          mkdir -p out/approval
-          cp out/aligned.apk out/approval/port.bin
-          "$bt/aapt2" link -I "$ANDROID_HOME/platforms/android-36/android.jar" --manifest "$owner/fixture/AndroidManifest.xml" -o out/empty.apk
-          "$bt/zipalign" -P 16 -f 4 out/empty.apk out/approval/fixture.bin
-          for item in port fixture; do
-            file="out/approval/$item.bin"
+          echo "BT=$bt" >> "$GITHUB_ENV"
+          mkdir -p delivery
+          echo 'f209ae395372440b6bab7c1d77d5bbd6a1bed8f39dcb499549d6b228bbe98080  out/approval/port.bin' | sha256sum -c -
+          echo '70d9ffa4137b1e31407c916ecedb9d3ea7768f7e860b3200b9b635ef34c40e38  out/approval/fixture.bin' | sha256sum -c -
+          apk=delivery/gow3-android-port-0.23.apk
+          sdk out/approval/port.bin "$apk" "$owner/port-0.23.sig"
+          sdk out/approval/fixture.bin /tmp/fixture.apk "$owner/upgrade-check.sig"
+          for file in "$apk" /tmp/fixture.apk; do
+            "$bt/apksigner" verify --min-sdk-version 30 --verbose --print-certs "$file" | tee /tmp/verified
+            grep -Fx "Signer #1 certificate SHA-256 digest: $pin" /tmp/verified
+            grep -Fx 'Number of signers: 1' /tmp/verified
+            grep -Fx 'Verified using v3 scheme (APK Signature Scheme v3): true' /tmp/verified
             "$bt/zipalign" -P 16 -c 4 "$file"
-            "$bt/aapt" dump badging "$file" | head -n 1 > "out/approval/$item.id" || test -s "out/approval/$item.id"
-            cat "out/approval/$item.id"
-            echo "REQUEST_ITEM=$item"
-            sdk "$file" "out/$item.work.apk"
           done
-          grep -F "package: name='com.gow3.android.port' versionCode='23' versionName='0.23'" out/approval/port.id
-          grep -F "package: name='com.gow3.android.port' versionCode='1' versionName='upgrade-check'" out/approval/fixture.id
-          unzip -Z1 out/approval/fixture.bin
-          test "$(unzip -Z1 out/approval/fixture.bin | grep -vE '^(AndroidManifest.xml|resources.arsc)$' | wc -l)" -eq 0
-          sha256sum out/approval/port.bin out/approval/fixture.bin
-      - uses: actions/cache/save@v4
+          "$bt/aapt" dump badging "$apk" > /tmp/report
+          grep -F "package: name='com.gow3.android.port' versionCode='23' versionName='0.23'" /tmp/report
+          python3 tools/android/bionic/validate_apk.py "$apk" --aapt "$bt/aapt" --dual-release --rumble
+          python3 - <<'PY'
+          from hashlib import sha256
+          from zipfile import ZipFile
+          def digests(p):
+              with ZipFile(p) as z:
+                  assert len(set(z.namelist())) == len(z.namelist())
+                  return {k:sha256(z.read(k)).digest() for k in z.namelist()}
+          for src,dest in [('port','delivery/gow3-android-port-0.23.apk'),('fixture','/tmp/fixture.apk')]:
+              a,b=digests('out/approval/'+src+'.bin'),digests(dest)
+              assert not any(n.endswith(('.RSA','.SF','.DSA')) for n in b)
+              assert {n for n in a.keys()|b.keys() if a.get(n)!=b.get(n)}.issubset({'META-INF/MANIFEST.MF'})
+          print('PASS: identical contents for both original unsigned inputs and offline-signed packages')
+          PY
+          (cd delivery && sha256sum gow3-android-port-0.23.apk | tee SHA256SUMS)
+      - name: Exercise the actual signed release on Android 14
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 4 --max-time 240 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.2/gow3-android-port-0.2.apk' -o /tmp/prev.apk
+          echo '1edb35ec21cd1f9e37daded4dd3df251b620fd04031a455279394f8484114721  /tmp/prev.apk' | sha256sum -c -
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 30 --print-certs /tmp/prev.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574'
+          (cd delivery && sha256sum -c SHA256SUMS)
+          mkdir -p /tmp/device-check /tmp/device-build
+          javac --release 11 -d /tmp/device-build tools/android/release/DeviceCheck.java
+          "$BT/d8" --min-api 30 --lib "$ANDROID_HOME/platforms/android-36/android.jar" --output /tmp/device-check /tmp/device-build/ro/cobrabm/fexdroid/DeviceCheck.class
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          test -c /dev/kvm
+          if ! test -w /dev/kvm; then sudo -n setfacl -m "u:$USER:rw" /dev/kvm; fi
+          image="system-images;android-34;google_apis;x86_64"
+          sdkmanager --install "emulator" "platform-tools" "$image" > /tmp/avd-install.log
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --name test --package "$image" --device pixel_6
+          avdmanager list avd
+          if ! test -s "$ANDROID_AVD_HOME/test.ini"; then
+            ini=$(find "$HOME" "$RUNNER_TEMP" -name test.ini -print -quit)
+            test -s "$ini"
+            export ANDROID_AVD_HOME="$(dirname "$ini")"
+          fi
+          emulator -list-avds
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -no-metrics -memory 3072 > /tmp/avd.log 2>&1 &
+          trap 'tail -25 /tmp/avd.log; adb emu kill || true' EXIT
+          emupid=$!
+          for i in {1..90}; do
+            kill -0 "$emupid"
+            if adb devices | grep -q '^emulator-'; then break; fi
+            sleep 2
+          done
+          timeout 20 adb wait-for-device
+          for i in {1..100}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          python3 -u tools/android/release/verify_update.py
+
+      - uses: actions/upload-artifact@v4
         with:
-          path: out/approval
-          key: android-port-offline-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: verified-port-0.23
+          path: delivery
+          retention-days: 1
+          if-no-files-found: error
