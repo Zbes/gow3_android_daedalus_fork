@@ -6,9 +6,9 @@ Android 11 or later on ARM64. This app uses the Bionic 3.0.0 runtime and require
 
 ## LSFG 4.0 (experimental)
 
-Select **Home → Graphics → LSFG 4.0** and restart the game. LSFG 3.1 remains the default. Import your own Steam Lossless Scaling 3.3 or newer DLL in Settings. Enable frame generation separately and start at 2×. Multipliers and model versions are separate settings. The first launch prepares a local shader cache. For problems, switch back to LSFG 3.1 and restart. Use one frame generator at a time.
+Select **Home → Graphics → LSFG 4.0** and restart the game. LSFG 3.1 remains the default. In your PC Steam library, right-click Lossless Scaling 3.3 or newer, choose **Manage → Browse local files**, then copy `Lossless.dll` to the device. Choose **Settings → Import Lossless.dll**. Importing the file does not verify its version. Enable frame generation separately and start at 2×. Multipliers and model versions are separate settings. The first launch prepares a local shader cache. For problems, switch back to LSFG 3.1 and restart. Use one frame generator at a time.
 
-**홈 → 그래픽 → LSFG 4.0**에서 선택하고 게임을 다시 시작하세요. 기본 모델은 3.1입니다. 설정에서 본인이 보유한 Steam Lossless Scaling 3.3 이상의 DLL을 가져오고 프레임 생성을 켜세요. 먼저 2배로 시험해 보세요. 첫 실행은 셰이더 준비 때문에 오래 걸릴 수 있습니다. 문제가 생기면 3.1로 바꾸고 게임을 다시 시작하세요.
+**홈 → 그래픽 → LSFG 4.0**에서 선택하고 게임을 다시 시작하세요. 기본 모델은 3.1입니다. PC에서 Steam판 Lossless Scaling을 3.3 이상으로 업데이트하세요. Steam 라이브러리에서 Lossless Scaling 우클릭 → **관리 → 로컬 파일 보기**로 이동해 `Lossless.dll`을 기기로 복사하세요. **설정 → Lossless.dll 가져오기**로 선택한 뒤 프레임 생성을 켜세요. 먼저 2배로 시험해 보세요. 첫 실행은 셰이더 준비 때문에 오래 걸릴 수 있습니다. 문제가 생기면 3.1로 바꾸고 게임을 다시 시작하세요.
 
 This version compiles the [LSFG 4 engine](https://github.com/snoozeGG/LSFG4-Android/tree/ac113a07b09aa1e0e4563c6b886ca52319b7a6ce) and [adapter](tools/android/lsfg4) as a separate Vulkan library. Its source, notices and changes are pinned in the build script. The app calls it directly with Android hardware buffers. It uses host synchronization and fixed multipliers. The capture service, overlays, adaptive mode and touch injection from the standalone application are out of scope. Hardware validation is pending. No DLL or game assets are included.
 

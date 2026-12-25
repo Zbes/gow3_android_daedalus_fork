@@ -317,11 +317,11 @@
     <string name="settings_saves_section">SAVES &amp; LOGS</string>
     <string name="settings_framegen_import_ok">Lossless.dll imported successfully.</string>
     <string name="settings_framegen_import_failed">Import failed: select a valid, non-empty Lossless.dll.</string>
-    <string name="settings_framegen_title">Lossless.dll · Bloodframe</string>
-    <string name="settings_framegen_ready">Imported · native frame generation is available</string>
+    <string name="settings_framegen_title">Frame generation · Lossless.dll</string>
+    <string name="settings_framegen_ready">Lossless.dll imported · File version has not been checked.</string>
     <string name="settings_framegen_missing">Not imported · frame generation is disabled by default</string>
     <string name="settings_framegen_import">IMPORT LOSSLESS.DLL</string>
-    <string name="settings_framegen_notice">Provide your own DLL. Bloodframe uses its shaders; the APK never bundles the DLL.</string>
+    <string name="settings_framegen_notice">LSFG 4.0 requires Lossless.dll from your Steam copy of Lossless Scaling 3.3 or newer. On your PC, right-click Lossless Scaling in the Steam library and choose Manage → Browse local files. Copy only Lossless.dll to this device and import it here. The APK does not include this file.</string>
     <string name="settings_framegen_bionic_only">Native Bloodframe options are available in the Bionic version.</string>
     <string name="framegen_import_first">Import your Lossless.dll in Settings first.</string>
     <string name="framegen_section">FRAME GENERATION</string>
@@ -434,7 +434,7 @@
     <string name="save_pick_hint">D-pad  ·  Choose      ✕ / A  ·  Select      ○ / B  ·  Back</string>
     <string name="model4_name">LSFG 4.0 · Experimental</string>
     <string name="model4_title">Frame generation (LSFG 4.0)</string>
-    <string name="model4_hint">Requires your own DLL from Steam Lossless Scaling 3.3 or newer. Restart the game to change models. The first run prepares shaders. If it fails, switch back to 3.1.</string>
+    <string name="model4_hint">Use Lossless.dll from Steam Lossless Scaling 3.3 or newer. Go to Settings → Import Lossless.dll, choose the file, select a frame multiplier and restart the game. The first run prepares shaders.</string>
     <string name="hud_charging">Charging</string>
     <string name="hud_connected">Plugged in</string>
     <string name="hud_game">Game</string>
