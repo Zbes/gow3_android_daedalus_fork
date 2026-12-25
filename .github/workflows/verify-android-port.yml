@@ -1,102 +1,89 @@
-name: Test Android 0.23 on emulator
+name: Publish verified Android Port 0.23
 on:
   push:
     branches: [verify-port-0.23]
-  workflow_dispatch:
-permissions:
-  contents: read
+    paths: ['.github/workflows/verify-android-port.yml']
+permissions: {}
 jobs:
-  apk:
+  publish:
+    if: github.repository == 'Zbes/gow3_android_daedalus_fork' && github.actor == 'Zbes'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      GOW3_JOBS: '4'
-      GOW3_UB2_NATIVE_ONLY: '1'
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          persist-credentials: false
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '25'
-          cache: gradle
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: 'platforms;android-36 platforms;android-37.0 build-tools;36.0.0'
-      - name: Compile disposable AVD test and sign only with the job's temporary key
+          name: verified-port-0.23
+          github-token: ${{ github.token }}
+          run-id: 51799929644
+          path: delivery
+      - name: Verify the approved Android 0.23 binary and pinned signing identity
         run: |
           set -euo pipefail
-          bt="$ANDROID_HOME/build-tools/36.0.0"
-          mkdir -p out
-          bash android-launcher/gradlew -p android-launcher :app:assembleRelease :app:testReleaseUnitTest \
-              --tests com.gow3.android.GameSfoTest --tests com.gow3.android.Gow3IniTest --tests com.gow3.android.LogArchiveTest \
-              -Pgow3Bionic=true -Pgow3BionicUboTest=true -Pgow3Rumble=true \
-              -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --no-daemon --max-workers=2
-          mkdir -p out/rumble-delivery
-          apk=out/rumble-delivery/gow3-android-port-0.23.apk
-          "$bt/zipalign" -P 16 -f 4 android-launcher/app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk out/aligned.apk
-          # Disposable test signature. Never retain or publish a keystore or its password.
-          export KEY_PASS="$(openssl rand -hex 24)"
-          keytool -genkeypair -keystore "$RUNNER_TEMP/test.p12" -storetype PKCS12 \
-              -storepass:env KEY_PASS -alias test -keyalg RSA -keysize 3072 -validity 3650 \
-              -dname "CN=God of War III Android CI"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/test.p12" --ks-pass env:KEY_PASS \
-              --v4-signing-enabled false --out "$apk" out/aligned.apk
-          "$bt/apksigner" verify --verbose --print-certs "$apk"
-          sha256sum "$bt/lib/apksigner.jar"
-          "$bt/zipalign" -P 16 -c 4 "$apk"
-          (cd out/rumble-delivery && sha256sum *.apk > SHA256SUMS)
-          ln -s "$PWD/out/rumble-delivery" delivery
-          bt="$ANDROID_HOME/build-tools/36.0.0"
-          echo "BT=$bt" >> "$GITHUB_ENV"
-          mkdir -p /tmp/qa/build /tmp/qa/dex
-          android="$ANDROID_HOME/platforms/android-36/android.jar"
-          javac -source 11 -target 11 -cp "$android" -d /tmp/qa/build tests/release/PickerCheck.java
-          "$bt/d8" --min-api 30 --lib "$android" --output /tmp/qa/dex /tmp/qa/build/qa/port/*.class
-          "$bt/aapt2" link -I "$android" --manifest tests/release/AndroidManifest.xml -o /tmp/qa/fixture.apk
-          (cd /tmp/qa/dex && zip -q /tmp/qa/fixture.apk classes.dex)
-          "$bt/zipalign" -f 4 /tmp/qa/fixture.apk /tmp/qa/aligned.apk
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/test.p12" --ks-pass env:KEY_PASS --v4-signing-enabled false --out /tmp/picker.apk /tmp/qa/aligned.apk
-          unset KEY_PASS
-          if ! command -v convert && ! command -v magick; then (sudo apt-get update -qq && sudo apt-get install -qy --no-install-recommends imagemagick) || true; fi
-
-      - name: Exercise the runner-local test package on Android 14
-        run: |
-          set -euo pipefail
+          apk=delivery/gow3-android-port-0.23.apk
+          echo '5751caa25f2c2ba78266532c93f09d5e9710646f8c9ccd065071d0805d317552  delivery/gow3-android-port-0.23.apk' | sha256sum -c -
           (cd delivery && sha256sum -c SHA256SUMS)
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-          test -c /dev/kvm
-          if ! test -w /dev/kvm; then sudo -n setfacl -m "u:$USER:rw" /dev/kvm; fi
-          image="system-images;android-34;google_apis;x86_64"
-          sdkmanager --install "emulator" "platform-tools" "$image" > /tmp/avd-install.log
-          export ANDROID_USER_HOME="$HOME/.android"
-          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
-          mkdir -p "$ANDROID_AVD_HOME"
-          echo no | avdmanager create avd --name test --package "$image" --device pixel_6
-          avdmanager list avd
-          if ! test -s "$ANDROID_AVD_HOME/test.ini"; then
-            ini=$(find "$HOME" "$RUNNER_TEMP" -name test.ini -print -quit)
-            test -s "$ini"
-            export ANDROID_AVD_HOME="$(dirname "$ini")"
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          if ! test -x "$bt/apksigner"; then
+            bt="$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)")"
           fi
-          emulator -list-avds
-          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -no-metrics -memory 3072 > /tmp/avd.log 2>&1 &
-          trap 'tail -25 /tmp/avd.log; adb emu kill || true' EXIT
-          emupid=$!
-          for i in {1..90}; do
-            kill -0 "$emupid"
-            if adb devices | grep -q '^emulator-'; then break; fi
-            sleep 2
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee /tmp/certs
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574' /tmp/certs
+          "$bt/aapt" dump badging "$apk" > /tmp/id
+          grep -F "package: name='com.gow3.android.port' versionCode='23' versionName='0.23'" /tmp/id
+      - name: Publish exactly one new APK without changing an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Zbes/gow3_android_daedalus_fork
+        run: |
+          set -euo pipefail
+          base="repos/$GH_REPO"
+          test "$(gh api "$base/git/ref/heads/android-port-0.23" --jq .object.sha)" = '6b98ea647707912fac696da894ddf253ac014238'
+          test "$(gh api "$base/actions/runs/51799929644" --jq .conclusion)" = success
+          if gh release view 0.23 >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
+          gh api "$base/tags?per_page=100" | jq -e 'all(.[]; .name != "0.23")'
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          Android 11+ · ARM64 AOT · CUSA01741
+          
+          ## 한국어
+          
+          **0.2를 지우지 말고 그대로 업데이트하세요.** 앱에서 **정보 → 업데이트 확인**을 열거나 아래 `gow3-android-port-0.23.apk`를 설치하세요. 기존 서명과 패키지 이름을 유지했습니다. 0.1은 서명이 다르므로 저장 데이터가 있다면 먼저 백업하세요.
+          
+          - 게임 중 왼쪽에서 밀어 여는 빠른 메뉴와 앱 팝업, 저장 목록, 터치 버튼을 런처와 같은 파란색으로 통일했습니다. **A / ✕**로 선택하고 **B / ○**로 돌아갑니다.
+          - **설정 → 성능 HUD**에서 화면 위쪽에 FPS, CPU, GPU, RAM, 배터리 온도와 전력을 한 줄로 표시할 수 있습니다. 기존 위치를 바꾸려면 게임 중 **빠른 메뉴 → 성능 HUD**에서 가로는 **가운데**, 세로는 **위**를 선택하세요.
+          - 기기가 GPU 사용률을 제공할 때만 사용률을 표시합니다. **여유**는 남은 처리 용량 추정치이고 **MHz**는 클럭입니다. RAM과 방전 시의 추정 소비전력(W)은 기기 전체 기준입니다. 전원 연결 중엔 충전 상태가 표시됩니다.
+          - 글자 및 텍스처 호환 모드를 제거했습니다. 모드가 변경한 값만 이전 설정으로 복원하며 개별 패치 옵션은 유지합니다.
+          - 정지나 예기치 않은 종료 후 **설정 → 로그 내보내기**로 앱 종료 사유와 화면 갱신 지연 기록을 확인할 수 있습니다. 태블릿 전체가 멈춘 원인은 아직 확인되지 않았습니다.
+          
+          게임 파일이나 Lossless.dll은 포함하지 않습니다. 0.2의 ARM64 런타임, 그래픽 드라이버, Kishi HID·USB XInput·X5s 진동 경로를 유지했습니다.
+          
+          ## English
+          
+          **Install over 0.2** using **About → Check for updates** or the APK below. The app keeps the same signing identity. Back up saves before removing legacy 0.1.
+          
+          The blue quick menu, Android dialogs and save picker now match the launcher. Select with A / Cross and return with B / Circle. The horizontal HUD shows FPS, CPU, supported GPU readings, memory, battery temperature and estimated discharge power. Driver headroom and frequency are labeled separately. The text and texture compatibility preset has been removed. Export logs to inspect long gaps between frames and recent app exit reasons when available.
+          
+          The signed update was checked on an Android 14 emulator. No player files or external DLLs are included. Physical controllers, live sensor readings and full gameplay require device testing.
+          
+          APK SHA-256  `5751caa25f2c2ba78266532c93f09d5e9710646f8c9ccd065071d0805d317552`
+          
+          Signing certificate SHA-256  `3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574`
+          NOTES
+          gh release create 0.23 delivery/gow3-android-port-0.23.apk --target 6b98ea647707912fac696da894ddf253ac014238 --title 'God of War III - Android 0.23' --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release view 0.23 --json tagName,url,isDraft,isPrerelease
+      - name: Verify the public update feed and full anonymous APK download
+        run: |
+          set -euo pipefail
+          endpoint='https://api.github.com/repos/Zbes/gow3_android_daedalus_fork/releases/latest'
+          url='https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.23/gow3-android-port-0.23.apk'
+          ok=false
+          for n in {1..12}; do
+            if curl -fLsS --retry 2 "$endpoint" -o /tmp/latest.json && jq -e --arg url "$url" --arg hash 'sha256:5751caa25f2c2ba78266532c93f09d5e9710646f8c9ccd065071d0805d317552' '.tag_name=="0.23" and (.prerelease|not) and (.draft|not) and (.assets|length==1) and .assets[0].browser_download_url==$url and .assets[0].digest==$hash and .assets[0].state=="uploaded"' /tmp/latest.json; then ok=true; break; fi
+            sleep 5
           done
-          timeout 20 adb wait-for-device
-          for i in {1..100}; do
-            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
-            sleep 2
-          done
-          adb shell input keyevent 82
-          adb shell settings put global window_animation_scale 0
-          adb shell settings put global transition_animation_scale 0
-          adb shell settings put global animator_duration_scale 0
-          python3 -u tests/release/console_ui.py
-
+          test "$ok" = true
+          curl -fLsS --retry 4 --retry-all-errors --max-time 240 "$url" -o /tmp/published.apk
+          echo '5751caa25f2c2ba78266532c93f09d5e9710646f8c9ccd065071d0805d317552  /tmp/published.apk' | sha256sum -c -
+          echo 'PASS: Public update metadata and anonymous GitHub APK download match the verified build'
