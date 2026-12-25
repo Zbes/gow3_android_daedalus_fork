@@ -14,7 +14,7 @@ grep -F "MALI_COMMIT = '$mali'" "$base/stage_dual_release.py"
 git fetch --no-tags --depth=1 https://github.com/erickmendes22/gow3_android_daedalus_fork.git "$mali"
 test "$(git rev-parse FETCH_HEAD)" = "$mali"
 mkdir -p mali-build
-git archive "$mali" src gpu/gow3gpu.h | tar -x -C mali-build
+git archive "$mali" src gpu | tar -x -C mali-build
 echo 'e1e7523b5f49f751e708f5309cbb5c8ccb1c7248  src/runtime_pad.c (base)'
 test "$(git hash-object mali-build/src/runtime_pad.c)" = "e1e7523b5f49f751e708f5309cbb5c8ccb1c7248"
 cp src/runtime_pad.c mali-build/src/
