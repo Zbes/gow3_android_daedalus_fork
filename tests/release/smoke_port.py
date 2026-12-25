@@ -52,6 +52,8 @@ def check_art():
         print(report.stdout[:1600])
         if 'PASS: Android ART' in report.stdout: return True
         print(adb('logcat','-d','-s','AndroidRuntime:E','System.err:W')[-1800:])
+        crash=adb('logcat','-b','crash','-d')
+        print(crash[-3600:])
     return False
 art_passed=check_art()
 def launch():
