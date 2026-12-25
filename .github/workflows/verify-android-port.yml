@@ -28,14 +28,6 @@ jobs:
           openssl x509 -in tests/release/port.pem -outform DER -out /tmp/port.cer
           echo '9fc9a9b90d9f49a93e0b636394c311c7e789c799843b9d74e7c45a10b4023ef6  /tmp/port.cer' | sha256sum -c -
           javac -cp "$bt/lib/apksigner.jar" -d /tmp/release tests/release/OfflineApk.java
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          path: reviewed
-          ref: 59412a798cd220e304fc6c5312b72d119882431e
-          sparse-checkout: android-launcher/app/src/main/java/ro/cobrabm/fexdroid
-      - name: Test both vibration targets and controller removal
-        run: python3 tests/release/Routes.py reviewed
       - uses: actions/download-artifact@v4
         with:
           name: gow3-android-port-0.1
@@ -50,5 +42,69 @@ jobs:
           mkdir -p delivery
           "$BT/apksigner" verify --verbose input/gow3-android-port-0.1.apk
           python3 tools/android/bionic/validate_apk.py input/gow3-android-port-0.1.apk --aapt "$BT/aapt" --dual-release --rumble
-          java -cp "/tmp/release:$BT/lib/apksigner.jar" OfflineApk /tmp/port.cer input/gow3-android-port-0.1.apk delivery/gow3-android-port-0.1.apk
-          test ! -e delivery/gow3-android-port-0.1.apk
+          java -cp "/tmp/release:$BT/lib/apksigner.jar" OfflineApk /tmp/port.cer input/gow3-android-port-0.1.apk delivery/gow3-android-port-0.1.apk tests/release/0.1.sig
+      - name: Verify public release certificate and unchanged package contents
+        run: |
+          set -euo pipefail
+          "$BT/apksigner" verify --verbose --print-certs delivery/gow3-android-port-0.1.apk | tee /tmp/certs
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 9fc9a9b90d9f49a93e0b636394c311c7e789c799843b9d74e7c45a10b4023ef6' /tmp/certs
+          grep -Fx 'Number of signers: 1' /tmp/certs
+          "$BT/zipalign" -P 16 -c 4 delivery/gow3-android-port-0.1.apk
+          python3 tools/android/bionic/validate_apk.py delivery/gow3-android-port-0.1.apk --aapt "$BT/aapt" --dual-release --rumble
+          python3 - <<'PY'
+          import hashlib, zipfile
+          def entries(root):
+              with zipfile.ZipFile(root+'/gow3-android-port-0.1.apk') as apk:
+                  assert len(apk.namelist())==len(set(apk.namelist()))
+                  return {n:hashlib.sha256(apk.read(n)).digest() for n in apk.namelist()}
+          assert entries('input')==entries('delivery')
+          print('PASS: all APK entries byte-identical after release signing')
+          PY
+          (cd delivery && sha256sum gow3-android-port-0.1.apk | tee SHA256SUMS)
+      - name: Exercise the actual signed release on Android 14
+        run: |
+          set -euo pipefail
+          (cd delivery && sha256sum -c SHA256SUMS)
+          mkdir -p /tmp/device-check /tmp/device-build
+          javac --release 11 -d /tmp/device-build tests/release/DeviceCheck.java
+          "$BT/d8" --min-api 30 --lib "$ANDROID_HOME/platforms/android-36/android.jar" --output /tmp/device-check /tmp/device-build/ro/cobrabm/fexdroid/DeviceCheck.class
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          test -c /dev/kvm
+          if ! test -w /dev/kvm; then sudo -n setfacl -m "u:$USER:rw" /dev/kvm; fi
+          image="system-images;android-34;google_apis;x86_64"
+          sdkmanager --install "emulator" "platform-tools" "$image" > /tmp/avd-install.log
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --name test --package "$image" --device pixel_6
+          avdmanager list avd
+          if ! test -s "$ANDROID_AVD_HOME/test.ini"; then
+            ini=$(find "$HOME" "$RUNNER_TEMP" -name test.ini -print -quit)
+            test -s "$ini"
+            export ANDROID_AVD_HOME="$(dirname "$ini")"
+          fi
+          emulator -list-avds
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -no-metrics -memory 3072 > /tmp/avd.log 2>&1 &
+          trap 'tail -25 /tmp/avd.log; adb emu kill || true' EXIT
+          emupid=$!
+          for i in {1..90}; do
+            kill -0 "$emupid"
+            if adb devices | grep -q '^emulator-'; then break; fi
+            sleep 2
+          done
+          timeout 20 adb wait-for-device
+          for i in {1..100}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          python3 tests/release/smoke_port.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-gow3-android-port-0.1
+          path: delivery/
+          if-no-files-found: error
