@@ -41,8 +41,19 @@ base=adb('shell','pm','path',pkg).splitlines()[0].removeprefix('package:')
 assert base.startswith('/data/app/') and base.endswith('/base.apk')
 adb('push','/tmp/device-check/classes.dex','/data/local/tmp/port-check.dex')
 adb('shell','chmod','0444','/data/local/tmp/port-check.dex')
-print(adb('shell', 'CLASSPATH=/data/local/tmp/port-check.dex:'+base, 'app_process',
-          '/system/bin', 'ro.cobrabm.fexdroid.DeviceCheck','/data/local/tmp'))
+app_cp='/data/local/tmp/port-check.dex:'+base
+def check_art():
+    for args in (['app_process','/system/bin','ro.cobrabm.fexdroid.DeviceCheck','/data/local/tmp'],
+                 ['dalvikvm64','-cp',app_cp,'ro.cobrabm.fexdroid.DeviceCheck','/data/local/tmp']):
+        adb('shell','rm','-f','/data/local/tmp/port-check-result.txt')
+        check=subprocess.run(['adb','shell','CLASSPATH='+app_cp,*args],text=True,capture_output=True,timeout=40)
+        print('Android IPC result',args[0],check.returncode,check.stdout[-700:],check.stderr[-700:])
+        report=subprocess.run(['adb','shell','cat','/data/local/tmp/port-check-result.txt'],capture_output=True,text=True)
+        print(report.stdout[:1600])
+        if 'PASS: Android ART' in report.stdout: return True
+        print(adb('logcat','-d','-s','AndroidRuntime:E','System.err:W')[-1800:])
+    return False
+art_passed=check_art()
 def launch():
     print(adb('shell','am','start','-W','-n',pkg+'/com.gow3.android.MainActivity'))
 
@@ -170,5 +181,6 @@ log=adb('logcat','-d','-s','PadRumble:V','AndroidRuntime:E')
 print(log[-1600:])
 assert 'No external gamepad exposes a vibrator' in log
 assert 'FATAL EXCEPTION' not in log
+assert art_passed, 'ART shared page check failed, see Android IPC result above'
 assert adb('shell','pidof',pkg)
 print('PASS: cold start, English -> Korean -> English, direct launch option, XInput opt-in, both no-controller paths')

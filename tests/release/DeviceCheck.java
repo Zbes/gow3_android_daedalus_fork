@@ -10,6 +10,17 @@ import java.lang.reflect.*;
 public class DeviceCheck {
     static void require(boolean b) { if (!b) throw new AssertionError("Android shared pad failed"); }
     public static void main(String[] args) throws Exception {
+        try(java.io.PrintWriter out=new java.io.PrintWriter(new File(args[0],"port-check-result.txt"))) {
+            try {
+                check(args);
+                out.println("PASS: Android ART executes the installed release APK shared input page");
+            } catch (Throwable e) {
+                e.printStackTrace(out);
+                e.printStackTrace();
+            }
+        }
+    }
+    private static void check(String[] args) throws Exception {
         File path=new File(args[0],"pad-test.v1");
         Class<?> c=Class.forName("ro.cobrabm.fexdroid.PadPage");
         Constructor<?> constructor=c.getDeclaredConstructor(File.class);
