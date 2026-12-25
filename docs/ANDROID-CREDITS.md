@@ -6,10 +6,12 @@
 
 ## Android 기능 · Android features
 
+- [SDL3 Gamepad](https://wiki.libsdl.org/SDL3/SDL_GamepadButton) — 게임패드 버튼 위치 기준 · Face-button position convention
+
 - [zFitness Bionic v3](https://github.com/zFitness/gow3_android/releases/tag/v2.1.7-bionic-v3) — Android gamepad feedback bridge
 - [Mokomis/rumblebridge](https://github.com/Mokomis/rumblebridge) — Kishi HID feedback reference
-- [snoozeGG/LSFG4-Android](https://github.com/snoozeGG/LSFG4-Android/tree/ac113a07b09aa1e0e4563c6b886ca52319b7a6ce) — LSFG 4.0 engine, [Android adapter](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.26/tools/android/lsfg4)
-- [Bionic notices](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.26/tools/android/bionic/NOTICE.txt) · [Project license](../LICENSE)
+- [snoozeGG/LSFG4-Android](https://github.com/snoozeGG/LSFG4-Android/tree/ac113a07b09aa1e0e4563c6b886ca52319b7a6ce) — LSFG 4.0 engine, [Android adapter](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.27/tools/android/lsfg4)
+- [Bionic notices](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.27/tools/android/bionic/NOTICE.txt) · [Project license](../LICENSE)
 
 ## 원본 프로젝트 기여자 · Upstream credits
 
