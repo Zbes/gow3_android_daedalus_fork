@@ -1,88 +1,75 @@
-name: Publish verified Android Port 0.2
+name: Test public Android 0.2 download and update UI
 on:
   push:
     branches: [verify-port-0.2]
-    paths: ['.github/workflows/verify-android-port.yml']
-permissions: {}
+permissions:
+  contents: read
 jobs:
-  publish:
-    if: github.repository == 'Zbes/gow3_android_daedalus_fork' && github.actor == 'Zbes'
+  android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      actions: read
-      contents: write
+    timeout-minutes: 18
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          name: verified-port-0.2
-          github-token: ${{ github.token }}
-          run-id: 51795780070
-          path: delivery
-      - name: Verify the approved Android 0.2 binary and pinned signing identity
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-36 build-tools;36.0.0'
+      - name: Fetch the published release without credentials
         run: |
           set -euo pipefail
-          apk=delivery/gow3-android-port-0.2.apk
-          echo '1edb35ec21cd1f9e37daded4dd3df251b620fd04031a455279394f8484114721  delivery/gow3-android-port-0.2.apk' | sha256sum -c -
-          (cd delivery && sha256sum -c SHA256SUMS)
           bt="$ANDROID_HOME/build-tools/36.0.0"
-          if ! test -x "$bt/apksigner"; then
-            bt="$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)")"
-          fi
-          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee /tmp/certs
+          echo "BT=$bt" >> "$GITHUB_ENV"
+          mkdir delivery
+          cd delivery
+          echo '1edb35ec21cd1f9e37daded4dd3df251b620fd04031a455279394f8484114721  gow3-android-port-0.2.apk' > SHA256SUMS
+          curl -fsSL --retry 3 --retry-all-errors 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.2/gow3-android-port-0.2.apk' -o gow3-android-port-0.2.apk
+          sha256sum -c SHA256SUMS
+          "$bt/apksigner" verify --verbose --print-certs gow3-android-port-0.2.apk | tee /tmp/certs
           grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574' /tmp/certs
-          "$bt/aapt" dump badging "$apk" > /tmp/id
-          grep -F "package: name='com.gow3.android.port' versionCode='2' versionName='0.2'" /tmp/id
-      - name: Publish exactly one new APK without changing an existing release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: Zbes/gow3_android_daedalus_fork
+      - name: Exercise the actual signed release on Android 14
         run: |
           set -euo pipefail
-          base="repos/$GH_REPO"
-          test "$(gh api "$base/git/ref/heads/android-port-0.2" --jq .object.sha)" = 'c7d5095608cddc56f4b4a42761bf4018dbb53ef4'
-          test "$(gh api "$base/actions/runs/51795780070" --jq .conclusion)" = success
-          if gh release view 0.2 >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
-          gh api "$base/tags?per_page=100" | jq -e 'all(.[]; .name != "0.2")'
-          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          Android 11+ · ARM64 · CUSA01741 · ARM64 AOT
-          
-          ## 한국어
-          
-          **0.1을 사용했다면 0.2는 새로 설치하세요.** 서명키가 바뀌어 0.1 위에 설치할 수 없습니다. 필요한 세이브가 있으면 먼저 내보낸 뒤 0.1을 삭제하세요. 0.2부터 동일한 서명키를 사용하는 업데이트는 **정보 → 업데이트 확인**에서 설치할 수 있습니다.
-          
-          - **설치**  아래 `gow3-android-port-0.2.apk`를 설치하세요. 기본 언어는 영어입니다. **Settings → Language → 한국어**에서 변경하세요. 게임 파일은 포함하지 않습니다.
-          - **저장과 불러오기**  Android 글꼴로 한글을 표시합니다. 왼쪽 스틱 또는 방향키로 이동하고 A(×)로 선택하거나 B(○)로 취소하세요. 선택된 칸과 뒤로 가기 버튼을 직접 터치할 수도 있습니다.
-          - **패드**  Kishi V3 Pro HID, 유선 USB XInput, X5s PS 모드의 진동 경로를 유지했습니다. 유선 모드는 **설정 → USB XInput**에서 켜세요.
-          - **런처**  새 홈 화면과 성능 HUD를 적용하고 동작하지 않던 영상 스킵 메뉴를 정리했습니다. GPU 수치는 기기가 제공하는 항목만 표시합니다.
-          - **그래픽**  LSFG 3.1이 기본 모델입니다. **홈 → 그래픽 → LSFG 4.0**은 실험 기능입니다. Steam Lossless Scaling 3.3 이상에서 본인이 보유한 `Lossless.dll`을 가져온 뒤 게임을 재시작하세요. 처음에는 셰이더 준비 시간이 필요합니다.
-          - **게임 안의 글자가 깨지면**  **패치 → 글자 및 텍스처 호환 모드**를 켜고 게임을 재시작해 보세요. 성능이 떨어질 수 있습니다.
-          
-          ## English
-          
-          **A clean install is required when moving from 0.1.** Export any saves you need before uninstalling 0.1. This release establishes the signing key for subsequent updates. Use **About → Check for updates** on 0.2.
-          
-          The Android save picker supports touch, gamepads and Korean labels. The new dashboard includes a performance HUD, optional text and texture compatibility settings, and experimental LSFG 4.0 alongside the default 3.1 model. The Bionic audio buffer uses block copies. Bring your own game files. Frame generation requires your own Lossless.dll. For model 4.0 use Steam Lossless Scaling 3.3 or newer and restart the game.
-          
-          Verified on an Android 14 emulator. Hardware frame generation, game-text rendering and actual performance on the Y700 still require on-device testing.
-          
-          APK SHA-256  `1edb35ec21cd1f9e37daded4dd3df251b620fd04031a455279394f8484114721`
-          
-          Signing certificate SHA-256  `3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574`
-          NOTES
-          gh release create 0.2 delivery/gow3-android-port-0.2.apk --target c7d5095608cddc56f4b4a42761bf4018dbb53ef4 --title 'God of War III - Android 0.2' --notes-file "$RUNNER_TEMP/notes.md" --latest
-          gh release view 0.2 --json tagName,url,isDraft,isPrerelease
-      - name: Verify the public update feed and full anonymous APK download
-        run: |
-          set -euo pipefail
-          endpoint='https://api.github.com/repos/Zbes/gow3_android_daedalus_fork/releases/latest'
-          url='https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.2/gow3-android-port-0.2.apk'
-          ok=false
-          for n in {1..12}; do
-            if curl -fLsS --retry 2 "$endpoint" -o /tmp/latest.json && jq -e --arg url "$url" --arg hash 'sha256:1edb35ec21cd1f9e37daded4dd3df251b620fd04031a455279394f8484114721' '.tag_name=="0.2" and (.prerelease|not) and (.draft|not) and (.assets|length==1) and .assets[0].browser_download_url==$url and .assets[0].digest==$hash and .assets[0].state=="uploaded"' /tmp/latest.json; then ok=true; break; fi
-            sleep 5
+          (cd delivery && sha256sum -c SHA256SUMS)
+          mkdir -p /tmp/device-check /tmp/device-build
+          javac --release 11 -d /tmp/device-build tests/release/DeviceCheck.java
+          "$BT/d8" --min-api 30 --lib "$ANDROID_HOME/platforms/android-36/android.jar" --output /tmp/device-check /tmp/device-build/ro/cobrabm/fexdroid/DeviceCheck.class
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          test -c /dev/kvm
+          if ! test -w /dev/kvm; then sudo -n setfacl -m "u:$USER:rw" /dev/kvm; fi
+          image="system-images;android-34;google_apis;x86_64"
+          sdkmanager --install "emulator" "platform-tools" "$image" > /tmp/avd-install.log
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --name test --package "$image" --device pixel_6
+          avdmanager list avd
+          if ! test -s "$ANDROID_AVD_HOME/test.ini"; then
+            ini=$(find "$HOME" "$RUNNER_TEMP" -name test.ini -print -quit)
+            test -s "$ini"
+            export ANDROID_AVD_HOME="$(dirname "$ini")"
+          fi
+          emulator -list-avds
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -no-metrics -memory 3072 > /tmp/avd.log 2>&1 &
+          trap 'tail -25 /tmp/avd.log; adb emu kill || true' EXIT
+          emupid=$!
+          for i in {1..90}; do
+            kill -0 "$emupid"
+            if adb devices | grep -q '^emulator-'; then break; fi
+            sleep 2
           done
-          test "$ok" = true
-          curl -fLsS --retry 4 --retry-all-errors --max-time 240 "$url" -o /tmp/published.apk
-          echo '1edb35ec21cd1f9e37daded4dd3df251b620fd04031a455279394f8484114721  /tmp/published.apk' | sha256sum -c -
-          echo 'PASS: Public update metadata and anonymous GitHub APK download match the verified build'
+          timeout 20 adb wait-for-device
+          for i in {1..100}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          python3 -u tests/release/verify_published.py
+

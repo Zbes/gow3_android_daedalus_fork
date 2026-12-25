@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 def adb(*args):
-    return subprocess.check_output(['adb', *args], timeout=45, text=True).strip()
+    return subprocess.check_output(['adb', *args], timeout=120, text=True).strip()
 
 
 def screen():
@@ -68,6 +68,11 @@ def clear_home_anr(labels):
     return True
 
 time.sleep(8)
+assert adb('shell','getprop','ro.kernel.qemu')=='1'
+adb('shell','wm','size','800x1280')
+adb('shell','wm','density','200')
+adb('shell','wm','user-rotation','lock','1')
+time.sleep(2)
 launch()
 time.sleep(3)
 for _ in range(12):
@@ -84,7 +89,7 @@ for _ in range(12):
         time.sleep(2)
         adb('shell','input','keyevent','BACK')
     elif 'settings' in options:
-        assert 'God of War III - Android' in labels and 'Version 0.1' in labels
+        assert 'God of War III - Android' in labels
         assert all('DAEDALUS' not in s and 'Rumble' not in s for s in labels)
         tap(labels,options['about'])
         break
@@ -111,12 +116,12 @@ def locate(*choices, direction='up', skip=()):
                 tap(labels,key)
                 break
         else:
-            xy=('1580','540') if direction=='up' else ('540','1580')
+            xy=('596','215') if direction=='up' else ('215','596')
             adb('shell','input','swipe','540',xy[0],'540',xy[1],'350')
     raise RuntimeError('Cannot find '+str(choices))
 
 labels,key=locate('Check for updates')
-assert 'Version 0.1' in labels
+assert 'Version 0.2' in labels
 for attempt in range(3):
     tap(labels,key)
     for _ in range(16):
@@ -134,3 +139,25 @@ assert art_passed, 'Android input mapping failed'
 assert adb('shell','pidof',pkg)
 assert 'FATAL EXCEPTION' not in adb('logcat','-d','-s','AndroidRuntime:E')
 print('PASS: signed public release starts, handles Android input and checks GitHub')
+
+labels,key=locate('SETTINGS')
+tap(labels,key)
+labels,key=locate('한국어')
+tap(labels,key)
+time.sleep(3)
+labels=screen()
+print('Setting selected',list(labels)[:9])
+assert '설정' in labels or '한국어' in labels or '폴더 선택' in labels
+uid=adb('shell','pm','list','packages','-U',pkg)
+assert 'Success' in adb('install','-r','-g',str(apk))
+assert uid==adb('shell','pm','list','packages','-U',pkg)
+launch()
+for _ in range(8):
+    time.sleep(2)
+    labels=screen()
+    print('Reinstall',list(labels)[:10])
+    if any(k in labels for k in ('폴더 선택','게임 폴더 선택','게임 설정','설정','게임 파일')):
+        print('PASS: 0.2 reinstall retained Korean preferences and app UID')
+        break
+else:
+    raise RuntimeError('Unable to verify persisted locale')

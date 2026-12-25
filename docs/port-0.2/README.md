@@ -16,4 +16,10 @@ These tests cover the controller bridge and Android UI. Actual gameplay on a Y70
 
 ## Release status
 
-0.1 remains the public release. The build jobs discard their temporary APKs. A public update must use the original signing identity for com.gow3.android.port. Neither a private key nor a player's DLL, game or save files belong in this repository.
+[0.2](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.2) starts a new signing identity. The public 0.1 APK was withdrawn. Export any saves you want to keep before uninstalling 0.1. From 0.2 onwards, use the same certificate for every update.
+
+[Final APK and Android 14 upgrade checks](https://github.com/Zbes/gow3_android_daedalus_fork/actions/runs/51795780070) passed. The emulator installed a code-free lower-version package with the **new** key and upgraded it in place to the final release. The app retained its package UID. That does not establish compatibility with the previous 0.1 certificate.
+
+APK SHA-256  `1edb35ec21cd1f9e37daded4dd3df251b620fd04031a455279394f8484114721`
+
+Certificate SHA-256  `3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574`
