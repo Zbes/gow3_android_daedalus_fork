@@ -1,0 +1,86 @@
+name: Check Android 0.25 in-game dialog bounds and menu handle opacity
+on:
+  push:
+    branches: [verify-port-0.25]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-36 build-tools;36.0.0'
+      - name: Run isolated Android UI checks without a game
+        run: |
+          set -euo pipefail
+          python3 tests/release/menu_check.py
+          cd /tmp/menu-check
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          jar="$ANDROID_HOME/platforms/android-36/android.jar"
+          mkdir -p generated classes
+          "$bt/aapt2" compile --dir res -o res.zip
+          "$bt/aapt2" link -I "$jar" --manifest AndroidManifest.xml --custom-package com.gow3.android --java generated -o probe.apk res.zip
+          javac --release 11 -cp "$jar" -d classes *.java generated/com/gow3/android/R.java
+          jar cf methods.jar -C classes .
+          "$bt/d8" --min-api 30 --lib "$jar" --output . methods.jar
+          zip -q probe.apk classes.dex
+          "$bt/zipalign" -f 4 probe.apk aligned.apk
+          keytool -genkeypair -storetype PKCS12 -keystore test.p12 -alias test -keyalg RSA -keysize 2048 -dname "CN=UI Test" -validity 1 -storepass android
+          "$bt/apksigner" sign --ks test.p12 --ks-pass pass:android --out test.apk aligned.apk
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          test -c /dev/kvm
+          if ! test -w /dev/kvm; then sudo -n setfacl -m "u:$USER:rw" /dev/kvm; fi
+          image="system-images;android-34;google_apis;x86_64"
+          sdkmanager --install "emulator" "platform-tools" "$image" > /tmp/avd-install.log
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --name test --package "$image" --device pixel_6
+          avdmanager list avd
+          if ! test -s "$ANDROID_AVD_HOME/test.ini"; then
+            ini=$(find "$HOME" "$RUNNER_TEMP" -name test.ini -print -quit)
+            test -s "$ini"
+            export ANDROID_AVD_HOME="$(dirname "$ini")"
+          fi
+          emulator -list-avds
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -no-metrics -memory 3072 > /tmp/avd.log 2>&1 &
+          trap 'tail -25 /tmp/avd.log; adb emu kill || true' EXIT
+          emupid=$!
+          for i in {1..90}; do
+            kill -0 "$emupid"
+            if adb devices | grep -q '^emulator-'; then break; fi
+            sleep 2
+          done
+          timeout 20 adb wait-for-device
+          for i in {1..100}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+          adb install test.apk
+          adb shell wm size 800x1280
+          adb shell wm density 200
+          adb shell wm user-rotation lock 1
+          sleep 3
+          for scale in 1.0 1.25; do
+            adb shell settings put system font_scale "$scale"
+            sleep 2
+            adb logcat -c
+            adb shell am start -S -W -n test.gow3.dialogs/ro.cobrabm.fexdroid.CheckActivity
+            sleep 8
+            adb logcat -d -s DialogProbe:I AndroidRuntime:E | tee /tmp/result
+            grep -F "PASS: drawer 70 to 0" /tmp/result
+          done
