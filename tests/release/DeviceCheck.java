@@ -10,6 +10,18 @@ import java.lang.reflect.*;
 public class DeviceCheck {
     static void require(boolean b) { if (!b) throw new AssertionError("Android shared pad failed"); }
     public static void main(String[] args) throws Exception {
+        if (args.length==2 && args[1].equals("feed")) {
+            java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(
+                    "https://api.github.com/repos/Zbes/gow3_android_daedalus_fork/releases/latest").openConnection();
+            c.setConnectTimeout(10000); c.setReadTimeout(10000);
+            c.setRequestProperty("Accept","application/vnd.github+json");
+            c.setRequestProperty("User-Agent","gow3-android-port");
+            c.setRequestProperty("Accept-Encoding","identity");
+            c.setUseCaches(false);
+            System.out.println("Public feed HTTP "+c.getResponseCode()+" remaining "+c.getHeaderField("X-RateLimit-Remaining"));
+            c.disconnect();
+            return;
+        }
         try(java.io.PrintWriter out=new java.io.PrintWriter(new File(args[0],"port-check-result.txt"))) {
             try {
                 check(args,out);

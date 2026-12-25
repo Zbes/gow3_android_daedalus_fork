@@ -57,6 +57,10 @@ def check_art():
         crash=adb('logcat','-b','crash','-d')
         print(crash[-3600:])
     return False
+def probe_feed():
+    result=subprocess.run(['adb','shell','CLASSPATH='+app_cp,'app_process','/system/bin','ro.cobrabm.fexdroid.DeviceCheck','/data/local/tmp','feed'],text=True,capture_output=True,timeout=40)
+    print("Feed diagnostics", result.stdout[-400:],result.stderr[-900:])
+    print('Network status', [line.strip()[:160] for line in adb('shell','dumpsys','connectivity').splitlines() if 'Active default network:' in line][:2])
 art_passed=check_art()
 def launch():
     print(adb('shell','am','start','-W','-n',pkg+'/com.gow3.android.MainActivity'))
@@ -133,6 +137,7 @@ for attempt in range(3):
         time.sleep(1)
     print('Update offer',list(labels)[:14])
     if 'Download and install' in labels: break
+    if not attempt: probe_feed()
     time.sleep(8)
     labels,key=locate('Check for updates')
 assert any(s.startswith('Version 0.23 is available') for s in labels) and 'Download and install' in labels, list(labels)
@@ -185,6 +190,7 @@ for attempt in range(3):
         time.sleep(1)
     print('Update UI',list(labels)[:8])
     if 'You have the latest version.' in labels: break
+    if not attempt: probe_feed()
     time.sleep(6)
     labels,key=locate('Check for updates')
 assert 'You have the latest version.' in labels, list(labels)

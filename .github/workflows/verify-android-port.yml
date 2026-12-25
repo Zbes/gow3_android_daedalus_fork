@@ -27,6 +27,9 @@ jobs:
           curl -fsSL --retry 4 --max-time 240 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.2/gow3-android-port-0.2.apk' -o /tmp/prev.apk
           echo '1edb35ec21cd1f9e37daded4dd3df251b620fd04031a455279394f8484114721  /tmp/prev.apk' | sha256sum -c -
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 30 --print-certs /tmp/prev.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574'
+          curl -LsS --max-time 30 -D /tmp/feedheaders -H 'Accept: application/vnd.github+json' -H 'User-Agent: gow3-android-port' -H 'Accept-Encoding: identity' 'https://api.github.com/repos/Zbes/gow3_android_daedalus_fork/releases/latest' -o /tmp/feed
+          grep -iE '^(HTTP/|x-ratelimit-remaining:)' /tmp/feedheaders
+          jq '{tag_name,asset:.assets[0].name,digest:.assets[0].digest}' /tmp/feed
           mkdir delivery
           cd delivery
           echo '5751caa25f2c2ba78266532c93f09d5e9710646f8c9ccd065071d0805d317552  gow3-android-port-0.23.apk' > SHA256SUMS
