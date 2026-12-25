@@ -4,7 +4,7 @@
 
 한국판 `CUSA01741`을 지원하는 **God of War III Remastered**의 비공식 Android 포트입니다. 기기에서 게임 코드를 ARM64로 미리 컴파일하고, Android의 Bionic과 Vulkan으로 실행합니다.
 
-**[0.25 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.25/gow3-android-port-0.25.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.25) · [0.25 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.25)
+**[0.26 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.26/gow3-android-port-0.26.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.26) · [0.26 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.26)
 
 Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
@@ -43,6 +43,17 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
 **BAT TEMP**는 배터리 온도, **PWR**는 방전 중인 기기 전체의 추정 전력입니다. 전류를 제공하지 않는 기기는 배터리 잔량 변화를 측정하는 동안 `…`가 표시됩니다. `—`는 측정값이 없음을 뜻합니다. **GPU %**는 사용률, **GAME %**는 게임 프로세스 기준 사용률입니다. **HEADROOM**은 여유 용량, **MHz**와 **CLK**는 클럭 정보입니다. 기기에서 허용하는 항목만 표시합니다.
 
+## Vulkan 렌더러
+
+**홈 → 그래픽 → Vulkan 렌더러**에서 선택합니다. 게임 중에는 왼쪽 메뉴의 **그래픽 설정**에서 현재 적용된 방식을 확인할 수 있습니다. 변경 전에 게임을 저장하고 **적용 후 재시작**을 선택하세요.
+
+| 선택 | 동작 |
+| --- | --- |
+| 기존 | 기본값입니다. 0.25의 렌더러를 그대로 사용합니다. |
+| 개선 · Sync2 | Vulkan 1.3 동기화로 일반 프레임과 LSFG 프레임을 전달합니다. 텍스처 일부가 갱신될 때 복사 범위와 캐시를 다시 확인합니다. |
+
+렌더러와 Vulkan 드라이버는 따로 선택합니다. 드라이버와 해상도를 유지하고 같은 장면에서 비교해 보세요. 개선 모드는 별도의 캐시를 사용하므로 첫 실행에 셰이더를 준비하는 시간이 걸릴 수 있습니다. 시작 전 검사에 실패하거나 새 명령을 사용할 수 없으면 기존 방식으로 돌아갑니다. Mali 전용 런타임은 기존 렌더러를 사용합니다.
+
 ## LSFG 프레임 생성
 
 기본 모델은 **LSFG 3.1**입니다. 실험 기능인 **LSFG 4.0**에는 Steam판 Lossless Scaling 3.3 이상에서 가져온 `Lossless.dll`이 필요합니다.
@@ -66,6 +77,6 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
 ## 프로젝트 정보
 
-[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.25/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
+[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.26/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
 
 이 프로젝트는 Sony Interactive Entertainment 및 Santa Monica Studio와 관계없는 비공식 포트입니다. 각 외부 구성 요소에는 해당 라이선스가 적용됩니다.

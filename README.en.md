@@ -4,7 +4,7 @@
 
 An unofficial Android port of **God of War III Remastered** with support for the Korean edition (`CUSA01741`). The app compiles the game code to ARM64 on your device and runs it with Bionic and Vulkan.
 
-**[Download the 0.25 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.25/gow3-android-port-0.25.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.25) · [0.25 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.25)
+**[Download the 0.26 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.26/gow3-android-port-0.26.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.26) · [0.26 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.26)
 
 Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
@@ -43,6 +43,17 @@ The app combines continuous wired stick and trigger changes, keeps button and di
 
 **BAT TEMP** shows battery temperature. **PWR** estimates whole-device power on battery. A counter-based estimate shows `…` while sampling. A dash means the device has no usable reading. **GPU %** indicates usage and **GAME %** is process-specific. **HEADROOM** indicates spare capacity. **MHz** and **CLK** indicate clock speed. Availability depends on the device.
 
+## Vulkan renderer
+
+Open **Home → Graphics → Vulkan renderer**. In the game, the left menu under **Graphics settings** also shows the active renderer. Save your progress before selecting **Apply & restart**.
+
+| Option | Behavior |
+| --- | --- |
+| Classic | The default uses the original 0.25 renderer. |
+| Enhanced · Sync2 | Uses Vulkan 1.3 synchronization for regular and generated frames, checks array bounds and refreshes cached textures after partial GPU writes. |
+
+The driver and renderer are independent. Keep the same driver and resolution to compare a scene. Enhanced uses a separate cache, so its first launch may take longer. A failed preflight or unavailable Sync2 commands select classic behavior. The dedicated Mali runtime retains its original renderer.
+
 ## LSFG frame generation
 
 **LSFG 3.1** is the default. Experimental **LSFG 4.0** requires `Lossless.dll` from your Steam copy of Lossless Scaling 3.3 or newer.
@@ -66,6 +77,6 @@ The app combines continuous wired stick and trigger changes, keeps button and di
 
 ## Project
 
-[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.25/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
+[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.26/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
 
 This independent project is unaffiliated with Sony Interactive Entertainment and Santa Monica Studio. Third-party components retain their respective licenses.
