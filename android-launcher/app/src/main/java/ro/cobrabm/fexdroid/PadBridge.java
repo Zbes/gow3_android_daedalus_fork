@@ -182,7 +182,30 @@ final class PadBridge {
         write();
     }
 
+    private java.util.function.IntConsumer picker;
+    // Keep the current buttons until their release events arrive. Otherwise the
+    // button used to open the list can confirm an overwrite on the first report.
+    int saveButtons() {
+        int b=0, y=virtualLeftActive ? virtualLy : ly;
+        if (hatY<0 || y<52 || keys.contains("up") || virtualKeys.contains("up")) b|=1;
+        if (hatY>0 || y>204 || keys.contains("down") || virtualKeys.contains("down")) b|=2;
+        if (keys.contains("cross") || virtualKeys.contains("cross")) b|=4;
+        if (keys.contains("circle") || virtualKeys.contains("circle")) b|=8;
+        return b;
+    }
+
+    void setSavePicker(java.util.function.IntConsumer listener) {
+        picker=listener;
+        if (listener==null) { reset(); return; }
+        if (page!=null) {
+            page.publish(0,128,128,128,128,0,0);
+            if (page.ready()) { published=null; return; }
+        }
+        publishText("lx=128 ly=128 rx=128 ry=128 l2=0 r2=0\n");
+    }
+
     private void write() {
+        if (picker!=null) { picker.accept(saveButtons()); return; }
         int leftTrigger=Math.max(l2,virtualL2), rightTrigger=Math.max(r2,virtualR2);
         if (page!=null) {
             int mask=physicalMask | virtualMask;
@@ -205,8 +228,11 @@ final class PadBridge {
             .append(" rx=").append(virtualRightActive ? virtualRx : rx)
             .append(" ry=").append(virtualRightActive ? virtualRy : ry)
             .append(" l2=").append(leftTrigger).append(" r2=").append(rightTrigger).append('\n');
+        publishText(text.toString());
+    }
+
+    private void publishText(String next) {
         // Unchanged stick noise and held controls need no new inode or native reparse.
-        String next=text.toString();
         if (next.equals(published) && state.isFile()) return;
         File temp=new File(state.getPath()+".tmp");
         try {

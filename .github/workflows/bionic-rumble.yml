@@ -32,6 +32,8 @@ jobs:
           done
           cc -std=c11 -O2 -I. -Isrc -pthread tests/test_pad_bionic.c -o /tmp/test-pad
           /tmp/test-pad
+          cc -std=c11 -O2 -Wall -Wextra -Werror -Isrc tests/test_save_picker.c -o /tmp/test-save
+          /tmp/test-save
           cc -std=c11 -O2 -I. -Isrc -pthread tests/test_audio_blocks.c -o /tmp/test-blocks
           /tmp/test-blocks
           cc -std=c11 -O1 -I. -Isrc -pthread -fsanitize=address,undefined -fno-omit-frame-pointer tests/test_audio_blocks.c -o /tmp/test-blocks-safe
@@ -64,8 +66,4 @@ jobs:
         run: bash tools/android/bionic/build_deps.sh
       - name: Build and test the APK
         run: bash tools/android/bionic/build_rumble.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: gow3-android-port-0.2
-          path: out/rumble-delivery/
-          if-no-files-found: error
+      # Keep the disposable test APK on this runner only.

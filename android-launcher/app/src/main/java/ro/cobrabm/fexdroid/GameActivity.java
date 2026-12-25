@@ -86,6 +86,7 @@ public final class GameActivity extends Activity {
     }
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private FrameLayout screen;
+    private SaveListPanel saveList;
     private SurfaceView surface;
     private View scrim, handle;
     private LinearLayout drawer;
@@ -270,6 +271,8 @@ public final class GameActivity extends Activity {
         controllerOverlay.setVisibility(controllerEnabled() ? View.VISIBLE : View.GONE);
         if(perfHud!=null) perfHud.invalidate();
         screen.addView(controllerOverlay,frame(-1,-1,Gravity.CENTER));
+        if(bionicRuntime() && !displayOnly) saveList=new SaveListPanel(this,screen,pad,
+            new File(BASE),()->{ if(drawerOpen)closeDrawer(); });
         // Upstream-style draggable HUD stays above the controller and below the drawer.
         perfHud=new PerfHudOverlay(this);
         perfHud.avoidControls(controllerOverlay);
@@ -562,7 +565,7 @@ public final class GameActivity extends Activity {
     }
 
     private void openDrawer() {
-        if (drawerOpen) return;
+        if (drawerOpen || (saveList!=null && saveList.visible())) return;
         drawerOpen=true; updateRumble(); controllerOverlay.release(); pad.reset(); if (!bionicRuntime()) XInput.button(1,false);
         refreshDrawer();
         controllerOverlay.setVisibility(View.GONE);
@@ -615,10 +618,15 @@ public final class GameActivity extends Activity {
         if (focus) immersive(); else if (pad!=null) pad.reset();
     }
     @Override public void onBackPressed() {
+        if(saveList!=null && saveList.visible()) { saveList.cancel(); return; }
         if (drawerOpen) closeDrawer(); else openDrawer();
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        if (saveList!=null && saveList.visible()) {
+            edgeGesture=false; swipeConsumed=false;
+            return super.dispatchTouchEvent(e);
+        }
         if (e.getActionMasked()==MotionEvent.ACTION_DOWN) {
             swipeConsumed=false;
             touchX=e.getX(); touchY=e.getY();
@@ -644,6 +652,7 @@ public final class GameActivity extends Activity {
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if(saveList!=null && saveList.key(e)) return true;
         int code=e.getKeyCode();
         if (code==KeyEvent.KEYCODE_BACK || code==KeyEvent.KEYCODE_BUTTON_MODE) {
             if (e.getAction()==KeyEvent.ACTION_UP) onBackPressed(); return true;
@@ -720,6 +729,7 @@ public final class GameActivity extends Activity {
             env.put("GOW3_PRESENT_SOCKET",BASE+"/present.sock");
             if (rumble!=null) env.put("GOW3_PAD_RUMBLE_SOCKET",rumble.path());
             if (pad!=null && pad.page!=null) env.put("GOW3_PAD_PAGE",pad.page.prepareReader());
+            if (saveList!=null) env.put("GOW3_ANDROID_SAVE_LIST",BASE+"/save-list.ui");
             env.put("GOW3_DISPLAY_HZ",String.valueOf(Math.round(getWindowManager().getDefaultDisplay().getRefreshRate())));
             return b.start();
         }
@@ -896,6 +906,7 @@ public final class GameActivity extends Activity {
      *  touch keyboard. The request holds the maximum length, the title and the current text. */
     private void pollIme() {
         if (destroyed) return;
+        if (saveList!=null) saveList.poll();
         File request=new File(BASE,"ime.request");
         if (!imeOpen && request.isFile()) {
             try (BufferedReader r=new BufferedReader(new InputStreamReader(new java.io.FileInputStream(request),"UTF-8"))) {
@@ -1131,6 +1142,8 @@ public final class GameActivity extends Activity {
     private void startGame() {
         if (destroyed) return;
         hadError=false;
+        new File(BASE,"save-list.ui").delete();
+        new File(BASE,"save-list.ui.reply").delete();
         new File(BASE,"ime.request").delete(); new File(BASE,"ime.request.result").delete();
         try {
             final long launchTime=System.currentTimeMillis();
@@ -1213,6 +1226,7 @@ public final class GameActivity extends Activity {
         if (p!=null) { p.destroyForcibly(); try { p.waitFor(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
     }
     @Override protected void onDestroy() {
+        if(saveList!=null)saveList.release();
         destroyed=true; main.removeCallbacks(framePoll); main.removeCallbacks(hudConfigPoll); updateRumble(); if (perfHud!=null) perfHud.release();
         if (pad!=null) pad.reset();
         if (audio!=null) audio.stop();

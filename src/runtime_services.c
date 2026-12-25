@@ -20,6 +20,10 @@
 #include <unistd.h>
 #endif
 
+#ifdef __ANDROID__
+#include "android_save_list.h"
+#endif
+
 #define USER_ID 1
 #define ORBIS_OK 0
 #define USER_INVALID_ARGUMENT ((int32_t)0x80960005)
@@ -319,13 +323,22 @@ static void save_label(char *out, size_t size, const char *dir) {
     char size_text[40];
     save_size_label(runtime_savedata_size(USER_ID,dir),size_text,sizeof(size_text));
     const char *title=(const char *)param, *subtitle=(const char *)param+128;
+#ifdef __ANDROID__
+    const char *name=title[0] ? title : dir;
+    snprintf(out,size,"%.*s\n%s  |  %s\n%.*s",save_utf8_length(name,118),name,
+             when,size_text,save_utf8_length(subtitle,118),subtitle);
+#else
     snprintf(out,size,"%.100s\n%s  |  %s\n%.100s",
              title[0] ? title : dir,when,size_text,subtitle);
+#endif
 }
 static ABI int32_t save_init(void) { return dialog_init(2); }
 // Allow the Android touch overlay to switch to a compact save-dialog keypad.
 // Create/unlink only when the dialog opens/closes; no filesystem work per draw.
 static void savedata_modal_visible(int visible) {
+#ifdef __ANDROID__
+    if (!visible) picker_close();
+#endif
     const char *path=getenv("GOW3_SAVE_DIALOG_ACTIVE_FILE");
     if (!path || !*path) return;
     if (!visible) { remove(path); return; }
@@ -356,7 +369,11 @@ static ABI int32_t save_open(const unsigned char *p) {
     }
     uint32_t type; memcpy(&type,p+56,4);
     const char *title=type==1 ? "Save" : type==2 ? "Load" : "Delete save";
-    if (!n || !gow3gpu_choice_begin(title,labels,icons,n,0)) {
+    int android_picker=0;
+#ifdef __ANDROID__
+    android_picker=picker_begin(type,save_dialog.has_new,labels,icons,n);
+#endif
+    if (!n || (!android_picker && !gow3gpu_choice_begin(title,labels,icons,n,0))) {
         printf("Runtime: SaveDataDialog list (%s): %s\n",title,n ? "no window, cancelled" : "no saves, cancelled");
         save_dialog.result=SAVE_RESULT_CANCELED;
         dialogs[2].status=DIALOG_FINISHED; dialogs[2].button=0;
@@ -371,13 +388,20 @@ static ABI int32_t save_open(const unsigned char *p) {
 }
 static ABI int32_t save_status(void) {
     if (save_dialog.choosing) {
+#ifdef __ANDROID__
+        int choice=save_ui.active ? picker_poll() : gow3gpu_choice_poll();
+#else
         int choice=gow3gpu_choice_poll();
+#endif
         if (choice==-1 && now_seconds()-save_dialog.shown_at>=save_list_timeout()) {
             /* 没有任何输入源能到达列表(见 save_list_timeout)。关掉列表再当作取消交还控制权,
              * 否则它会继续绘制并继续扣住游戏的输入。 */
             printf("Runtime: SaveDataDialog list: timed out after %lld s with no input, cancelling\n",
                    (long long)save_list_timeout());
-            gow3gpu_choice_cancel();
+#ifdef __ANDROID__
+            if (!save_ui.active)
+#endif
+                gow3gpu_choice_cancel();
             choice=-2;
         }
         if (choice!=-1) {
@@ -388,8 +412,8 @@ static ABI int32_t save_status(void) {
             else {
                 int dir=choice-save_dialog.has_new;
                 /* The chosen save goes first; the new item has no name. */
-                if (dir>=0) memcpy(save_dialog.dirs[0],save_dialog.dirs[dir],32);
-                else save_dialog.dirs[0][0]=0;
+                if (dir>0) memcpy(save_dialog.dirs[0],save_dialog.dirs[dir],32);
+                else if (dir<0) save_dialog.dirs[0][0]=0;
                 save_dialog.dir_count=dir>=0 || save_dialog.dir_count ? 1 : 0;
                 dialogs[2].button=1;
             }

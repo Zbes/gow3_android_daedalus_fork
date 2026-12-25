@@ -89,6 +89,33 @@ class Harness { public static void main(String[] args) throws Exception {
   assert Files.readString(compat.toPath()).startsWith("circle ");
   p.putInt(4,0x31444150);
   assert fast.page.ready();
+  java.util.ArrayList<Integer> menu=new java.util.ArrayList<>();
+  assert fast.saveButtons()==8;
+  fast.setSavePicker(menu::add);
+  assert menu.isEmpty() && fast.saveButtons()==8;
+  int baseGen=p.getInt(8);
+  assert p.getInt(16+16*(baseGen&1))==0;
+  fast.virtual(Set.of(),128,128,128,128,false,false,0,0);
+  for (int button : new int[]{1,2,0x1000,0x2000}) {
+   fast.wired(new int[]{button,128,128,128,128,0,0});
+   fast.wired(new int[]{0,128,128,128,128,0,0});
+  }
+  assert menu.equals(java.util.List.of(0,1,0,2,0,4,0,8,0)) : menu;
+  menu.clear();
+  fast.wired(new int[]{0,128,14,128,128,0,0});
+  fast.wired(new int[]{0,128,251,128,128,0,0});
+  fast.disconnected(PadBridge.WIRED);
+  assert fast.key(new KeyEvent(304,0));
+  fast.disconnected(23);
+  assert fast.key(new KeyEvent(305,0));
+  fast.disconnected(23);
+  fast.virtual(Set.of("down"),128,128,128,128,false,false,0,0);
+  assert menu.equals(java.util.List.of(1,2,0,4,0,8,0,2)) : menu;
+  assert p.getInt(8)==baseGen;
+  fast.setSavePicker(null);
+  assert fast.source()==-1 && fast.saveButtons()==0;
+  assert p.getInt(16+16*(p.getInt(8)&1))==0;
+  System.out.println("PASS: save list consumes wired, HID, stick and overlay inputs and releases the game pad");
   int n=2500;
   Set<String> pressed=Set.of("touchpad_right","square","l2");
   for(int j=0;j<500;j++) fast.virtual(pressed,j%256,4,8,16,true,true,45,250);

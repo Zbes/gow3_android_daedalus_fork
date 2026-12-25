@@ -17,7 +17,9 @@ mkdir -p mali-build
 git archive "$mali" src gpu | tar -x -C mali-build
 echo 'e1e7523b5f49f751e708f5309cbb5c8ccb1c7248  src/runtime_pad.c (base)'
 test "$(git hash-object mali-build/src/runtime_pad.c)" = "e1e7523b5f49f751e708f5309cbb5c8ccb1c7248"
-cp src/runtime_pad.c mali-build/src/
+test "$(git hash-object mali-build/src/runtime_audio_bionic.c)" = "86eca0fff6d1429deed278afae04c9cfa7c6364d"
+test "$(git hash-object mali-build/src/runtime_services.c)" = "fbd1278364aff340e6511d91051625a03b2b767b"
+cp src/runtime_pad.c src/runtime_audio_bionic.c src/runtime_services.c src/android_save_list.h mali-build/src/
 mkdir -p mali-build/tools/android/bionic
 cp "$base/build_runtime.sh" mali-build/tools/android/bionic/
 for part in third_party .local-deps out; do

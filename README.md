@@ -4,6 +4,22 @@
 
 Android 11 or later on ARM64. This app uses the Bionic 3.0.0 runtime and requires your own game files. Credits and open-source notices are under **About**. English is the default. Choose **Settings → Language → 한국어** for Korean.
 
+## 0.2 development branch
+
+The latest public release remains 0.1. The test workflow discards its temporary APK. Install updates only from Releases after checking the original signing identity.
+
+- The new blue launcher uses Home, Patches, Settings and About. Intro and video skip controls were removed.
+- Android draws the save list with system fonts. Use the D-pad or left stick to select, A / Cross to confirm and B / Circle to cancel. Tap the highlighted slot to confirm, or tap Back to cancel. The runtime keeps all save file operations.
+- If Korean characters in game textures break up, try the optional **Text and texture compatibility** patch and restart. This changes readback and texture settings and can reduce performance. Disable it to restore your previous values.
+- The performance overlay shows the detected GPU model when available. It omits counters that the driver does not expose. The native audio buffer now copies contiguous blocks. Neither change guarantees a frame rate increase.
+- The current GSR2 option applies a spatial filter at the selected resolution. Temporal reconstruction and FSR are unavailable in this build.
+
+## 0.2 개발 버전
+
+- 저장 목록은 Android 글꼴을 사용합니다. 방향키나 왼쪽 스틱으로 고른 뒤 A(×)로 확인하고 B(○)로 취소합니다. 목록에서 선택된 칸을 터치하면 확인하고 뒤로 가기를 누르면 취소합니다.
+- 게임 안에서 글자 일부가 흩어져 보이면 **패치 → 글자 및 텍스처 호환 모드**를 켜고 게임을 다시 시작해 보세요. 성능이 떨어질 수 있습니다. 옵션을 끄면 기존 설정으로 복원됩니다.
+- 정식 업데이트는 0.1과 동일한 서명으로만 제공합니다. 앱을 삭제하면 앱 내부의 세이브를 잃을 수 있습니다.
+
 ## 설치 및 실행
 
 - GitHub Releases에서 **gow3-android-port-0.1.apk**를 받으세요. 패키지 ID는 `com.gow3.android.port`입니다. 기존 테스트판과 함께 설치할 수 있습니다. 기존 앱에서 세이브를 내보낸 뒤 새 앱의 **설정 → 세이브 가져오기**로 옮기세요.
