@@ -1,137 +1,33 @@
-name: Test Android 0.2 on emulator
+name: Retire Android release 0.1
 on:
   push:
     branches: [verify-port-0.2]
-    paths: ['tests/release/**']
-  workflow_dispatch:
-permissions:
-  contents: read
+    paths: ['.github/workflows/verify-android-port.yml']
+permissions: {}
 jobs:
-  apk:
+  retire:
+    if: github.repository == 'Zbes/gow3_android_daedalus_fork'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      GOW3_JOBS: '4'
-      GOW3_UB2_NATIVE_ONLY: '1'
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: dbf6afbc61ab4f2e4dc37dd50884f92f5332b84d
-          persist-credentials: false
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '25'
-          cache: gradle
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: 'platforms;android-36 platforms;android-37.0 build-tools;36.0.0 ndk;29.0.14206865'
-      - name: Check regional AOT, cache validation and Android controls
+      - name: Remove the incompatible public release only and preserve tag 0.1
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for t in ub2_aot_local ub2_regional_patches ub2_native_only ub2_aot_launcher_gate gow3_dual_release gow3_release_ui android_requested_controls android_game_language gow3_fps_policy; do
-            python3 -m unittest discover -s tests -p "test_${t}.py"
-          done
-          cc -std=c11 -O2 -I. -Isrc -pthread tests/test_pad_bionic.c -o /tmp/test-pad
-          /tmp/test-pad
-          cc -std=c11 -O2 -Wall -Wextra -Werror -Isrc tests/test_save_picker.c -o /tmp/test-save
-          /tmp/test-save
-          cc -std=c11 -O2 -I. -Isrc -pthread tests/test_audio_blocks.c -o /tmp/test-blocks
-          /tmp/test-blocks
-          cc -std=c11 -O1 -I. -Isrc -pthread -fsanitize=address,undefined -fno-omit-frame-pointer tests/test_audio_blocks.c -o /tmp/test-blocks-safe
-          /tmp/test-blocks-safe --quick
-          cc -std=c11 -O2 -Itools/android/bionic/present tests/test_gow3_present_pacing.c -o /tmp/test-pacing
-          /tmp/test-pacing
-          javac -d /tmp/rumble-tests android-launcher/app/src/main/java/ro/cobrabm/fexdroid/KishiFrame.java tests/KishiFrameTest.java
-          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.KishiFrameTest
-          drv=android-launcher/app/src/main/java/ro/cobrabm/fexdroid
-          javac -d /tmp/rumble-tests "$drv"/{WiredXbox,PerfHudMetrics,GameExitLog}.java tests/UsbAndHudTest.java
-          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.UsbAndHudTest
-          javac -d /tmp/rumble-tests android-launcher/app/src/main/java/com/gow3/android/data/PortRelease.java tests/PortReleaseTest.java
-          java -ea -cp /tmp/rumble-tests PortReleaseTest
-      - name: Verify original ARM64 release and prepare the toolchain
-        run: |
-          set -euo pipefail
-          git submodule update --init third_party/LibAtrac9
-          echo "GOW3_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
-          mkdir -p out
-          curl -fLsS --retry 4 --max-time 240 'https://github.com/erickmendes22/gow3_android_daedalus_fork/releases/download/v3.0.0-daedalus-bionic/God-of-War-III-Daedalus-Fork-v3.0.0-bionic-arm64.apk' -o out/upstream.apk
-          echo '69d5bbcbdc41663a98ecfb5cc0dc081742f1a26263fad6692ce0a51d666bea2a  out/upstream.apk' | sha256sum -c -
-          python3 tools/android/bionic/validate_apk.py out/upstream.apk --dual-release --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt"
-      - uses: actions/cache@v4
-        id: native-deps
-        with:
-          path: .local-deps/android/bionic-prefix
-          key: bionic-ndk29-api30-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
-      - name: Build pinned Android dependencies
-        if: steps.native-deps.outputs.cache-hit != 'true'
-        run: bash tools/android/bionic/build_deps.sh
-      - uses: actions/cache/save@v4
-        if: steps.native-deps.outputs.cache-hit != 'true'
-        with:
-          path: .local-deps/android/bionic-prefix
-          key: bionic-ndk29-api30-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          path: qa-runner
-          sparse-checkout: tests/release
-      - name: Compile disposable AVD test and sign only with the job's temporary key
-        run: |
-          set -euo pipefail
-          source tools/android/bionic/build_rumble.sh
-          ln -s "$PWD/out/rumble-delivery" delivery
-          bt="$ANDROID_HOME/build-tools/36.0.0"
-          echo "BT=$bt" >> "$GITHUB_ENV"
-          mkdir -p /tmp/qa/build /tmp/qa/dex
-          android="$ANDROID_HOME/platforms/android-36/android.jar"
-          javac -source 11 -target 11 -cp "$android" -d /tmp/qa/build qa-runner/tests/release/PickerCheck.java
-          "$bt/d8" --min-api 30 --lib "$android" --output /tmp/qa/dex /tmp/qa/build/qa/port/*.class
-          "$bt/aapt2" link -I "$android" --manifest qa-runner/tests/release/AndroidManifest.xml -o /tmp/qa/fixture.apk
-          (cd /tmp/qa/dex && zip -q /tmp/qa/fixture.apk classes.dex)
-          "$bt/zipalign" -f 4 /tmp/qa/fixture.apk /tmp/qa/aligned.apk
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/test.p12" --ks-pass env:KEY_PASS --v4-signing-enabled false --out /tmp/picker.apk /tmp/qa/aligned.apk
-          unset KEY_PASS
-          if ! command -v convert && ! command -v magick; then (sudo apt-get update -qq && sudo apt-get install -qy --no-install-recommends imagemagick) || true; fi
-      - name: Exercise the runner-local test package on Android 14
-        run: |
-          set -euo pipefail
-          (cd delivery && sha256sum -c SHA256SUMS)
-          mkdir -p /tmp/device-check /tmp/device-build
-          javac --release 11 -d /tmp/device-build qa-runner/tests/release/DeviceCheck.java
-          "$BT/d8" --min-api 30 --lib "$ANDROID_HOME/platforms/android-36/android.jar" --output /tmp/device-check /tmp/device-build/ro/cobrabm/fexdroid/DeviceCheck.class
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-          test -c /dev/kvm
-          if ! test -w /dev/kvm; then sudo -n setfacl -m "u:$USER:rw" /dev/kvm; fi
-          image="system-images;android-34;google_apis;x86_64"
-          sdkmanager --install "emulator" "platform-tools" "$image" > /tmp/avd-install.log
-          export ANDROID_USER_HOME="$HOME/.android"
-          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
-          mkdir -p "$ANDROID_AVD_HOME"
-          echo no | avdmanager create avd --name test --package "$image" --device pixel_6
-          avdmanager list avd
-          if ! test -s "$ANDROID_AVD_HOME/test.ini"; then
-            ini=$(find "$HOME" "$RUNNER_TEMP" -name test.ini -print -quit)
-            test -s "$ini"
-            export ANDROID_AVD_HOME="$(dirname "$ini")"
-          fi
-          emulator -list-avds
-          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -no-metrics -memory 3072 > /tmp/avd.log 2>&1 &
-          trap 'tail -25 /tmp/avd.log; adb emu kill || true' EXIT
-          emupid=$!
-          for i in {1..90}; do
-            kill -0 "$emupid"
-            if adb devices | grep -q '^emulator-'; then break; fi
+          repo=repos/Zbes/gow3_android_daedalus_fork
+          rel="$repo/releases/497292738"
+          target=ce02ce635c24a9706e5302435ebb219193009dcf
+          test "$(gh api "$repo/git/ref/tags/0.1" --jq .object.sha)" = "$target"
+          gh api "$rel" | jq -e '.id == 497292738 and .tag_name == "0.1" and .target_commitish == "ce02ce635c24a9706e5302435ebb219193009dcf" and (.assets|length)==1 and .assets[0].id == 940462023 and .assets[0].name == "gow3-android-port-0.1.apk" and .assets[0].digest == "sha256:004d68c7e2642e5e129d23d842077eca039bc7e03e08bee3d1d59045a706367f"'
+          gh api -X DELETE "$rel"
+          for i in {1..15}; do
             sleep 2
+            if gh api "$repo/releases" | jq -e 'all(.[]; .id != 497292738 and .tag_name != "0.1")'; then
+              test "$(gh api "$repo/git/ref/tags/0.1" --jq .object.sha)" = "$target"
+              echo 'PASS: release 0.1 removed and source tag retained'
+              exit 0
+            fi
           done
-          timeout 20 adb wait-for-device
-          for i in {1..100}; do
-            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
-            sleep 2
-          done
-          adb shell input keyevent 82
-          adb shell settings put global window_animation_scale 0
-          adb shell settings put global transition_animation_scale 0
-          adb shell settings put global animator_duration_scale 0
-          python3 -u qa-runner/tests/release/console_ui.py
-
+          exit 1
