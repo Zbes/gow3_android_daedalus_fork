@@ -49,5 +49,10 @@ jobs:
       - name: Build pinned Android dependencies
         if: steps.native-deps.outputs.cache-hit != 'true'
         run: bash tools/android/bionic/build_deps.sh
-      - name: Compile the original AOT launcher and test metadata
-        run: bash android-launcher/gradlew -p android-launcher :app:compileReleaseJavaWithJavac :app:testReleaseUnitTest --tests com.gow3.android.GameSfoTest -Pgow3Bionic=true -Pgow3BionicUboTest=true -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --no-daemon --max-workers=2
+      - name: Build and test the APK
+        run: bash tools/android/bionic/build_rumble.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Daedalus-3.0.0-Rumble-arm64
+          path: out/rumble-delivery/
+          if-no-files-found: error

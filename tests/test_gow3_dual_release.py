@@ -13,7 +13,9 @@ class DualRelease(unittest.TestCase):
         game=(FEX/'GameActivity.java').read_text()
         prep=(FEX/'Arm64Preparation.java').read_text()
         self.assertIn('maliRuntime=!adrenoCandidate() && maliCandidate()',manager)
-        self.assertIn('if (!"com.gow3.android.bionic.ub2".equals(context.getPackageName())) return false;',manager)
+        self.assertIn('if (!isUb2(context)) return false;',manager)
+        for suffix in ('', '.rumble'):
+            self.assertIn('"com.gow3.android.bionic.ub2'+suffix+'".equals(name)',manager)
         self.assertIn('mali ? "runtime.mali" : "runtime"',installer)
         self.assertIn('context.getAssets().open(asset+".payload")',installer)
         self.assertIn('GpuDriverManager.useMaliRuntime(context)',installer)

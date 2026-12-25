@@ -21,6 +21,47 @@ static void inject(const char *path, const char *tokens) {
     usleep(25000);
 }
 
+static void test_rumble(void) {
+    const uint8_t left[]={184,0}, right[]={0,210}, both[]={12,90}, off[]={0,0};
+    uint8_t actual[8];
+    assert(pad_vibration(-1,both)==ERR_INVALID_HANDLE);
+    assert(pad_vibration(PAD_HANDLE,NULL)==ERR_INVALID_ARG);
+    unsetenv("GOW3_PAD_RUMBLE_SOCKET");
+    assert(pad_vibration(PAD_HANDLE,both)==0);
+    char directory[]="/tmp/gow3-rumble-XXXXXX";
+    assert(mkdtemp(directory));
+    struct sockaddr_un addr={.sun_family=AF_UNIX};
+    snprintf(addr.sun_path,sizeof addr.sun_path,"%s/pad.sock",directory);
+    setenv("GOW3_PAD_RUMBLE_SOCKET",addr.sun_path,1);
+    assert(pad_vibration(PAD_HANDLE,both)==0); // listener not running
+    for (int round=0;round<2;round++) {
+        int receiver=socket(AF_UNIX,SOCK_DGRAM|SOCK_NONBLOCK,0);
+        assert(receiver>=0 && bind(receiver,(struct sockaddr *)&addr,sizeof addr)==0);
+#define EXPECT_MOTORS(value) do { \
+    assert(pad_vibration(PAD_HANDLE,value)==0); \
+    assert(recv(receiver,actual,sizeof actual,0)==2 && !memcmp(actual,value,2)); \
+} while (0)
+        EXPECT_MOTORS(both);
+        assert(pad_vibration(PAD_HANDLE,both)==0 && recv(receiver,actual,sizeof actual,0)<0);
+        usleep(110000);
+        EXPECT_MOTORS(both);
+        EXPECT_MOTORS(left);
+        EXPECT_MOTORS(right);
+        EXPECT_MOTORS(off);
+        assert(pad_vibration(PAD_HANDLE,off)==0 && recv(receiver,actual,sizeof actual,0)<0);
+        EXPECT_MOTORS(left);
+        assert(pad_close(PAD_HANDLE)==0);
+        assert(recv(receiver,actual,sizeof actual,0)==2 && !memcmp(actual,off,2));
+        assert(pad_open(1,0,0,NULL)==PAD_HANDLE);
+        close(receiver);
+        assert(unlink(addr.sun_path)==0);
+#undef EXPECT_MOTORS
+    }
+    assert(rmdir(directory)==0);
+    unsetenv("GOW3_PAD_RUMBLE_SOCKET");
+    puts("PASS: nonblocking Android feedback, dedup, refresh, stop, disconnect and rebind");
+}
+
 int main(void) {
 
     char path[]="/tmp/gow3-pad-test-XXXXXX";
@@ -30,6 +71,7 @@ int main(void) {
     setenv("GOW3_PAD_FILE",path,1);
 /* No SDL in the Bionic input path. */
     assert(pad_init()==0 && pad_open(1,0,0,NULL)==1);
+    test_rumble();
     PadData data;
     inject(path,"cross l3 touchpad_left");
     assert(pad_read_state(1,&data)==0);

@@ -351,7 +351,7 @@
     <!-- Optional direct launch and mobile controls -->
     <string name="settings_gameplay_section">GAMEPLAY</string>
     <string name="settings_direct_game_title">Launch directly into the game</string>
-    <string name="settings_direct_game_desc">Open the game automatically after validating or compiling the ARM64 code.</string>
+    <string name="settings_direct_game_desc">Skip the launcher when opening the app. Use Return to launcher in the game menu to change settings.</string>
     <string name="settings_mobile_controller_title">On-screen controller</string>
     <string name="settings_mobile_controller_desc">Optional virtual PlayStation buttons. Physical gamepads still work.</string>
     <string name="settings_controller_labels_title">Button captions</string>

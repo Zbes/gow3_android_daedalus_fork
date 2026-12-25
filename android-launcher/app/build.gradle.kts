@@ -30,6 +30,11 @@ android {
                 versionCode = 2010839
                 versionName = "3.0.0 - Bionic"
                 manifestPlaceholders["appLabel"] = "God of War III — Daedalus Fork"
+                // Install beside the upstream build without touching its saves or signature.
+                if (providers.gradleProperty("gow3Rumble").orNull == "true") {
+                    applicationIdSuffix = ".rumble"
+                    manifestPlaceholders["appLabel"] = "God of War III — Rumble"
+                }
             }
         }
 

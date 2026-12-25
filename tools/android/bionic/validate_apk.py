@@ -97,9 +97,14 @@ def main():
     p.add_argument('--aapt',required=True)
     p.add_argument('--ubo-test', action='store_true')
     p.add_argument('--dual-release', action='store_true')
+    p.add_argument('--rumble', action='store_true', help='side-by-side gamepad build')
     a=p.parse_args()
     badging=subprocess.check_output([a.aapt,'dump','badging',str(a.apk)],text=True)
     package = 'com.gow3.android.bionic.ub2' if (a.ubo_test or a.dual_release) else 'com.gow3.android.bionic'
+    if a.rumble:
+        if not a.dual_release or 'android.permission.VIBRATE' not in badging:
+            raise ValueError('Missing dual release or gamepad vibration permission')
+        package += '.rumble'
     version = '3.0.0 - Bionic' if a.dual_release else '2.1.8-bionic'
     for expected in [f"name='{package}'","sdkVersion:'30'","targetSdkVersion:'28'",
                      "native-code: 'arm64-v8a'",f"versionName='{version}'"]:

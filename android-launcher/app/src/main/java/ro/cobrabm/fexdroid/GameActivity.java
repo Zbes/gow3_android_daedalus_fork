@@ -84,6 +84,13 @@ public final class GameActivity extends Activity {
     private PerfHudOverlay perfHud;
     private LinearLayout perfHudItem, frameGenItem, displayModeItem;
     private PadBridge pad;
+    private PadRumble rumble;
+    private boolean resumed;
+    private void updateRumble() {
+        if (rumble==null) return;
+        if (resumed && hasWindowFocus() && !drawerOpen && !imeOpen && !destroyed) rumble.start();
+        else rumble.stop();
+    }
     private AudioBridge audio;
     private volatile Process xvfb, game;
     private volatile int shmid=-1;
@@ -115,6 +122,7 @@ public final class GameActivity extends Activity {
             getWindow().setAttributes(attrs);
         }
         displayOnly="x".equals(getIntent().getStringExtra("action"));
+        if (bionicRuntime() && !displayOnly) rumble=new PadRumble(this);
         pad=new PadBridge(new File(BASE,"android-pad.state"));
         pad.setSwapFaceButtons(getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("swap_square_triangle",false));
         audio=new AudioBridge(new File(BASE,"audio.fifo"));
@@ -429,7 +437,7 @@ public final class GameActivity extends Activity {
 
     private void restartGame() {
         closeDrawer(); status.setText(UiText.get(this, "Restarting God of War III…")); status.setVisibility(View.VISIBLE);
-        if ("com.gow3.android.bionic.ub2".equals(getPackageName())) {
+        if (GpuDriverManager.isUb2(this)) {
             if (aotRedirecting) return;
             aotRedirecting=true;
             worker.execute(() -> { stopGame(); main.post(this::returnToArm64Launcher); });
@@ -540,7 +548,7 @@ public final class GameActivity extends Activity {
 
     private void openDrawer() {
         if (drawerOpen) return;
-        drawerOpen=true; controllerOverlay.release(); pad.reset(); if (!bionicRuntime()) XInput.button(1,false);
+        drawerOpen=true; updateRumble(); controllerOverlay.release(); pad.reset(); if (!bionicRuntime()) XInput.button(1,false);
         refreshDrawer();
         controllerOverlay.setVisibility(View.GONE);
         handle.setVisibility(View.GONE);
@@ -551,7 +559,7 @@ public final class GameActivity extends Activity {
     }
     private void closeDrawer() {
         if (!drawerOpen) return;
-        drawerOpen=false; pad.reset();
+        drawerOpen=false; updateRumble(); pad.reset();
         controllerOverlay.setVisibility(controllerEnabled() ? View.VISIBLE : View.GONE);
         if(perfHud!=null) perfHud.invalidate();
         scrim.animate().cancel(); drawer.animate().cancel();
@@ -588,6 +596,7 @@ public final class GameActivity extends Activity {
     }
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
+        if (!focus && rumble!=null) rumble.stop(); else updateRumble();
         if (focus) immersive(); else if (pad!=null) pad.reset();
     }
     @Override public void onBackPressed() {
@@ -635,7 +644,10 @@ public final class GameActivity extends Activity {
             return super.dispatchKeyEvent(e);
         }
         if (imeGamepad(e)) return true;
-        if (pad.key(e)) return true;
+        if (pad.key(e)) {
+            if (rumble!=null && e.getAction()==KeyEvent.ACTION_DOWN) rumble.active(e.getDeviceId());
+            return true;
+        }
         if (shmid>=0 && e.getScanCode()>0 && e.getScanCode()+8<=255) {
             XInput.key(e.getScanCode()+8,e.getAction()==KeyEvent.ACTION_DOWN); return true;
         }
@@ -643,18 +655,26 @@ public final class GameActivity extends Activity {
     }
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
         if (drawerOpen && e.isFromSource(android.view.InputDevice.SOURCE_JOYSTICK)) return true;
-        return pad.motion(e) || super.dispatchGenericMotionEvent(e);
+        if (pad.motion(e)) {
+            if (rumble!=null) rumble.active(e.getDeviceId());
+            return true;
+        }
+        return super.dispatchGenericMotionEvent(e);
     }
     private boolean controllerEnabled() {
         return getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("controller_overlay",false);
     }
     @Override protected void onPause() {
+        resumed=false; updateRumble();
         if (controllerOverlay!=null) controllerOverlay.release();
         if (pad!=null) pad.reset();
         if (audio!=null) audio.pause();
         super.onPause();
     }
-    @Override protected void onResume() { super.onResume(); if (audio!=null) audio.resume(); }
+    @Override protected void onResume() {
+        super.onResume(); resumed=true; updateRumble();
+        if (audio!=null) audio.resume();
+    }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         // Deterministic UI checks over ADB, using the same handlers as the actual controls.
@@ -676,13 +696,14 @@ public final class GameActivity extends Activity {
         if (updateDir!=null) env.put("GOW3_PATCH_DIR",updateDir);
         if (bionicRuntime()) {
             GpuDriverManager.configureEnvironment(this,env);
-            if ("com.gow3.android.bionic.ub2".equals(getPackageName())) {
+            if (GpuDriverManager.isUb2(this)) {
                 env.put("GOW3_CPU_AOT","1");
             }
             env.put("GOW3_SCREEN_W","1280"); env.put("GOW3_SCREEN_H","720");
             env.put("PATH","/system/bin"); env.put("TMPDIR",BASE+"/tmp"); env.put("XDG_RUNTIME_DIR",BASE+"/tmp");
             env.put("LD_LIBRARY_PATH",BASE+"/arm64/lib:"+BASE+"/arm64/python/lib");
             env.put("GOW3_PRESENT_SOCKET",BASE+"/present.sock");
+            if (rumble!=null) env.put("GOW3_PAD_RUMBLE_SOCKET",rumble.path());
             env.put("GOW3_DISPLAY_HZ",String.valueOf(Math.round(getWindowManager().getDefaultDisplay().getRefreshRate())));
             return b.start();
         }
@@ -863,7 +884,7 @@ public final class GameActivity extends Activity {
         main.postDelayed(this::pollIme,250);
     }
     private void showIme(int max,String title,String initial) {
-        imeOpen=true; imeAnswered.set(false); pad.reset(); closeDrawer();
+        imeOpen=true; updateRumble(); imeAnswered.set(false); pad.reset(); closeDrawer();
         EditText field=new EditText(this);
         field.setSingleLine(true); field.setText(initial); field.setSelection(field.getText().length());
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});
@@ -879,7 +900,7 @@ public final class GameActivity extends Activity {
             dialog.dismiss(); answerIme(true,field.getText().toString()); return true;
         });
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
-        dialog.setOnDismissListener(d -> { imeOpen=false; imeField=null; imeDialog=null; immersive(); surface.requestFocus(); });
+        dialog.setOnDismissListener(d -> { imeOpen=false; updateRumble(); imeField=null; imeDialog=null; immersive(); surface.requestFocus(); });
         dialog.setOnKeyListener((d,code,event) -> imeGamepad(event));
         imeField=field; imeDialog=dialog;
         dialog.show(); field.requestFocus();
@@ -1119,10 +1140,11 @@ public final class GameActivity extends Activity {
                             }
                         }
                         game=null;
+                        main.post(() -> { if (game==null && rumble!=null) rumble.cancel(); });
                         // run-gow3.sh exits 4 when Vulkan/Turnip cannot initialize: the driver
                         // failure must not be reported as validated texture integrity.
                         if (code==4) error("Graphics initialization failed (Vulkan/Turnip). See logs/android-game.log.");
-                        else if (code==7 && "com.gow3.android.bionic.ub2".equals(getPackageName()))
+                        else if (code==7 && GpuDriverManager.isUb2(this))
                             main.post(this::returnToArm64Launcher);
                         else if (code==6) error("ARM64 AOT requires a compatible ARMv8.2 CPU.");
                         else if (code==5) error("Local ARM64 compilation failed. See logs/android-game.log.");
@@ -1146,7 +1168,7 @@ public final class GameActivity extends Activity {
         if (p!=null) { p.destroyForcibly(); try { p.waitFor(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
     }
     @Override protected void onDestroy() {
-        destroyed=true; if (perfHud!=null) perfHud.release();
+        destroyed=true; updateRumble(); if (perfHud!=null) perfHud.release();
         if (pad!=null) pad.reset();
         if (audio!=null) audio.stop();
         main.removeCallbacksAndMessages(null);

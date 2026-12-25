@@ -20,6 +20,10 @@
 #include <time.h>
 #ifndef __ANDROID__
 #include <SDL3/SDL.h>
+#else
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 #endif
 #include <sys/stat.h>
 
@@ -447,9 +451,48 @@ static ABI int32_t pad_open(int32_t user, int32_t type, int32_t index, const voi
 #endif
     return PAD_HANDLE;
 }
+#ifdef __ANDROID__
+/* Like zFitness' rumble feedback bridge, carry both unsigned 8-bit channels to
+ * the launcher that owns the InputDevice. One datagram is one complete update.
+ * The game thread never waits for the UI, touches storage, or polls a file. */
+static int rumble_fd=-1;
+static uint8_t rumble_last[2];
+static uint64_t rumble_sent_us;
+
+static void android_rumble(uint8_t strong, uint8_t weak) {
+    const uint8_t motors[2]={strong,weak};
+    const uint64_t now=now_us();
+    if (!memcmp(motors,rumble_last,sizeof motors) &&
+        ((!strong && !weak) || now-rumble_sent_us<100000)) return;
+
+    const char *path=getenv("GOW3_PAD_RUMBLE_SOCKET");
+    struct sockaddr_un addr={.sun_family=AF_UNIX};
+    if (!path || path[0]!='/' || strlen(path)>=sizeof addr.sun_path) return;
+    strcpy(addr.sun_path,path);
+    if (rumble_fd<0)
+        rumble_fd=socket(AF_UNIX,SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK,0);
+    if (rumble_fd<0) return;
+    if (sendto(rumble_fd,motors,sizeof motors,MSG_DONTWAIT|MSG_NOSIGNAL,
+               (struct sockaddr *)&addr,sizeof addr)==(ssize_t)sizeof motors) {
+        memcpy(rumble_last,motors,sizeof motors);
+        rumble_sent_us=now;
+    }
+}
+#endif
 static ABI int32_t pad_close(int32_t handle) {
     if (handle!=PAD_HANDLE || !opened) return ERR_INVALID_HANDLE;
-    opened=0; return 0;
+#ifdef __ANDROID__
+    pthread_mutex_lock(&lock);
+    android_rumble(0,0);
+    if (rumble_fd>=0) close(rumble_fd);
+    rumble_fd=-1;
+    memset(rumble_last,0,sizeof rumble_last);
+    opened=0;
+    pthread_mutex_unlock(&lock);
+#else
+    opened=0;
+#endif
+    return 0;
 }
 static ABI int32_t pad_read_state(int32_t handle, PadData *data) {
     if (handle!=PAD_HANDLE || !opened) return ERR_INVALID_HANDLE;
@@ -488,6 +531,8 @@ static ABI int32_t pad_vibration(int32_t handle, const uint8_t *param) {
 #ifndef __ANDROID__
     SDL_Gamepad *g=current_gamepad();
     if (g) SDL_RumbleGamepad(g,(uint16_t)(param[0]*257),(uint16_t)(param[1]*257),1000);
+#else
+    android_rumble(param[0],param[1]);
 #endif
     pthread_mutex_unlock(&lock);
     return 0;

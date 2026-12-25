@@ -12,6 +12,9 @@ import java.util.concurrent.Executors
 import ro.cobrabm.fexdroid.Arm64Preparation
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import com.gow3.android.data.GameFolderManager
 import com.gow3.android.data.LanguageManager
@@ -44,6 +47,7 @@ class MainActivity : ComponentActivity() {
     private var aotTask: Arm64Preparation? = null
     private var launchWhenResumed = false
     private var foreground = false
+    private var directPreparing by mutableStateOf(false)
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(applyLanguage(newBase))
@@ -71,43 +75,48 @@ class MainActivity : ComponentActivity() {
             pkgMessage.value = message
             if (!busy) pkgGeneration.intValue += 1
         }
-        setContent {
-            Gow3LauncherTheme(dynamicColor = false) {
-                LauncherScreen(
-                    onStartGame = { requestLaunch(true) },
-                    onCompileAot = { requestLaunch(false) },
-                    aotBusy = aotBusy.value,
-                    aotPercent = aotPercent.intValue,
-                    aotMessage = aotMessage.value,
-                    onChooseGameFolder = { if (!aotBusy.value) gameFolderManager.chooseGameFolder() },
-                    onChooseUpdateFolder = { if (!aotBusy.value) gameFolderManager.chooseUpdateFolder() },
-                    onInstallBasePkg = { if (!aotBusy.value) pkgInstallManager.pickBasePkg() },
-                    onInstallUpdatePkg = { if (!aotBusy.value) pkgInstallManager.pickUpdatePkg() },
-                    pkgInstallBusy = pkgBusy.value,
-                    pkgInstallMessage = pkgMessage.value,
-                    pkgGeneration = pkgGeneration.intValue,
-                    saves = saveManager,
-                    logs = logManager,
-                    onChangeLanguage = { value ->
-                        if (!aotBusy.value) {
-                            LanguageManager.set(this, value)
-                            recreate()
-                        }
-                    },
-                )
-            }
-        }
-        // User opt-in: skip the launcher only when a previously selected game
-        // and storage permission are valid. Never loop on returning from the game.
         val restartRequested = intent.getBooleanExtra(EXTRA_START_AFTER_AOT, false)
         intent.removeExtra(EXTRA_START_AFTER_AOT)
-        if (restartRequested || (savedInstanceState == null && !intent.getBooleanExtra(EXTRA_SHOW_LAUNCHER, false) &&
-            getSharedPreferences("gow3", MODE_PRIVATE).getBoolean("launch_direct_game", false))) {
-            window.decorView.post {
-                if (!isFinishing && !isDestroyed && hasStoragePermission() &&
-                    gameFolderManager.hasGameFolder() && !pkgBusy.value) requestLaunch(true)
+        val direct = savedInstanceState == null &&
+            getSharedPreferences("gow3", MODE_PRIVATE).getBoolean("launch_direct_game", false) &&
+            !intent.getBooleanExtra(EXTRA_SHOW_LAUNCHER, false) &&
+            ro.cobrabm.fexdroid.GpuDriverManager.isUb2(this)
+        if ((direct || restartRequested) && hasStoragePermission() &&
+            gameFolderManager.hasGameFolder() && !pkgBusy.value) {
+            // A previous compile is only a hint. The native game path always checks
+            // the current game, modules, patches and ARM64 cache with --require-cache.
+            // Exit 7 returns here explicitly to prepare a missing or obsolete cache.
+            if (direct && !restartRequested && java.io.File(filesDir, "gow3-aot").isDirectory) {
+                startActivity(Intent(this, ro.cobrabm.fexdroid.GameActivity::class.java))
+                finish()
+                return
+            }
+            if (direct || (restartRequested &&
+                getSharedPreferences("gow3", MODE_PRIVATE).getBoolean("launch_direct_game", false))) {
+                directPreparing = true
+                requestLaunch(true)
+                setContent {
+                    Gow3LauncherTheme(dynamicColor = false) {
+                        if (directPreparing) {
+                            androidx.compose.foundation.layout.Box(
+                                modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                                contentAlignment = androidx.compose.ui.Alignment.Center,
+                            ) {
+                                androidx.compose.material3.Text(
+                                    getString(R.string.aot_progress, aotPercent.intValue),
+                                    color = LauncherColors.gold,
+                                )
+                            }
+                        } else {
+                            Launcher()
+                        }
+                    }
+                }
+                return
             }
         }
+        setContent { Gow3LauncherTheme(dynamicColor = false) { Launcher() } }
+        if (restartRequested) window.decorView.post { requestLaunch(true) }
 
         // The original targetSdk 28 storage permission must come FIRST, before
         // offering PKG installation or folder selection. A settings all-files
@@ -119,6 +128,32 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun Launcher() {
+        LauncherScreen(
+            onStartGame = { requestLaunch(true) },
+            onCompileAot = { requestLaunch(false) },
+            aotBusy = aotBusy.value,
+            aotPercent = aotPercent.intValue,
+            aotMessage = aotMessage.value,
+            onChooseGameFolder = { if (!aotBusy.value) gameFolderManager.chooseGameFolder() },
+            onChooseUpdateFolder = { if (!aotBusy.value) gameFolderManager.chooseUpdateFolder() },
+            onInstallBasePkg = { if (!aotBusy.value) pkgInstallManager.pickBasePkg() },
+            onInstallUpdatePkg = { if (!aotBusy.value) pkgInstallManager.pickUpdatePkg() },
+            pkgInstallBusy = pkgBusy.value,
+            pkgInstallMessage = pkgMessage.value,
+            pkgGeneration = pkgGeneration.intValue,
+            saves = saveManager,
+            logs = logManager,
+            onChangeLanguage = { value ->
+                if (!aotBusy.value) {
+                    LanguageManager.set(this, value)
+                    recreate()
+                }
+            },
+        )
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -140,7 +175,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (!gameFolderManager.hasGameFolder()) return
-        if (packageName != "com.gow3.android.bionic.ub2") {
+        if (!ro.cobrabm.fexdroid.GpuDriverManager.isUb2(this)) {
             if (play) startActivity(Intent(this, ro.cobrabm.fexdroid.GameActivity::class.java))
             return
         }
@@ -174,6 +209,7 @@ class MainActivity : ComponentActivity() {
                             launchValidatedGame()
                         }
                     } else {
+                        directPreparing = false
                         aotMessage.value = if (code == 6) R.string.aot_unsupported else R.string.aot_failed
                     }
                 }
@@ -185,6 +221,7 @@ class MainActivity : ComponentActivity() {
         if (!foreground || !launchWhenResumed || aotBusy.value || isFinishing || isDestroyed) return
         launchWhenResumed = false
         startActivity(Intent(this, ro.cobrabm.fexdroid.GameActivity::class.java))
+        if (directPreparing) finish()
     }
 
     override fun onResume() {
