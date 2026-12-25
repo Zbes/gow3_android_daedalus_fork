@@ -1,0 +1,42 @@
+name: Verify Android 0.1 delivery
+on:
+  push:
+    branches: [verify-port-0.1]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-36 build-tools;36.0.0'
+      - name: Prepare the official Android APK signing library
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          echo "BT=$bt" >> "$GITHUB_ENV"
+          openssl x509 -in tests/release/port.pem -outform DER -out /tmp/port.cer
+          echo '9fc9a9b90d9f49a93e0b636394c311c7e789c799843b9d74e7c45a10b4023ef6  /tmp/port.cer' | sha256sum -c -
+          javac -cp "$bt/lib/apksigner.jar" -d /tmp/release tests/release/OfflineApk.java
+      - name: Smoke-test remote signing support on a temporary fixture, no release
+        run: |
+          set -euo pipefail
+          echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.gow3.fixture" android:versionCode="1"><uses-sdk android:minSdkVersion="30" android:targetSdkVersion="30"/><application android:label="Signing test" /></manifest>' > /tmp/AndroidManifest.xml
+          "$BT/aapt2" link --manifest /tmp/AndroidManifest.xml -I "$ANDROID_HOME/platforms/android-36/android.jar" -o /tmp/fixture.apk
+          openssl req -newkey rsa:3072 -nodes -x509 -days 1 -subj '/CN=Fixture' -keyout /tmp/fixture.key -out /tmp/fixture.pem 2>/dev/null
+          java -cp "/tmp/release:$BT/lib/apksigner.jar" OfflineApk /tmp/fixture.pem /tmp/fixture.apk /tmp/out.apk | sed -n 's/^ANDROID_V3_SHA256_RSA=//p' | base64 -d > /tmp/request
+          test -s /tmp/request
+          test ! -f /tmp/out.apk
+          openssl dgst -sha256 -sign /tmp/fixture.key /tmp/request | base64 -w0 > /tmp/signature
+          java -cp "/tmp/release:$BT/lib/apksigner.jar" OfflineApk /tmp/fixture.pem /tmp/fixture.apk /tmp/out.apk /tmp/signature
+          "$BT/apksigner" verify --verbose /tmp/out.apk
