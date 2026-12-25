@@ -104,8 +104,8 @@ class AotLocalTests(unittest.TestCase):
             self.assertEqual(record['game']['eboot_sha256'], aot.digest(self.game / 'eboot.bin'))
             self.assertEqual(record['tso'], 'off')
             self.assertEqual(self.compile(), work)
-        self.assertEqual(len(keys), 6)
-        self.assertEqual(len(self.calls), 6)
+        self.assertEqual(len(keys), 8)
+        self.assertEqual(len(self.calls), 8)
 
     def test_changed_eboot_module_and_patch_create_distinct_caches(self):
         first = self.compile()
