@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pad_map_title">Gamepad button mapping</string>
+    <string name="pad_map_help">Choose a connected pad, then select a button and its new action. Assignments swap. L2/R2 and analog sticks keep their original controls. For direct USB input choose USB XInput or Xbox GIP.</string>
+    <string name="pad_map_connect">Connect a gamepad and open button mapping again.</string>
+    <string name="pad_map_assign">Assign %1$s</string>
+    <string name="pad_map_reset">Reset SDL</string>
+    <string name="pad_map_save">Save</string>
+    <!-- Same order as PadLayout.BUTTONS -->
+    <string-array name="pad_map_sources">
+        <item>A / ×</item><item>B / ○</item><item>X / □</item><item>Y / △</item>
+        <item>LB / L1</item><item>RB / R1</item><item>LS / L3</item><item>RS / R3</item>
+        <item>Start / Menu</item><item>Select / View</item>
+        <item>↑ Up</item><item>↓ Down</item>
+        <item>← Left</item><item>→ Right</item>
+    </string-array>
+    <string-array name="pad_map_targets">
+        <item>× Cross</item><item>○ Circle</item>
+        <item>□ Square</item><item>△ Triangle</item>
+        <item>L1</item><item>R1</item><item>L3</item><item>R3</item>
+        <item>Options</item><item>Touchpad</item>
+        <item>↑ Up</item><item>↓ Down</item>
+        <item>← Left</item><item>→ Right</item>
+    </string-array>
+</resources>
