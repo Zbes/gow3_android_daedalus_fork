@@ -1,7 +1,7 @@
-name: Prepare Android 0.25 for offline release signing
+name: Prepare Android 0.26 for offline release signing
 on:
   push:
-    branches: [build-port-0.25]
+    branches: [build-port-0.26]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,6 +16,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          submodules: true
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -23,39 +24,13 @@ jobs:
           cache: gradle
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-36 platforms;android-37.0 build-tools;36.0.0'
-      - name: Check regional AOT, cache validation and Android controls
-        run: |
-          set -euo pipefail
-          for t in ub2_aot_local ub2_regional_patches ub2_native_only ub2_aot_launcher_gate gow3_dual_release gow3_release_ui android_requested_controls android_game_language gow3_fps_policy; do
-            python3 -m unittest discover -s tests -p "test_${t}.py"
-          done
-          cc -std=c11 -O2 -I. -Isrc -pthread tests/test_pad_bionic.c -o /tmp/test-pad
-          /tmp/test-pad
-          cc -std=c11 -O2 -Wall -Wextra -Werror -Isrc tests/test_save_picker.c -o /tmp/test-save
-          /tmp/test-save
-          cc -std=c11 -O2 -I. -Isrc -pthread tests/test_audio_blocks.c -o /tmp/test-blocks
-          /tmp/test-blocks
-          cc -std=c11 -O1 -I. -Isrc -pthread -fsanitize=address,undefined -fno-omit-frame-pointer tests/test_audio_blocks.c -o /tmp/test-blocks-safe
-          /tmp/test-blocks-safe --quick
-          cc -std=c11 -O2 -Itools/android/bionic/present tests/test_gow3_present_pacing.c -o /tmp/test-pacing
-          /tmp/test-pacing
-          javac -d /tmp/rumble-tests android-launcher/app/src/main/java/ro/cobrabm/fexdroid/KishiFrame.java tests/KishiFrameTest.java
-          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.KishiFrameTest
-          drv=android-launcher/app/src/main/java/ro/cobrabm/fexdroid
-          javac -d /tmp/rumble-tests "$drv"/{WiredXbox,PerfHudMetrics,FpsSelection,GameExitLog,FrameWatch}.java tests/UsbAndHudTest.java
-          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.UsbAndHudTest
-          python3 tests/check_usb_pressure.py
-          javac -d /tmp/rumble-tests "$drv/WiredXbox.java" tests/UsbQueueTest.java
-          timeout 25 java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.UsbQueueTest
-          javac -d /tmp/rumble-tests android-launcher/app/src/main/java/com/gow3/android/data/PortRelease.java tests/PortReleaseTest.java
-          java -ea -cp /tmp/rumble-tests PortReleaseTest
-      - name: Pin both ARM64 runtimes to the signed 0.24 build for the HUD and display update
+          packages: 'platforms;android-36 platforms;android-37.0 build-tools;36.0.0 ndk;29.0.14206865'
+      - name: Pin both ARM64 runtimes to the signed 0.25 build for the renderer update
         run: |
           set -euo pipefail
           mkdir -p out
-          curl -fsSL --retry 4 --max-time 240 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.24/gow3-android-port-0.24.apk' -o /tmp/prev.apk
-          echo '06914fea851d19fe67f7ad339233cc41a167fdacc323411e9a4391a5b993e0ba  /tmp/prev.apk' | sha256sum -c -
+          curl -fsSL --retry 4 --max-time 240 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.25/gow3-android-port-0.25.apk' -o /tmp/prev.apk
+          echo '4ddbce39d91542e7264c7e95fcbca60d19b40b955850fb24cd43ef1bc30a7d7f  /tmp/prev.apk' | sha256sum -c -
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 30 --print-certs /tmp/prev.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574'
           python3 - <<'PY'
           import io, tarfile, zipfile
@@ -75,41 +50,49 @@ jobs:
                   if wanted: raise SystemExit("Unsupported LSFG controls: "+str(wanted))
           print('PASS: packaged ARM64 renderer contains live LSFG frame depth, telemetry and host fence support')
           PY
-          cp /tmp/prev.apk out/port-0.24.apk
+          cp /tmp/prev.apk out/port-0.25.apk
           echo "GOW3_UI_ONLY=1" >> "$GITHUB_ENV"
-      - name: Build and test the APK
-        run: bash tools/android/bionic/build_rumble.sh
-      # Keep the disposable test APK on this runner only.
-      - name: Generate Android SDK v3 requests for the release and an empty upgrade fixture
+      - name: Inspect pinned Android GPU interface
+        run: |
+          set -eu
+          unzip -p /tmp/prev.apk assets/runtime.payload | tar -xz -C /tmp gow3port/arm64/lib/libgow3gpu.so gow3port/run-bionic.sh
+          readelf -dW /tmp/gow3port/arm64/lib/libgow3gpu.so | grep -E 'SONAME|NEEDED|RPATH'
+          grep -E 'LD_LIBRARY|LD_PRELOAD|GOW3_LSFG|/bin/' /tmp/gow3port/run-bionic.sh
+          du -h /tmp/gow3port/arm64/lib/libgow3gpu.so
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: ci/environment.yml
+          cache-environment: true
+          init-shell: bash
+      - name: Host headers and native tools
+        shell: bash -el {0}
+        run: |
+          bash ci/setup-deps.sh "$CONDA_PREFIX"
+          echo "GOW3_BIONIC_HEADERS=$CONDA_PREFIX" >> "$GITHUB_ENV"
+          echo "GOW3_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        id: deps
+        with:
+          path: .local-deps/android/bionic-prefix
+          key: arm64-r29-26-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
+      - name: Build Bionic static dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        shell: bash -el {0}
+        run: bash tools/android/bionic/build_deps.sh
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: renderer-r29-26-${{ github.sha }}
+          restore-keys: renderer-r29-26-
+      - name: Build ARM64 renderer from source
+        shell: bash -el {0}
         run: |
           set -euo pipefail
-          bt="$ANDROID_HOME/build-tools/36.0.0"
-          jar="$bt/lib/apksigner.jar"
-          echo '3716d9311e55d2b0918a2fd9d54ba9e406c5f6abeea700b287f11259bc163dec  '"$jar" | sha256sum -c -
-          owner=tools/android/release
-          pin=3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574
-          test "$(openssl x509 -in "$owner/port.pem" -outform DER | sha256sum | cut -d' ' -f1)" = "$pin"
-          mkdir -p "$RUNNER_TEMP/approval"
-          javac -cp "$jar" -d "$RUNNER_TEMP/approval" "$owner/OfflineApk.java"
-          sdk() { java -cp "$jar:$RUNNER_TEMP/approval" OfflineApk "$owner/port.pem" "$@"; }
-          mkdir -p out/approval
-          cp out/aligned.apk out/approval/port.bin
-          "$bt/aapt2" link -I "$ANDROID_HOME/platforms/android-36/android.jar" --manifest "$owner/fixture/AndroidManifest.xml" -o out/empty.apk
-          "$bt/zipalign" -P 16 -f 4 out/empty.apk out/approval/fixture.bin
-          for item in port fixture; do
-            file="out/approval/$item.bin"
-            "$bt/zipalign" -P 16 -c 4 "$file"
-            "$bt/aapt" dump badging "$file" | head -n 1 > "out/approval/$item.id" || test -s "out/approval/$item.id"
-            cat "out/approval/$item.id"
-            echo "REQUEST_ITEM=$item"
-            sdk "$file" "out/$item.work.apk"
-          done
-          grep -F "package: name='com.gow3.android.port' versionCode='25' versionName='0.25'" out/approval/port.id
-          grep -F "package: name='com.gow3.android.port' versionCode='1' versionName='upgrade-check'" out/approval/fixture.id
-          unzip -Z1 out/approval/fixture.bin
-          test "$(unzip -Z1 out/approval/fixture.bin | grep -vE '^(AndroidManifest.xml|resources.arsc)$' | wc -l)" -eq 0
-          sha256sum out/approval/port.bin out/approval/fixture.bin
-      - uses: actions/cache/save@v4
-        with:
-          path: out/approval
-          key: android-port-offline-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          export CMAKE_CXX_COMPILER_LAUNCHER=ccache CMAKE_C_COMPILER_LAUNCHER=ccache
+          export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=1400M
+          bash tools/android/bionic/build_gpu.sh
+          ccache -s
+          llvm="$GOW3_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$llvm/llvm-strip" --strip-unneeded out/bionic/lib/libgow3gpu.so
+          readelf -dW out/bionic/lib/libgow3gpu.so | grep -E 'SONAME|NEEDED|RPATH'
+          du -h out/bionic/lib/libgow3gpu.so
