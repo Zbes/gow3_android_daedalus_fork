@@ -8,6 +8,8 @@
 
 Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
+**프로젝트 실기 테스트 기기** · Lenovo Legion Y700 Gen 4 (Snapdragon 8 Elite · Adreno 830)
+
 게임 파일은 APK에 포함되지 않습니다. 본인이 보유한 게임을 준비하세요. 프레임 생성 기능을 사용할 때만 별도의 `Lossless.dll`이 필요합니다.
 
 ## 설치와 첫 실행

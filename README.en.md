@@ -8,6 +8,8 @@ An unofficial Android port of **God of War III Remastered** with support for the
 
 Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
+**Hardware tested for this project** · Lenovo Legion Y700 Gen 4 (Snapdragon 8 Elite · Adreno 830)
+
 Provide your own game files. Frame generation is optional and requires your own `Lossless.dll`. Neither is included in the APK.
 
 ## Install and play
