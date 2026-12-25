@@ -4,6 +4,21 @@ ROOT=pathlib.Path(__file__).resolve().parents[1]
 JAVA=ROOT/'android-launcher/app/src/main/java'
 
 class LauncherGate(unittest.TestCase):
+    def test_direct_launch_keeps_cache_gate_and_return_route(self):
+        main=(JAVA/'com/gow3/android/MainActivity.kt').read_text()
+        cold=main[main.index('override fun onCreate'):main.index('private fun Launcher()')]
+        fast=cold.index('if (direct && !restartRequested')
+        self.assertLess(cold.index('!intent.getBooleanExtra(EXTRA_SHOW_LAUNCHER'),fast)
+        self.assertLess(cold.index('gameFolderManager.hasGameFolder()'),fast)
+        self.assertLess(cold.index('hasStoragePermission()'),fast)
+        self.assertLess(cold.index('startActivity('),cold.index('setContent {'))
+        self.assertIn('directPreparing = false',main)
+        self.assertIn('if (directPreparing) finish()',main)
+        self.assertIn('getBoolean("launch_direct_game", false)',cold)
+        game=(JAVA/'ro/cobrabm/fexdroid/GameActivity.java').read_text()
+        self.assertIn('MainActivity.EXTRA_SHOW_LAUNCHER,true',game)
+        self.assertIn('MainActivity.EXTRA_START_AFTER_AOT,true',game)
+
     def test_launch_routes(self):
         main=(JAVA/'com/gow3/android/MainActivity.kt').read_text()
         game=(JAVA/'ro/cobrabm/fexdroid/GameActivity.java').read_text()

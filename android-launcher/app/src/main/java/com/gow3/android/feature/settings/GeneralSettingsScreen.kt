@@ -79,6 +79,7 @@ internal fun GeneralSettingsScreen(saves: SaveManager, logs: LogManager,
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) ro.cobrabm.fexdroid.PadRumble.stopTest()
             if (event == Lifecycle.Event.ON_RESUME) {
                 refresh()
                 ini = Gow3Ini.read(iniFile)
@@ -88,7 +89,10 @@ internal fun GeneralSettingsScreen(saves: SaveManager, logs: LogManager,
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            ro.cobrabm.fexdroid.PadRumble.stopTest()
+        }
     }
     fun showResult(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
@@ -128,6 +132,15 @@ internal fun GeneralSettingsScreen(saves: SaveManager, logs: LogManager,
             if (gameplayPrefs.edit().putBoolean("launch_direct_game", checked).commit())
                 directGame = checked
             else showResult(context.getString(R.string.settings_save_failed))
+        }
+        if (ro.cobrabm.fexdroid.GpuDriverManager.isUb2(context)) {
+            Text(stringResource(R.string.rumble_test), color = LauncherColors.gold,
+                fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                    .background(LauncherColors.navSurface)
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                        ro.cobrabm.fexdroid.PadRumble.test(context)
+                    }.padding(vertical = 14.dp))
         }
         GameplayPreferenceSwitch(
             stringResource(R.string.settings_mobile_controller_title),

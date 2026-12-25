@@ -53,6 +53,13 @@ class Harness { public static void main(String[] args) throws Exception {
  assert name.invoke(pad,new KeyEvent(305,0)).equals("circle");
  pad.virtual(Set.of("square"),128,128,128,128,false,false,0,0);
  assert Files.readString(state.toPath()).startsWith("square ");
+ var original=Files.readAttributes(state.toPath(),java.nio.file.attribute.BasicFileAttributes.class).fileKey();
+ for(int i=0;i<250;i++) pad.virtual(Set.of("square"),128,128,128,128,false,false,0,0);
+ var current=Files.readAttributes(state.toPath(),java.nio.file.attribute.BasicFileAttributes.class).fileKey();
+ assert java.util.Objects.equals(original,current);
+ Files.delete(state.toPath());
+ pad.virtual(Set.of("square"),128,128,128,128,false,false,0,0);
+ assert Files.readString(state.toPath()).startsWith("square ");
  pad.setSwapFaceButtons(false);
  assert !Files.readString(state.toPath()).contains("square ");
  assert name.invoke(pad,new KeyEvent(307,0)).equals("square");

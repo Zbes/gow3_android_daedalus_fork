@@ -314,7 +314,7 @@
     <!-- Optional direct launch and mobile controls -->
     <string name="settings_gameplay_section">JOGABILIDADE</string>
     <string name="settings_direct_game_title">Entrar direto no jogo</string>
-    <string name="settings_direct_game_desc">Pule o launcher ao abrir o aplicativo. Para alterar as configurações, volte ao launcher pelo menu do jogo.</string>
+    <string name="settings_direct_game_desc">Abra o jogo direto com validação ARM64. Para alterar as configurações, volte ao launcher pelo menu do jogo.</string>
     <string name="settings_mobile_controller_title">Controle na tela</string>
     <string name="settings_mobile_controller_desc">Use os botões virtuais ou um controle físico.</string>
     <string name="settings_controller_labels_title">Legendas dos botões</string>
@@ -349,4 +349,10 @@
     <string name="about_license_missing">Os avisos de licença não estão disponíveis nesta versão.</string>
     <string name="popup_close">Fechar</string>
     <string name="fps_target_description">O motor e o VBlank virtual seguem o FPS escolhido. A tela exibe apenas os quadros que sua frequência permite.</string>
+    <string name="rumble_test">Testar vibração do controle</string>
+    <string name="rumble_sent">Vibração enviada para %1$s</string>
+    <string name="rumble_unavailable">Nenhum controle com vibração detectado. No Kishi V3 Pro, tente o modo HID.</string>
+    <string name="rumble_usb_grant">Permita o acesso USB e toque em Testar novamente.</string>
+    <string name="rumble_usb_ok">O Kishi V3 Pro confirmou o teste de vibração.</string>
+    <string name="rumble_usb_error">O Kishi não respondeu. Confira a conexão USB e tente novamente.</string>
 </resources>

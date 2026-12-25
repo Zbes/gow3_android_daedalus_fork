@@ -1,6 +1,10 @@
 package ro.cobrabm.fexdroid;
 
 import android.content.Context;
+import android.hardware.usb.UsbDevice;
+import android.os.Handler;
+import android.widget.Toast;
+import com.gow3.android.R;
 import android.hardware.input.InputManager;
 import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
@@ -21,10 +25,14 @@ import static android.os.MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT;
 
 /** Main-thread, event-driven return path for scePadSetVibration. The only
  * vibration endpoints used here belong to an external Android controller. */
-final class PadRumble implements InputManager.InputDeviceListener {
+public final class PadRumble implements InputManager.InputDeviceListener {
     private static final String TAG="PadRumble";
     private static final int PULSE_MS=300;
+    private final Context context;
     private final InputManager inputs;
+    private int prompted=-1;
+    private final boolean testing;
+    private static PadRumble currentTest;
     private final File address;
     private final MessageQueue queue=Looper.getMainLooper().getQueue();
     private final byte[] packet=new byte[3]; // Detect trailing bytes as malformed.
@@ -33,9 +41,36 @@ final class PadRumble implements InputManager.InputDeviceListener {
     private Output motors;
     private boolean running, warned;
 
-    PadRumble(Context context) {
+    PadRumble(Context context) { this(context,false); }
+
+    private PadRumble(Context context,boolean testing) {
+        this.context=context.getApplicationContext();
+        this.testing=testing;
         inputs=context.getSystemService(InputManager.class);
-        address=new File(context.getFilesDir(),"pad-rumble.sock");
+        address=new File(context.getFilesDir(),testing?"pad-test.sock":"pad-rumble.sock");
+    }
+
+    // Exercise the same datagram receiver and Android outputs without launching a game.
+    public static void test(Context context) {
+        stopTest();
+        PadRumble test=new PadRumble(context,true);
+        currentTest=test;
+        test.start();
+        if (!test.running) { stopTest(); return; }
+        try (LocalSocket client=new LocalSocket(LocalSocket.SOCKET_DGRAM)) {
+            client.connect(new LocalSocketAddress(test.path(),LocalSocketAddress.Namespace.FILESYSTEM));
+            client.getOutputStream().write(new byte[]{(byte)210,(byte)128});
+        } catch (IOException | RuntimeException e) {
+            test.warn("Controller test failed",e);
+        }
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (currentTest==test) stopTest();
+        },500);
+    }
+
+    public static void stopTest() {
+        if (currentTest!=null) currentTest.stop();
+        currentTest=null;
     }
 
     String path() { return address.getAbsolutePath(); }
@@ -43,6 +78,7 @@ final class PadRumble implements InputManager.InputDeviceListener {
     void start() {
         if (running || inputs==null) return;
         try {
+            warned=false;
             address.delete(); // stale endpoint after a process kill
             socket=new LocalSocket(LocalSocket.SOCKET_DGRAM);
             socket.bind(new LocalSocketAddress(path(),LocalSocketAddress.Namespace.FILESYSTEM));
@@ -89,7 +125,7 @@ final class PadRumble implements InputManager.InputDeviceListener {
     }
 
     static boolean controller(InputDevice d) {
-        return d!=null && !d.isVirtual() && d.isExternal() &&
+        return d!=null && !d.isVirtual() && (d.isExternal() || KishiHaptics.matches(d)) &&
             (d.supportsSource(InputDevice.SOURCE_GAMEPAD) || d.supportsSource(InputDevice.SOURCE_JOYSTICK));
     }
 
@@ -109,26 +145,32 @@ final class PadRumble implements InputManager.InputDeviceListener {
         warned=false;
     }
     @Override public void onInputDeviceRemoved(int id) {
-        if (id==selected) cancel();
+        if (id==selected || (motors instanceof KishiHaptics && selected<0)) cancel();
         if (id==preferred) preferred=-1;
         warned=false;
     }
 
     private void warn(String what,Exception ex) {
-        if (!warned) Log.w(TAG,what,ex);
+        if (!warned) {
+            Log.w(TAG,what,ex);
+            if (testing) Toast.makeText(context,R.string.rumble_unavailable,Toast.LENGTH_LONG).show();
+        }
         warned=true;
     }
 
     void cancel() {
         if (motors!=null) {
-            try { motors.cancel(); } catch (RuntimeException ignored) {}
+            try { motors.close(); } catch (RuntimeException ignored) {}
         }
         motors=null;
         selected=-1;
     }
 
     private void play(int strong,int weak) {
-        if ((strong|weak)==0) { cancel(); return; }
+        if ((strong|weak)==0) {
+            if (motors!=null) motors.cancel();
+            return;
+        }
         if (motors==null) {
             if (warned) return;
             if (preferred>=0 && controller(inputs.getInputDevice(preferred))) {
@@ -138,12 +180,33 @@ final class PadRumble implements InputManager.InputDeviceListener {
                 preferred=-1;
                 for (int id:inputs.getInputDeviceIds()) if (select(id)) break;
             }
+            InputDevice current=preferred<0 ? null : inputs.getInputDevice(preferred);
+            if (motors==null && (preferred<0 || (current!=null && KishiHaptics.matches(current)))) {
+                UsbDevice kishi=KishiHaptics.find(context);
+                if (kishi!=null) {
+                    if (prompted!=kishi.getDeviceId() && KishiHaptics.request(context,kishi)) {
+                        prompted=kishi.getDeviceId();
+                        if (testing) Toast.makeText(context,R.string.rumble_usb_grant,Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    motors=KishiHaptics.create(context,testing);
+                    if (motors!=null) {
+                        selected=preferred;
+                        Log.i(TAG,"Selected Kishi V3 Pro USB HD Haptics");
+                    }
+                }
+            }
             if (motors==null) {
                 warn("No external gamepad exposes a vibrator. Check the controller mode.",null);
                 return;
             }
         }
         motors.play(strong,weak);
+        if (testing && !(motors instanceof KishiHaptics)) {
+            InputDevice device=inputs.getInputDevice(selected);
+            if (device!=null) Toast.makeText(context,
+                context.getString(R.string.rumble_sent,device.getName()),Toast.LENGTH_LONG).show();
+        }
     }
 
     @SuppressWarnings("deprecation")
@@ -166,9 +229,10 @@ final class PadRumble implements InputManager.InputDeviceListener {
             v.hasAmplitudeControl() ? strength : VibrationEffect.DEFAULT_AMPLITUDE);
     }
 
-    private interface Output {
+    interface Output {
         void play(int strong,int weak);
         void cancel();
+        default void close() { cancel(); }
     }
 
     private static final class Single implements Output {

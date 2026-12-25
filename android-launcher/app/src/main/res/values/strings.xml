@@ -351,7 +351,7 @@
     <!-- Optional direct launch and mobile controls -->
     <string name="settings_gameplay_section">GAMEPLAY</string>
     <string name="settings_direct_game_title">Launch directly into the game</string>
-    <string name="settings_direct_game_desc">Skip the launcher when opening the app. Use Return to launcher in the game menu to change settings.</string>
+    <string name="settings_direct_game_desc">Skip the launcher and validate ARM64 when opening the app. Use Return to launcher in the game menu to change settings.</string>
     <string name="settings_mobile_controller_title">On-screen controller</string>
     <string name="settings_mobile_controller_desc">Optional virtual PlayStation buttons. Physical gamepads still work.</string>
     <string name="settings_controller_labels_title">Button captions</string>
@@ -386,4 +386,10 @@
     <string name="about_license_missing">License notices are unavailable in this build.</string>
     <string name="popup_close">Close</string>
     <string name="fps_target_description">The engine and virtual VBlank follow the selected FPS. The screen shows only the frames its refresh rate allows.</string>
+    <string name="rumble_test">Test gamepad vibration</string>
+    <string name="rumble_sent">Vibration sent to %1$s</string>
+    <string name="rumble_unavailable">No external gamepad vibration detected. For Kishi V3 Pro, try HID mode.</string>
+    <string name="rumble_usb_grant">Allow USB access, then tap Test again.</string>
+    <string name="rumble_usb_ok">Kishi V3 Pro acknowledged the vibration test.</string>
+    <string name="rumble_usb_error">Kishi did not respond. Check the USB connection and try again.</string>
 </resources>

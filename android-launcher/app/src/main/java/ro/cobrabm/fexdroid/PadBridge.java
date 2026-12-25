@@ -22,6 +22,7 @@ final class PadBridge {
     private int virtualLx=128, virtualLy=128, virtualRx=128, virtualRy=128, virtualL2, virtualR2;
     private boolean virtualLeftActive, virtualRightActive;
     private boolean queued;
+    private String published;
 
     PadBridge(File state) { this.state=state; reset(); }
 
@@ -117,13 +118,17 @@ final class PadBridge {
             .append(" rx=").append(virtualRightActive ? virtualRx : rx)
             .append(" ry=").append(virtualRightActive ? virtualRy : ry)
             .append(" l2=").append(leftTrigger).append(" r2=").append(rightTrigger).append('\n');
+        // Unchanged stick noise and held controls need no new inode or native reparse.
+        String next=text.toString();
+        if (next.equals(published) && state.isFile()) return;
         File temp=new File(state.getPath()+".tmp");
         try {
             state.getParentFile().mkdirs();
             try (FileOutputStream out=new FileOutputStream(temp)) {
-                out.write(text.toString().getBytes(StandardCharsets.US_ASCII));
+                out.write(next.getBytes(StandardCharsets.US_ASCII));
             }
             if (!temp.renameTo(state)) throw new java.io.IOException("Cannot publish controller state");
+            published=next;
         } catch (java.io.IOException ex) { android.util.Log.e("God of War III", "Controller bridge",ex); }
     }
 }
