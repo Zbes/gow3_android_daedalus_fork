@@ -3,7 +3,6 @@ package ro.cobrabm.fexdroid;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
-import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -16,8 +15,6 @@ import java.util.Set;
  * Layout and button bits are shared with read_android_page in runtime_pad.c.
  */
 final class PadPage {
-    private static final VarHandle WORD =
-            MethodHandles.byteBufferViewVarHandle(int[].class, ByteOrder.LITTLE_ENDIAN);
     private static final int MAGIC = 0x31444150; // PAD1
     final String path;
     private final ByteBuffer page;
@@ -30,18 +27,30 @@ final class PadPage {
             if (f.length()<64) f.setLength(64);
             page=f.getChannel().map(FileChannel.MapMode.READ_WRITE,0,64).order(ByteOrder.LITTLE_ENDIAN);
         }
-        WORD.setRelease(page,0,0);
-        WORD.setRelease(page,4,0);
-        WORD.setRelease(page,8,0);
+        store(0,0);
+        store(4,0);
+        store(8,0);
         publish(0,128,128,128,128,0,0);
-        WORD.setRelease(page,0,MAGIC);
+        store(0,MAGIC);
     }
 
     String prepareReader() {
-        WORD.setRelease(page,4,0);
+        store(4,0);
         return path;
     }
-    boolean ready() { return (int)WORD.getAcquire(page,4)==MAGIC; }
+    // Use ordinary aligned 32-bit accesses on the native little-endian mapping.
+    // Buffer view VarHandle access can crash ART on Android 14. Static fences
+    // keep the publication order without invoking signature-polymorphic methods.
+    private void store(int offset, int word) {
+        VarHandle.releaseFence();
+        page.putInt(offset,word);
+    }
+
+    boolean ready() {
+        int ack=page.getInt(4);
+        VarHandle.acquireFence();
+        return ack==MAGIC;
+    }
 
     static int mask(Set<String> keys) {
         int b=0;
@@ -77,9 +86,11 @@ final class PadPage {
         lastButtons=buttons; lastAxes=axes; lastTriggers=triggers;
         int seq=++generation;
         int slot=16+((seq&1)<<4);
+        // Publish the preceding generation before reusing its alternate slot.
+        VarHandle.storeStoreFence();
         page.putInt(slot,buttons);
         page.putInt(slot+4,axes);
         page.putInt(slot+8,triggers);
-        WORD.setRelease(page,8,seq);
+        store(8,seq);
     }
 }
