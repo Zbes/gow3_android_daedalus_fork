@@ -63,6 +63,8 @@ internal fun GeneralSettingsScreen(saves: SaveManager, logs: LogManager,
     var directGame by remember(context) {
         mutableStateOf(gameplayPrefs.getBoolean("launch_direct_game", false))
     }
+    var usbXinput by remember(context) { mutableStateOf(gameplayPrefs.getBoolean("usb_xinput", false)) }
+    var rumbleResult by remember(context) { mutableStateOf("") }
     var mobileController by remember(context) {
         mutableStateOf(gameplayPrefs.getBoolean("controller_overlay", false))
     }
@@ -139,8 +141,20 @@ internal fun GeneralSettingsScreen(saves: SaveManager, logs: LogManager,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                     .background(LauncherColors.navSurface)
                     .clickable(role = androidx.compose.ui.semantics.Role.Button) {
-                        ro.cobrabm.fexdroid.PadRumble.test(context)
+                        rumbleResult = context.getString(R.string.rumble_testing)
+                        ro.cobrabm.fexdroid.PadRumble.test(context) { message -> rumbleResult = message }
                     }.padding(vertical = 14.dp))
+            if (rumbleResult.isNotBlank()) {
+                Text(rumbleResult, color = LauncherColors.textPrimary, fontSize = 14.sp)
+            }
+            GameplayPreferenceSwitch(
+                stringResource(R.string.xinput_title), stringResource(R.string.xinput_help), usbXinput
+            ) { checked ->
+                ro.cobrabm.fexdroid.PadRumble.stopTest()
+                rumbleResult = ""
+                gameplayPrefs.edit().putBoolean("usb_xinput", checked).apply()
+                usbXinput = checked
+            }
         }
         GameplayPreferenceSwitch(
             stringResource(R.string.settings_mobile_controller_title),

@@ -1,7 +1,7 @@
 name: Daedalus 3.0.0 ARM64 gamepad build
 on:
   push:
-    branches: [bionic-3.0.0-rumble]
+    branches: [bionic-3.0.0-xinput]
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,13 +27,16 @@ jobs:
       - name: Check regional AOT, cache validation and Android controls
         run: |
           set -euo pipefail
-          for t in ub2_aot_local ub2_regional_patches ub2_native_only ub2_aot_launcher_gate gow3_dual_release gow3_release_ui android_requested_controls; do
+          for t in ub2_aot_local ub2_regional_patches ub2_native_only ub2_aot_launcher_gate gow3_dual_release gow3_release_ui android_requested_controls android_game_language; do
             python3 -m unittest discover -s tests -p "test_${t}.py"
           done
           cc -std=c11 -O2 -I. -Isrc -pthread tests/test_pad_bionic.c -o /tmp/test-pad
           /tmp/test-pad
           javac -d /tmp/rumble-tests android-launcher/app/src/main/java/ro/cobrabm/fexdroid/KishiFrame.java tests/KishiFrameTest.java
           java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.KishiFrameTest
+          drv=android-launcher/app/src/main/java/ro/cobrabm/fexdroid
+          javac -d /tmp/rumble-tests "$drv"/{WiredXbox,PerfHudMetrics,GameExitLog}.java tests/UsbAndHudTest.java
+          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.UsbAndHudTest
       - name: Verify original ARM64 release and prepare the toolchain
         run: |
           set -euo pipefail
@@ -55,6 +58,6 @@ jobs:
         run: bash tools/android/bionic/build_rumble.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Daedalus-3.0.0-Rumble-arm64
+          name: Daedalus-3.0.0-HID-XInput-KO-arm64
           path: out/rumble-delivery/
           if-no-files-found: error

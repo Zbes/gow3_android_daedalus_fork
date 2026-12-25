@@ -87,6 +87,25 @@ final class PadBridge {
     private static int stick(float v) { return Math.abs(v)<0.06f ? 128 : Math.max(0,Math.min(255,Math.round((v+1)*127.5f))); }
     private static int trigger(float v) { return Math.max(0,Math.min(255,Math.round(v*255))); }
 
+    // This method and Android key/motion events run on the main looper.
+    void wired(int[] s) {
+        int b=s[0];
+        keys.clear();
+        if ((b&0x10)!=0) keys.add("options");
+        if ((b&0x20)!=0) keys.add("touchpad");
+        if ((b&0x40)!=0) keys.add("l3");
+        if ((b&0x80)!=0) keys.add("r3");
+        if ((b&0x100)!=0) keys.add("l1");
+        if ((b&0x200)!=0) keys.add("r1");
+        if ((b&0x1000)!=0) keys.add("cross");
+        if ((b&0x2000)!=0) keys.add("circle");
+        if ((b&0x4000)!=0) keys.add(swapFaceButtons ? "triangle" : "square");
+        if ((b&0x8000)!=0) keys.add(swapFaceButtons ? "square" : "triangle");
+        hatX=((b>>3)&1)-((b>>2)&1); hatY=((b>>1)&1)-(b&1);
+        lx=s[1]; ly=s[2]; rx=s[3]; ry=s[4]; l2=s[5]; r2=s[6];
+        write();
+    }
+
     void virtual(Set<String> buttons, int leftX, int leftY, int rightX, int rightY,
                  boolean leftActive, boolean rightActive, int leftTrigger, int rightTrigger) {
         virtualKeys.clear(); virtualKeys.addAll(buttons);

@@ -1,6 +1,7 @@
 package ro.cobrabm.fexdroid;
 
 import android.content.Context;
+import com.gow3.android.R;
 
 import android.content.SharedPreferences;
 import java.io.FileInputStream;
@@ -33,7 +34,7 @@ final class PerfHudOverlay extends View {
     /** 采样周期（约 1 秒，spec「按固定周期刷新」）。 */
     private static final long TICK_MS = 1000L;
     /** GPU 全部候选不可读后，每隔这么多 tick 重新发现一次节点（spec「恢复后还原显示」）。 */
-    private static final int GPU_REDISCOVER_TICKS = 5;
+    private static final int GPU_REDISCOVER_TICKS = 30;
     /** 游戏进程扫描的节流周期（tick 数）：pid 失效后才重新扫 /proc。 */
     private static final int GAME_PID_RESCAN_TICKS = 10;
     /** HUD 距屏幕边缘的默认留白与默认停靠边距（dp）。 */
@@ -71,6 +72,12 @@ final class PerfHudOverlay extends View {
     // GPU 节点发现状态：null = 尚未发现
     private String[] gpuPaths;
     private int gpuFailures;
+    private String clockPath;
+    private boolean noHeadroom;
+    private long nextHeadroom;
+    private String lastHeadroom;
+    private long lastSampleNanos;
+    private boolean denied;
 
     // ---- 拖动状态（仅主线程访问） ----
     private TouchControllerOverlay touchControls;
@@ -127,9 +134,10 @@ final class PerfHudOverlay extends View {
     }
 
     private void startSampling() {
-        sampler = new HandlerThread("perf-hud", Thread.MIN_PRIORITY);
+        sampler = new HandlerThread("perf-hud", Process.THREAD_PRIORITY_BACKGROUND);
         sampler.start();
         samplerHandler = new Handler(sampler.getLooper());
+        lastSampleNanos=0; lastFrames=-1;
         samplerHandler.post(this::tick);
     }
 
@@ -146,12 +154,15 @@ final class PerfHudOverlay extends View {
 
     /** 一次采样 tick：读帧计数器做 FPS 差分、读 GPU/CPU 计数，然后回主线程重绘。 */
     private void tick() {
-        if (running && samplerHandler != null) {
+        Handler owner=samplerHandler;
+        if (running && owner!=null && owner.getLooper()==Looper.myLooper()) {
             try { sampleFps(); } catch (Throwable ignored) {}
             try { sampleCpu(); } catch (Throwable ignored) {}
             try { sampleGpu(); } catch (Throwable ignored) {}
-            uiHandler.post(this::invalidate);
-            samplerHandler.postDelayed(this::tick, TICK_MS);
+            if (running && owner==samplerHandler) {
+                uiHandler.post(this::invalidate);
+                owner.postDelayed(this::tick, TICK_MS);
+            }
         }
     }
 
@@ -163,7 +174,8 @@ final class PerfHudOverlay extends View {
 
     /** Atomic native presenter telemetry: source/presented FPS and actual 2x/3x/4x. */
     private static float[] readFramegenStats(File file) {
-        if (!file.isFile()) return null;
+        long age=System.currentTimeMillis()-file.lastModified();
+        if (age<0 || age>3500) return null;
         try (FileInputStream input = new FileInputStream(file)) {
             Properties p = new Properties();
             p.load(input);
@@ -179,6 +191,8 @@ final class PerfHudOverlay extends View {
      *  （framegen.stats：源/上屏双帧率 + LSFG 倍率，presenter 每秒原子写，
      *  change add-native-frame-generation）。文件缺失/未生效时回退直通语义。 */
     private void sampleFps() {
+        long timestamp=System.nanoTime(), elapsed=timestamp-lastSampleNanos;
+        lastSampleNanos=timestamp;
         float[] fg = readFramegenStats(new File(context.getFilesDir(), "gow3port/framegen.stats"));
         if (fg != null) {
             int src = Math.round(fg[0]), pres = Math.round(fg[1]);
@@ -188,7 +202,8 @@ final class PerfHudOverlay extends View {
             return;
         }
         long now = Gow3Present.framesIfLoaded();
-        snapFps = PerfHudMetrics.diffFrames(lastFrames, now);
+        int delta=PerfHudMetrics.diffFrames(lastFrames, now);
+        snapFps = elapsed>0 && lastFrames>=0 ? (int)Math.round(delta*1e9/elapsed) : 0;
         snapFpsSegment = null;
         lastFrames = now;
     }
@@ -272,27 +287,55 @@ final class PerfHudOverlay extends View {
      * 重新发现，满足「计数来源恢复后恢复显示」。
      */
     private void sampleGpu() {
-        if (gpuPaths == null || (gpuPaths.length == 0
-                && ++gpuFailures >= GPU_REDISCOVER_TICKS)) {
-            gpuFailures = 0;
-            gpuPaths = PerfHudMetrics.discoverGpuPaths(gpuStaticPaths, gpuScanRoots);
+        if (gpuPaths==null || gpuFailures>=GPU_REDISCOVER_TICKS) {
+            gpuFailures=0;
+            gpuPaths=PerfHudMetrics.discoverGpuPaths(gpuStaticPaths,gpuScanRoots);
+            clockPath=null;
+            for (String path:PerfHudMetrics.GPU_CLOCK_HZ) {
+                if (new File(path).canRead()) { clockPath=path; break; }
+            }
+            if (gpuPaths.length==0) {
+                // File.canRead() is an access check, not a read. Probe the
+                // known nodes directly once on builds where they disagree.
+                denied=false;
+                for (String path:gpuStaticPaths) {
+                    try (java.io.FileInputStream in=new java.io.FileInputStream(path)) {
+                        gpuPaths=new String[]{path};
+                        break;
+                    } catch (java.io.IOException | SecurityException ex) {
+                        String reason=String.valueOf(ex.getMessage());
+                        if (ex instanceof SecurityException || reason.contains("EACCES") || reason.contains("EPERM")) denied=true;
+                    }
+                }
+            }
         }
-        if (gpuPaths.length == 0) { snapGpu = null; return; }
-        int value = PerfHudMetrics.INVALID;
-        for (String path : gpuPaths) {
-            value = readGpuSample(path);
-            if (value >= 0) break; //
+        for (String path:gpuPaths) {
+            int usage=readGpuSample(path);
+            if (usage>=0) {
+                snapGpu=usage+"%";
+                gpuFailures=0;
+                return;
+            }
         }
-        if (value >= 0) {
-            gpuFailures = 0;
-            snapGpu = value + "%";
-        } else if (++gpuFailures >= GPU_REDISCOVER_TICKS) {
-            gpuFailures = 0;
-            gpuPaths = null; // 下个 tick 重新发现（设备固件/权限可能已变化）
-            snapGpu = null;
-        } else {
-            snapGpu = null;
+        gpuFailures++;
+        // Android headroom estimates spare capacity. It is NOT GPU utilization.
+        if (android.os.Build.VERSION.SDK_INT>=36 && !noHeadroom) {
+            long now=android.os.SystemClock.elapsedRealtime();
+            if (now>=nextHeadroom) {
+                try {
+                    android.os.health.SystemHealthManager service=context.getSystemService(android.os.health.SystemHealthManager.class);
+                    nextHeadroom=now+Math.max(TICK_MS,service.getGpuHeadroomMinIntervalMillis());
+                    int spare=PerfHudMetrics.validHeadroom(service.getGpuHeadroom(null));
+                    lastHeadroom=spare>=0 ? context.getString(R.string.gpu_spare)+" "+spare+"%" : null;
+                } catch (RuntimeException error) { noHeadroom=true; lastHeadroom=null; }
+            }
+            if (lastHeadroom!=null) { snapGpu=lastHeadroom; return; }
         }
+        if (clockPath!=null) {
+            int mhz=PerfHudMetrics.clockMhz(PerfHudMetrics.readFirstLine(clockPath),clockPath.endsWith("_mhz"));
+            if (mhz>=0) { snapGpu=mhz+" MHz"; return; }
+        }
+        snapGpu=context.getString(denied ? R.string.gpu_denied : R.string.gpu_locked);
     }
 
     /** 按路径形态选解析器：gpubusy 是 busy/total 即时比值，MTK 是 ACTIVE= token，其余取首个数字。 */
@@ -303,7 +346,7 @@ final class PerfHudOverlay extends View {
         if (path.endsWith("/mtk_mali/utilization")) {
             return PerfHudMetrics.mtkActive(PerfHudMetrics.readFirstLine(path));
         }
-        return PerfHudMetrics.parsePercent(PerfHudMetrics.readFirstLine(path));
+        return PerfHudMetrics.gpuPercent(PerfHudMetrics.readFirstLine(path));
     }
 
     /** 宿主单测专用：注入假节点路径清单/扫描根（临时目录），不影响生产路径。 */
@@ -313,7 +356,7 @@ final class PerfHudOverlay extends View {
         gpuPaths = null;
     }
 
-    private String gpuText() { return "GPU " + (snapGpu != null ? snapGpu : "N/A"); }
+    private String gpuText() { return "GPU " + (snapGpu != null ? snapGpu : "…"); }
     private String cpuText() { return "CPU " + (snapCpu != null ? snapCpu : "N/A"); }
 
     private void updateMetrics() {
@@ -371,7 +414,7 @@ final class PerfHudOverlay extends View {
     private float[] segmentWidths() {
         return new float[]{
             pText.measureText(fpsText()),
-            pText.measureText("GPU " + (snapGpu != null ? snapGpu : "N/A")),
+            pText.measureText(gpuText()),
             pText.measureText("CPU " + (snapCpu != null ? snapCpu : "N/A")),
         };
     }

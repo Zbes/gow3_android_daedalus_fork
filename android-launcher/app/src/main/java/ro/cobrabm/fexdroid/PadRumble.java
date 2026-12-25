@@ -3,7 +3,8 @@ package ro.cobrabm.fexdroid;
 import android.content.Context;
 import android.hardware.usb.UsbDevice;
 import android.os.Handler;
-import android.widget.Toast;
+import android.hardware.usb.UsbManager;
+import java.util.function.Consumer;
 import com.gow3.android.R;
 import android.hardware.input.InputManager;
 import android.net.LocalSocket;
@@ -32,6 +33,14 @@ public final class PadRumble implements InputManager.InputDeviceListener {
     private final InputManager inputs;
     private int prompted=-1;
     private final boolean testing;
+    private final PadBridge pad;
+    private final Runnable menu;
+    private final Consumer<String> result;
+    private UsbXbox xbox;
+    private int usbPrompt=-1;
+    private boolean usbEnabled;
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private final Runnable refreshUsb=this::findXbox;
     private static PadRumble currentTest;
     private final File address;
     private final MessageQueue queue=Looper.getMainLooper().getQueue();
@@ -41,9 +50,13 @@ public final class PadRumble implements InputManager.InputDeviceListener {
     private Output motors;
     private boolean running, warned;
 
-    PadRumble(Context context) { this(context,false); }
+    PadRumble(Context context,PadBridge pad,Runnable menu) { this(context,pad,menu,null); }
 
-    private PadRumble(Context context,boolean testing) {
+    private PadRumble(Context context,PadBridge pad,Runnable menu,Consumer<String> result) {
+        this.pad=pad;
+        this.menu=menu;
+        this.result=result;
+        boolean testing=result!=null;
         this.context=context.getApplicationContext();
         this.testing=testing;
         inputs=context.getSystemService(InputManager.class);
@@ -51,9 +64,9 @@ public final class PadRumble implements InputManager.InputDeviceListener {
     }
 
     // Exercise the same datagram receiver and Android outputs without launching a game.
-    public static void test(Context context) {
+    public static void test(Context context,Consumer<String> result) {
         stopTest();
-        PadRumble test=new PadRumble(context,true);
+        PadRumble test=new PadRumble(context,null,null,result);
         currentTest=test;
         test.start();
         if (!test.running) { stopTest(); return; }
@@ -65,7 +78,7 @@ public final class PadRumble implements InputManager.InputDeviceListener {
         }
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
             if (currentTest==test) stopTest();
-        },500);
+        },900);
     }
 
     public static void stopTest() {
@@ -85,6 +98,8 @@ public final class PadRumble implements InputManager.InputDeviceListener {
             Os.fcntlInt(socket.getFileDescriptor(),OsConstants.F_SETFL,OsConstants.O_NONBLOCK);
             inputs.registerInputDeviceListener(this,null);
             running=true;
+            usbEnabled=context.getSharedPreferences("gow3",Context.MODE_PRIVATE).getBoolean(UsbXbox.PREF,false);
+            findXbox();
             queue.addOnFileDescriptorEventListener(socket.getFileDescriptor(),EVENT_INPUT,
                 (fd,events) -> {
                     if (!running) return 0;
@@ -110,7 +125,49 @@ public final class PadRumble implements InputManager.InputDeviceListener {
         }
     }
 
+    private void findXbox() {
+        if (!running || !usbEnabled || xbox!=null) return;
+        try {
+            UsbManager manager=context.getSystemService(UsbManager.class);
+            UsbXbox.Port port=UsbXbox.find(manager);
+            if (port==null) return; // HID stays on Android or the Kishi haptics interface
+            int id=port.device.getDeviceId();
+            if (!manager.hasPermission(port.device)) {
+                if (usbPrompt!=id) {
+                    usbPrompt=id;
+                    UsbXbox.ask(context,manager,port);
+                }
+                report(port.label()+" · "+context.getString(R.string.rumble_usb_grant));
+                return;
+            }
+            cancel();
+            preferred=-1;
+            xbox=new UsbXbox(manager,port,pad==null ? null : state -> {
+                if (preferred>=0) { preferred=-1; cancel(); }
+                pad.wired(state);
+            },menu,message -> {
+                if (!running || xbox==null || xbox.port!=port) return;
+                String note=port.label()+" · "+context.getString(message);
+                report(note);
+                if (message!=R.string.xinput_sent) {
+                    xbox=null;
+                    if (pad!=null) {
+                        pad.reset();
+                        android.widget.Toast.makeText(context,note,android.widget.Toast.LENGTH_LONG).show();
+                    }
+                }
+            });
+        } catch (RuntimeException e) { Log.w(TAG,"USB XInput unavailable",e); }
+    }
+
+    private void report(String text) {
+        if (testing && currentTest==this) result.accept(text);
+    }
+
     void stop() {
+        main.removeCallbacks(refreshUsb);
+        if (xbox!=null) { xbox.close(); xbox=null; }
+        if (pad!=null && running && usbEnabled) pad.reset();
         if (running) {
             running=false;
             inputs.unregisterInputDeviceListener(this);
@@ -133,13 +190,20 @@ public final class PadRumble implements InputManager.InputDeviceListener {
     void active(int id) {
         if (!running || preferred==id || id<0) return;
         if (controller(inputs.getInputDevice(id))) {
+            if (xbox!=null) xbox.cancel();
             preferred=id;
             if (selected!=id) cancel();
             warned=false;
         }
     }
 
-    @Override public void onInputDeviceAdded(int id) { warned=false; }
+    @Override public void onInputDeviceAdded(int id) {
+        warned=false;
+        if (usbEnabled && xbox==null) {
+            main.removeCallbacks(refreshUsb);
+            main.postDelayed(refreshUsb,250);
+        }
+    }
     @Override public void onInputDeviceChanged(int id) {
         if (id==selected) cancel();
         warned=false;
@@ -153,12 +217,13 @@ public final class PadRumble implements InputManager.InputDeviceListener {
     private void warn(String what,Exception ex) {
         if (!warned) {
             Log.w(TAG,what,ex);
-            if (testing) Toast.makeText(context,R.string.rumble_unavailable,Toast.LENGTH_LONG).show();
+            report(context.getString(usbEnabled ? R.string.xinput_no_pad : R.string.rumble_unavailable));
         }
         warned=true;
     }
 
     void cancel() {
+        if (xbox!=null) xbox.cancel();
         if (motors!=null) {
             try { motors.close(); } catch (RuntimeException ignored) {}
         }
@@ -167,6 +232,11 @@ public final class PadRumble implements InputManager.InputDeviceListener {
     }
 
     private void play(int strong,int weak) {
+        if (xbox!=null && preferred<0) {
+            if ((strong|weak)==0) xbox.cancel(); else xbox.play(strong,weak);
+            return;
+        }
+        if (testing && usbEnabled && xbox==null && usbPrompt>=0) return;
         if ((strong|weak)==0) {
             if (motors!=null) motors.cancel();
             return;
@@ -186,10 +256,10 @@ public final class PadRumble implements InputManager.InputDeviceListener {
                 if (kishi!=null) {
                     if (prompted!=kishi.getDeviceId() && KishiHaptics.request(context,kishi)) {
                         prompted=kishi.getDeviceId();
-                        if (testing) Toast.makeText(context,R.string.rumble_usb_grant,Toast.LENGTH_LONG).show();
+                        report(context.getString(R.string.rumble_usb_grant));
                         return;
                     }
-                    motors=KishiHaptics.create(context,testing);
+                    motors=KishiHaptics.create(context,testing ? this::report : null);
                     if (motors!=null) {
                         selected=preferred;
                         Log.i(TAG,"Selected Kishi V3 Pro USB HD Haptics");
@@ -204,8 +274,7 @@ public final class PadRumble implements InputManager.InputDeviceListener {
         motors.play(strong,weak);
         if (testing && !(motors instanceof KishiHaptics)) {
             InputDevice device=inputs.getInputDevice(selected);
-            if (device!=null) Toast.makeText(context,
-                context.getString(R.string.rumble_sent,device.getName()),Toast.LENGTH_LONG).show();
+            if (device!=null) report(context.getString(R.string.rumble_sent,device.getName()));
         }
     }
 

@@ -15,7 +15,7 @@ import android.os.HandlerThread;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.InputDevice;
-import android.widget.Toast;
+import java.util.function.Consumer;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import com.gow3.android.R;
@@ -29,7 +29,8 @@ final class KishiHaptics implements PadRumble.Output {
     private final UsbDevice device;
     private final UsbInterface haptics;
     private final UsbEndpoint out,in;
-    private final boolean testing;
+    private final Consumer<String> testResult;
+    private int missed;
     private final HandlerThread thread=new HandlerThread("Kishi haptics");
     private final Handler worker;
     private final KishiFrame frame=new KishiFrame();
@@ -66,7 +67,7 @@ final class KishiHaptics implements PadRumble.Output {
         return true;
     }
 
-    static KishiHaptics create(Context context,boolean testing) {
+    static KishiHaptics create(Context context,Consumer<String> testResult) {
         UsbManager manager=context.getSystemService(UsbManager.class);
         UsbDevice dev=find(context);
         if (dev==null || !manager.hasPermission(dev)) return null;
@@ -81,14 +82,14 @@ final class KishiHaptics implements PadRumble.Output {
                 if (ep.getAddress()==0x84) in=ep;
             }
             if (out!=null && in!=null)
-                return new KishiHaptics(context,manager,dev,face,out,in,testing);
+                return new KishiHaptics(context,manager,dev,face,out,in,testResult);
         }
         return null;
     }
 
     private KishiHaptics(Context c,UsbManager u,UsbDevice d,UsbInterface f,
-            UsbEndpoint output,UsbEndpoint input,boolean test) {
-        context=c.getApplicationContext(); usb=u; device=d; haptics=f; out=output; in=input; testing=test;
+            UsbEndpoint output,UsbEndpoint input,Consumer<String> test) {
+        context=c.getApplicationContext(); usb=u; device=d; haptics=f; out=output; in=input; testResult=test;
         thread.start();
         worker=new Handler(thread.getLooper());
     }
@@ -148,29 +149,42 @@ final class KishiHaptics implements PadRumble.Output {
             if (tx.hasRemaining()) throw new IOException("Short haptics write");
             rx.clear();
             transfer(reader,rx);
+            missed=0;
             if (!confirmed && value!=0) {
                 confirmed=true;
                 Log.i("PadRumble","Kishi V3 Pro acknowledged HD Haptics report");
-                if (testing) toast(R.string.rumble_usb_ok);
+                if (testResult!=null) status(R.string.rumble_usb_ok);
             }
             playing=value!=0;
             if (playing && !closed && !worker.hasCallbacks(tick))
                 worker.postAtTime(tick,now+KishiFrame.MS);
         } catch (Exception e) {
+            // A timed-out request can still be outstanding. Never reuse its
+            // buffer until the old USB session has been released.
+            if (e instanceof java.util.concurrent.TimeoutException && !closed && ++missed<=2) {
+                disconnect();
+                if (SystemClock.uptimeMillis()<until) worker.postDelayed(tick,KishiFrame.MS);
+                return;
+            }
             Log.w("PadRumble","Kishi USB haptics unavailable",e);
-            if (testing) toast(R.string.rumble_usb_error);
+            if (testResult!=null) status(R.string.rumble_usb_error);
             close();
         }
     }
 
-    private void toast(int res) {
-        new Handler(context.getMainLooper()).post(() -> Toast.makeText(context,res,Toast.LENGTH_LONG).show());
+    private void status(int res) {
+        new Handler(context.getMainLooper()).post(() -> testResult.accept("Kishi HID · "+context.getString(res)));
     }
-
-    private void release() {
+    private void disconnect() {
         if (writer!=null) { writer.cancel(); writer.close(); }
         if (reader!=null) { reader.cancel(); reader.close(); }
         if (link!=null) { link.releaseInterface(haptics); link.close(); }
+        link=null;
+        reader=writer=null;
+        playing=false;
+    }
+    private void release() {
+        disconnect();
         thread.quitSafely();
     }
 }

@@ -355,4 +355,19 @@
     <string name="rumble_usb_grant">Permita o acesso USB e toque em Testar novamente.</string>
     <string name="rumble_usb_ok">O Kishi V3 Pro confirmou o teste de vibração.</string>
     <string name="rumble_usb_error">O Kishi não respondeu. Confira a conexão USB e tente novamente.</string>
+    <string name="language_ko">한국어</string>
+    <string name="rumble_testing">Testando a vibração…</string>
+    <string name="xinput_title">USB XInput</string>
+    <string name="xinput_help">Durante o jogo ou teste, o app assume um controle USB compatível com Xbox. Autorize o USB e teste novamente. O modo HID continua ativo. Kishi Nexus + A para HID e Nexus + X para XInput.</string>
+    <string name="xinput_busy">USB ocupado. Feche outros apps de controle e reconecte.</string>
+    <string name="xinput_no_pad">Nenhum controle compatível. Conecte apenas um e confira o modo.</string>
+    <string name="xinput_input_failed">Controle desconectado ou falha de leitura USB.</string>
+    <string name="xinput_write_failed">Falha de saída USB. Reconecte ou use HID.</string>
+    <string name="xinput_sent">Comando de vibração enviado. Confira os dois lados.</string>
+    <string name="gpu_spare">folga</string>
+    <string name="gpu_locked">indisponível</string>
+    <string name="stopped_23">Jogo interrompido (23). Exporte os registros nas configurações.</string>
+    <string name="stopped_debug">Jogo interrompido (23). Exceção de depuração. Exporte os registros nas configurações.</string>
+    <string name="stopped_unwind">Jogo interrompido (23). Exceção de C++ não suportada. Exporte os registros nas configurações.</string>
+    <string name="gpu_denied">sem acesso</string>
 </resources>

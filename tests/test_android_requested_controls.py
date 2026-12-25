@@ -44,7 +44,13 @@ class Harness { public static void main(String[] args) throws Exception {
  File state=new File(args[0],"pad.state"); PadBridge pad=new PadBridge(state);
  var name=PadBridge.class.getDeclaredMethod("name",KeyEvent.class); name.setAccessible(true);
  assert name.invoke(pad,new KeyEvent(307,0)).equals("square");
+ pad.wired(new int[]{0x4911,0,255,128,128,42,99});
+ String raw=Files.readString(state.toPath());
+ assert raw.contains("square ") && raw.contains("options ") && raw.contains("up ") && raw.contains("l1 ") && raw.contains("l2=42 r2=99");
  pad.setSwapFaceButtons(true);
+ pad.wired(new int[]{0x4000,128,128,128,128,0,0});
+ assert Files.readString(state.toPath()).startsWith("triangle ");
+ pad.reset();
  assert name.invoke(pad,new KeyEvent(307,0)).equals("triangle");
  assert name.invoke(pad,new KeyEvent(308,0)).equals("square");
  assert name.invoke(pad,new KeyEvent(0,KeyEvent.KEYCODE_BUTTON_X)).equals("triangle");

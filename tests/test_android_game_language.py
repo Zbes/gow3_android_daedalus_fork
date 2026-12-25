@@ -47,6 +47,15 @@ public class LanguageTest {
  public static void main(String[] args) {
   java.util.Locale.setDefault(java.util.Locale.ENGLISH);
   Context en=new Context(null), pt=new Context("pt");
+  Context ko=new Context("ko");
+  assert UiText.get(ko,"Return to launcher").equals("런처로 돌아가기");
+  assert UiText.get(ko,"On · Left / Top").equals("켜짐 · 왼쪽 / 위");
+  assert UiText.get(ko,"GRAPHICS").equals("그래픽");
+  assert UiText.gameLanguage(ko).equals("1");
+  java.util.Locale.setDefault(java.util.Locale.KOREAN);
+  assert UiText.get(new Context("system"),"Classic").equals("클래식");
+  assert UiText.get(new Context("en"),"Classic").equals("Classic");
+  java.util.Locale.setDefault(java.util.Locale.ENGLISH);
   assert UiText.gameLanguage(en).equals("1");
   assert UiText.gameLanguage(pt).equals("7");
   assert UiText.get(en,"Graphics settings").equals("Graphics settings");

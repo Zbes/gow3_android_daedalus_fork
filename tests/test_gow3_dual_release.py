@@ -14,7 +14,7 @@ class DualRelease(unittest.TestCase):
         prep=(FEX/'Arm64Preparation.java').read_text()
         self.assertIn('maliRuntime=!adrenoCandidate() && maliCandidate()',manager)
         self.assertIn('if (!isUb2(context)) return false;',manager)
-        for suffix in ('', '.rumble'):
+        for suffix in ('', '.rumble', '.rumble.usb'):
             self.assertIn('"com.gow3.android.bionic.ub2'+suffix+'".equals(name)',manager)
         self.assertIn('mali ? "runtime.mali" : "runtime"',installer)
         self.assertIn('context.getAssets().open(asset+".payload")',installer)

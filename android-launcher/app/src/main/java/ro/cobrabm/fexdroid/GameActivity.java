@@ -1,6 +1,7 @@
 package ro.cobrabm.fexdroid;
 
 import android.app.Activity;
+import com.gow3.android.R;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
@@ -58,10 +59,19 @@ public final class GameActivity extends Activity {
     private SurfaceHolder pendingHolder;
     private final Handler main=new Handler(Looper.getMainLooper());
     // The native ImGui menu and Android graphics settings share gow3.ini.
+    private long hudStamp=Long.MIN_VALUE;
+    private int hudTicks;
     private final Runnable hudConfigPoll = new Runnable() {
         @Override public void run() {
             if (destroyed) return;
-            syncHudConfig();
+            if (resumed && BASE!=null) {
+                long stamp=new File(BASE,"gow3.ini").lastModified();
+                if (stamp!=hudStamp || ++hudTicks>=20) {
+                    syncHudConfig();
+                    hudStamp=stamp;
+                    hudTicks=0;
+                }
+            }
             main.postDelayed(this, 500);
         }
     };
@@ -104,7 +114,7 @@ public final class GameActivity extends Activity {
 
     @Override protected void attachBaseContext(android.content.Context base) {
         android.content.res.Configuration config=new android.content.res.Configuration(base.getResources().getConfiguration());
-        config.setLocale(UiText.portuguese(base)?new java.util.Locale("pt","BR"):java.util.Locale.ENGLISH);
+        config.setLocale(UiText.locale(base));
         super.attachBaseContext(base.createConfigurationContext(config));
     }
 
@@ -122,8 +132,8 @@ public final class GameActivity extends Activity {
             getWindow().setAttributes(attrs);
         }
         displayOnly="x".equals(getIntent().getStringExtra("action"));
-        if (bionicRuntime() && !displayOnly) rumble=new PadRumble(this);
         pad=new PadBridge(new File(BASE,"android-pad.state"));
+        if (bionicRuntime() && !displayOnly) rumble=new PadRumble(this,pad,this::openDrawer);
         pad.setSwapFaceButtons(getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("swap_square_triangle",false));
         audio=new AudioBridge(new File(BASE,"audio.fifo"));
         buildScreen();
@@ -672,7 +682,7 @@ public final class GameActivity extends Activity {
         super.onPause();
     }
     @Override protected void onResume() {
-        super.onResume(); resumed=true; updateRumble();
+        super.onResume(); resumed=true; hudStamp=Long.MIN_VALUE; updateRumble();
         if (audio!=null) audio.resume();
     }
     @Override protected void onNewIntent(Intent intent) {
@@ -775,7 +785,7 @@ public final class GameActivity extends Activity {
     }
     // ---- Game folder: the extracted retail game in shared storage ----
     /** Known retail folder names; the selected folder is still validated by eboot.bin. */
-    private static final String[] SERIALS={"CUSA01715","CUSA01740","CUSA00900","CUSA00207","CUSA00208","CUSA00299",
+    private static final String[] SERIALS={"CUSA01715","CUSA01740","CUSA01741","CUSA00900","CUSA00207","CUSA00208","CUSA00299",
         "CUSA01363","CUSA03179","CUSA03014","CUSA03023"};
     private static boolean isGame(File dir) { return dir!=null && new File(dir,"eboot.bin").isFile(); }
     private boolean hasGame() {
@@ -1118,8 +1128,17 @@ public final class GameActivity extends Activity {
             Thread log=new Thread(() -> {
                 try (BufferedReader r=new BufferedReader(new InputStreamReader(launched.getInputStream()));
                      PrintWriter out=new PrintWriter(new File(BASE,"logs/android-game.log"))) {
-                    String line; while ((line=r.readLine())!=null) {
-                        out.println(line); out.flush();
+                    GameExitLog diagnostic=new GameExitLog();
+                    long nextFlush=0;
+                    String line;
+                    while ((line=r.readLine())!=null) {
+                        diagnostic.add(line);
+                        out.println(line);
+                        long now=android.os.SystemClock.uptimeMillis();
+                        if (now>=nextFlush || line.contains("STOP:") || line.startsWith("ERROR:")) {
+                            out.flush();
+                            nextFlush=now+250;
+                        }
                     }
                     int code=launched.waitFor();
                     if (game==launched) {
@@ -1135,6 +1154,13 @@ public final class GameActivity extends Activity {
                             // A deliberate stop clears game before destroying the child.
                             try (PrintWriter previous=new PrintWriter(new File(BASE,"logs/last-game-exit.log"))) {
                                 previous.println(exitRecord);
+                                if (code==23) {
+                                    diagnostic.dump(previous);
+                                    try (PrintWriter saved=new PrintWriter(new File(BASE,"logs/last-exit-23.log"))) {
+                                        saved.println(exitRecord);
+                                        diagnostic.dump(saved);
+                                    }
+                                }
                             } catch (java.io.IOException ignored) {
                                 // The primary android-game.log already contains the exit status.
                             }
@@ -1148,7 +1174,12 @@ public final class GameActivity extends Activity {
                             main.post(this::returnToArm64Launcher);
                         else if (code==6) error("ARM64 AOT requires a compatible ARMv8.2 CPU.");
                         else if (code==5) error("Local ARM64 compilation failed. See logs/android-game.log.");
-                        else error("Game stopped ("+code+"). Open the menu to restart.");
+                        else if (code==23) error(getString(diagnostic.cause()==GameExitLog.DEBUG ?
+                            R.string.stopped_debug : diagnostic.cause()==GameExitLog.UNWIND ?
+                            R.string.stopped_unwind : R.string.stopped_23));
+                        else error(UiText.locale(this).getLanguage().equals("ko")
+                            ? "게임이 중지됐습니다("+code+"). 메뉴에서 다시 시작하세요."
+                            : "Game stopped ("+code+"). Open the menu to restart.");
                     }
                 } catch (Exception ex) {
                     // A restart (settings, cheats) kills this process on purpose: its reader is
@@ -1168,7 +1199,7 @@ public final class GameActivity extends Activity {
         if (p!=null) { p.destroyForcibly(); try { p.waitFor(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
     }
     @Override protected void onDestroy() {
-        destroyed=true; updateRumble(); if (perfHud!=null) perfHud.release();
+        destroyed=true; main.removeCallbacks(hudConfigPoll); updateRumble(); if (perfHud!=null) perfHud.release();
         if (pad!=null) pad.reset();
         if (audio!=null) audio.stop();
         main.removeCallbacksAndMessages(null);

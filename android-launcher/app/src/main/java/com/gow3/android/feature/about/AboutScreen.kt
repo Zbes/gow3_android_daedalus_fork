@@ -145,6 +145,7 @@ internal fun LanguageSetting(onChange: (String) -> Unit) {
     val current = LanguageManager.read(context)
     val options = listOf(
         R.string.language_follow_system to LanguageManager.FOLLOW_SYSTEM,
+        R.string.language_ko to LanguageManager.KO,
         R.string.language_en to LanguageManager.EN,
         R.string.language_pt to LanguageManager.PT,
     )

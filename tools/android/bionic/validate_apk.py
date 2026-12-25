@@ -104,7 +104,7 @@ def main():
     if a.rumble:
         if not a.dual_release or 'android.permission.VIBRATE' not in badging:
             raise ValueError('Missing dual release or gamepad vibration permission')
-        package += '.rumble'
+        package += '.rumble.usb'
     version = '3.0.0 - Bionic' if a.dual_release else '2.1.8-bionic'
     for expected in [f"name='{package}'","sdkVersion:'30'","targetSdkVersion:'28'",
                      "native-code: 'arm64-v8a'",f"versionName='{version}'"]:

@@ -28,6 +28,14 @@ final class PerfHudMetrics {
         "/sys/class/kgsl/kgsl-3d0/gpubusy",
         "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage",
         "/sys/class/kgsl/kgsl-3d0/devfreq/gpu_load",
+        "/sys/class/kgsl/kgsl-3d0/devfreq/load",
+        "/sys/class/kgsl/kgsl-3d0/devfreq/gpu_busy_percent",
+        "/sys/class/kgsl/kgsl-3d0/devfreq/gpu_busy_percentage",
+        "/sys/class/kgsl/kgsl-3d0/gpu_busy_percent",
+        "/sys/class/kgsl/kgsl-3d0/gpu_load",
+        "/sys/class/devfreq/3d00000.qcom,kgsl-3d0/load",
+        "/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/kgsl/kgsl-3d0/gpubusy",
+        "/sys/devices/platform/soc/3d00000.qcom,kgsl-3d0/kgsl/kgsl-3d0/gpu_busy_percentage",
         "/sys/class/misc/mali0/device/utilisation",
         "/sys/class/drm/card0/device/gpu_busy_percent",
         // MTK/Exynos 的常见 GPU 计数节点：部分固件对应用可读（严格 SELinux 设备仍会全部拒绝）
@@ -46,7 +54,7 @@ final class PerfHudMetrics {
 
     /** 扫描节点目录时，其下这些文件名被视为 GPU 占用计数（对齐 WinlatorHUD GPU_USAGE_FILES）。 */
     static final String[] GPU_USAGE_FILES = {
-        "gpu_busy_percentage", "gpu_busy_percent", "gpu_load", "utilisation",
+        "gpubusy", "gpu_busy_percentage", "gpu_busy_percent", "gpu_load", "utilisation",
         "utilization", "load", "gpu_busy", "gpuinfo",
     };
 
@@ -57,6 +65,36 @@ final class PerfHudMetrics {
 
     /** 占用率解析失败/不可读时约定的无效值（调用方显示 N/A）。 */
     static final int INVALID = -1;
+    static final String[] GPU_CLOCK_HZ = {
+        "/sys/class/kgsl/kgsl-3d0/gpuclk",
+        "/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq",
+        "/sys/class/devfreq/3d00000.qcom,kgsl-3d0/cur_freq",
+        "/sys/class/kgsl/kgsl-3d0/clock_mhz"
+    };
+
+    static int clockMhz(String text,boolean alreadyMhz) {
+        if (text==null) return INVALID;
+        try {
+            long raw=Long.parseLong(text.trim());
+            long mhz=alreadyMhz ? raw : Math.round(raw/1000000.0);
+            return (mhz>=1 && mhz<=5000) ? (int)mhz : INVALID;
+        } catch (NumberFormatException e) { return INVALID; }
+    }
+    // Some devfreq nodes contain "<load>%@<frequency>Hz". Only accept an
+    // actual percentage or a single 0..100 value, never clamp a clock to 100%.
+    static int gpuPercent(String text) {
+        if (text==null) return INVALID;
+        String t=text.trim();
+        int pc=t.indexOf('%');
+        if (pc>=0) t=t.substring(0,pc).trim();
+        try {
+            double value=Double.parseDouble(t);
+            return value>=0 && value<=100 ? (int)Math.round(value) : INVALID;
+        } catch (NumberFormatException e) { return INVALID; }
+    }
+    static int validHeadroom(float value) {
+        return value>=0 && value<=100 ? Math.round(value) : INVALID;
+    }
     /** 游戏运行时进程名（comm），用于在 /proc 里发现游戏子进程。 */
     static final String GAME_COMM = "gow3-probe";
 

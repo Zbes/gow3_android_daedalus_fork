@@ -392,4 +392,19 @@
     <string name="rumble_usb_grant">Allow USB access, then tap Test again.</string>
     <string name="rumble_usb_ok">Kishi V3 Pro acknowledged the vibration test.</string>
     <string name="rumble_usb_error">Kishi did not respond. Check the USB connection and try again.</string>
+    <string name="language_ko">한국어</string>
+    <string name="rumble_testing">Testing controller vibration…</string>
+    <string name="xinput_title">USB XInput</string>
+    <string name="xinput_help">Use the app USB driver for a single wired Xbox-compatible pad during play and testing. Allow USB access, then test again. HID still works. Kishi Nexus + A selects HID, Nexus + X selects XInput.</string>
+    <string name="xinput_busy">USB interface busy. Close other controller apps and reconnect.</string>
+    <string name="xinput_no_pad">No matching USB XInput or vibrating pad. Connect only one controller and check its mode.</string>
+    <string name="xinput_input_failed">Controller disconnected or USB read failed.</string>
+    <string name="xinput_write_failed">USB output failed. Reconnect the controller or use HID.</string>
+    <string name="xinput_sent">Vibration command sent. Check both grips.</string>
+    <string name="gpu_spare">headroom</string>
+    <string name="gpu_locked">unavailable</string>
+    <string name="stopped_23">Game stopped (23). Export logs in Settings for diagnosis.</string>
+    <string name="stopped_debug">Game stopped (23). Game debug exception. Export logs in Settings.</string>
+    <string name="stopped_unwind">Game stopped (23). Unsupported C++ exception. Export logs in Settings.</string>
+    <string name="gpu_denied">access denied</string>
 </resources>

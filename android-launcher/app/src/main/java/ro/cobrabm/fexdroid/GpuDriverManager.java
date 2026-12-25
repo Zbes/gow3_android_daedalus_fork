@@ -228,7 +228,8 @@ public final class GpuDriverManager {
     public static boolean isUb2(Context context) {
         String name=context.getPackageName();
         return "com.gow3.android.bionic.ub2".equals(name) ||
-            "com.gow3.android.bionic.ub2.rumble".equals(name);
+            "com.gow3.android.bionic.ub2.rumble".equals(name) ||
+            "com.gow3.android.bionic.ub2.rumble.usb".equals(name);
     }
 
     public static boolean supported(Context context) {
