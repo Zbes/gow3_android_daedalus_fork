@@ -1,0 +1,35 @@
+name: Check simultaneous controller readers and writers on ARM64 and x86
+on:
+  push:
+    branches: [check-input-0.23]
+permissions:
+  contents: read
+jobs:
+  race:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Race the Java page writer against the native Android reader
+        run: |
+          set -euo pipefail
+          uname -m
+          cc -std=c11 -O2 -I. -Isrc -pthread tests/page_race.c -o /tmp/read-pad
+          javac -d /tmp/bench android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PadPage.java tests/PageRace.java
+          for n in 1 2 3; do
+            timeout 25 java -ea -cp /tmp/bench ro.cobrabm.fexdroid.PageRace "/tmp/input-$n" "/tmp/ready-$n" &
+            pid=$!
+            for i in {1..500}; do test ! -e "/tmp/ready-$n" || break; sleep 0.01; done
+            timeout 25 /tmp/read-pad "/tmp/input-$n"
+            wait "$pid"
+          done
