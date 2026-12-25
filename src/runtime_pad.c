@@ -21,6 +21,8 @@
 #ifndef __ANDROID__
 #include <SDL3/SDL.h>
 #else
+#include <sys/mman.h>
+#include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -264,7 +266,56 @@ static void sample_host(PadData *d) {
 static struct { uint32_t buttons; int stick[4]; int trigger[2]; int touch_side; } injected={0,{-1,-1,-1,-1},{-1,-1},-1};
 static int replay_armed;      /* 1 while a GOW3_PAD_REPLAY recording plays, 2 once it ended */
 static uint64_t replay_start; /* 0: (re)start at the next sample */
+#ifdef __ANDROID__
+/* Android 13+ launcher IPC. The app publishes the inactive slot, then commits
+ * its generation with release ordering. One mmap per process. Do not wait for
+ * a racing writer or fall back to an obsolete file while a page is active. */
+#define PAD_PAGE_MAGIC 0x31444150u
+static uint32_t *pad_page;
+static int pad_page_checked;
+static int read_android_page(void) {
+    if (!pad_page_checked) {
+        pad_page_checked=1;
+        const char *path=getenv("GOW3_PAD_PAGE");
+        if (!path || !*path) return 0;
+        int fd=open(path,O_RDWR|O_CLOEXEC|O_NOFOLLOW);
+        if (fd<0) return 0;
+        struct stat st;
+        void *p=MAP_FAILED;
+        if (fstat(fd,&st)==0 && S_ISREG(st.st_mode) && st.st_size>=64)
+            p=mmap(NULL,64,PROT_READ|PROT_WRITE,MAP_SHARED,fd,0);
+        close(fd);
+        if (p==MAP_FAILED) return 0;
+        if (__atomic_load_n((uint32_t *)p,__ATOMIC_ACQUIRE)!=PAD_PAGE_MAGIC) {
+            munmap(p,64);
+            return 0;
+        }
+        pad_page=p;
+        __atomic_store_n(pad_page+1,PAD_PAGE_MAGIC,__ATOMIC_RELEASE);
+    }
+    if (!pad_page) return 0;
+    for (int tries=0; tries<2; tries++) {
+        const uint32_t seq=__atomic_load_n(pad_page+2,__ATOMIC_ACQUIRE);
+        const uint32_t *slot=pad_page+4+4*(seq&1);
+        uint32_t buttons=__atomic_load_n(slot,__ATOMIC_RELAXED);
+        uint32_t axes=__atomic_load_n(slot+1,__ATOMIC_RELAXED);
+        uint32_t triggers=__atomic_load_n(slot+2,__ATOMIC_RELAXED);
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        if (seq!=__atomic_load_n(pad_page+2,__ATOMIC_RELAXED)) continue;
+        injected.buttons=buttons & (0xfffeu|BTN_TOUCHPAD);
+        injected.touch_side=(buttons&BTN_TOUCHPAD) ? !!(buttons&0x200000u) : -1;
+        for (int i=0; i<4; ++i) injected.stick[i]=(axes>>(8*i))&255;
+        injected.trigger[0]=triggers&255;
+        injected.trigger[1]=(triggers>>8)&255;
+        break;
+    }
+    return 1;
+}
+#endif
 static void read_inject(void) {
+#ifdef __ANDROID__
+    if (read_android_page()) return;
+#endif
     static const char *path; static int checked; static uint64_t last_check; static struct timespec mtime;
     if (!checked) { path=getenv("GOW3_PAD_FILE"); checked=1; }
     if (!path || !*path) return;

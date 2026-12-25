@@ -35,9 +35,10 @@ int main(void) {
             'android/os/Handler.java':'package android.os; public class Handler { public Handler(Looper l){} public void postDelayed(Runnable r,int n){} }',
             'android/util/Log.java':'package android.util; public class Log { public static int e(String a,String b,Throwable c){return 0;} }',
             'android/view/InputDevice.java':'package android.view; public class InputDevice {public static final int SOURCE_JOYSTICK=1;}',
-            'android/view/MotionEvent.java':'package android.view; public class MotionEvent {public static final int '+constants('MotionEvent')+'; public boolean isFromSource(int s){return false;} public float getAxisValue(int a){return 0;}}',
-            'android/view/KeyEvent.java':'package android.view; public class KeyEvent {public static final int '+constants('KeyEvent')+'; int scan,key; public KeyEvent(int s,int k){scan=s;key=k;} public int getScanCode(){return scan;} public int getKeyCode(){return key;} public int getAction(){return ACTION_DOWN;}}',
+            'android/view/MotionEvent.java':'package android.view; public class MotionEvent {public static final int '+constants('MotionEvent')+'; public boolean isFromSource(int s){return true;} public int getDeviceId(){return 77;} public float getAxisValue(int a){return 0;}}',
+            'android/view/KeyEvent.java':'package android.view; public class KeyEvent {public static final int '+constants('KeyEvent')+'; int scan,key; public KeyEvent(int s,int k){scan=s;key=k;} public int getScanCode(){return scan;} public int getKeyCode(){return key;} public int getAction(){return ACTION_DOWN;} public int getDeviceId(){return 23;}}',
             'ro/cobrabm/fexdroid/PadBridge.java':production,
+            'ro/cobrabm/fexdroid/PadPage.java':(ROOT/'android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PadPage.java').read_text(),
             'ro/cobrabm/fexdroid/Harness.java':'''package ro.cobrabm.fexdroid;
 import java.io.*; import android.view.KeyEvent; import java.nio.file.Files; import java.util.Set;
 class Harness { public static void main(String[] args) throws Exception {
@@ -77,6 +78,51 @@ class Harness { public static void main(String[] args) throws Exception {
  pad.setSwapFaceButtons(false);
  assert !Files.readString(state.toPath()).contains("square ");
  assert name.invoke(pad,new KeyEvent(307,0)).equals("square");
+ File fastFile=new File(args[0],"pad-input.v1"), compat=new File(args[0],"compat");
+ PadBridge fast=new PadBridge(compat,fastFile);
+ assert fast.page!=null && !fast.page.ready();
+ try(RandomAccessFile f=new RandomAccessFile(fastFile,"rw")) {
+  java.nio.ByteBuffer p=f.getChannel().map(java.nio.channels.FileChannel.MapMode.READ_WRITE,0,64)
+        .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+  assert p.getInt(0)==0x31444150;
+  fast.virtual(Set.of("circle"),128,128,128,128,false,false,0,0);
+  assert Files.readString(compat.toPath()).startsWith("circle ");
+  p.putInt(4,0x31444150);
+  assert fast.page.ready();
+  int n=2500;
+  Set<String> pressed=Set.of("touchpad_right","square","l2");
+  for(int j=0;j<500;j++) fast.virtual(pressed,j%256,4,8,16,true,true,45,250);
+  long t=System.nanoTime();
+  for(int j=0;j<n;j++) fast.virtual(pressed,j%256,4,8,16,true,true,45,250);
+  long shared=System.nanoTime()-t;
+  for(int j=0;j<100;j++) pad.virtual(pressed,j%256,4,8,16,true,true,45,250);
+  t=System.nanoTime();
+  for(int j=0;j<n;j++) pad.virtual(pressed,j%256,4,8,16,true,true,45,250);
+  long legacy=System.nanoTime()-t;
+  System.out.printf(java.util.Locale.ROOT,"PadBridge host benchmark: %d changed snapshots, file %.2f ms, page %.2f ms%n",n,legacy/1e6,shared/1e6);
+  assert Files.readString(compat.toPath()).startsWith("circle ");
+  int slot=16+16*(p.getInt(8)&1);
+  assert p.getInt(slot)==0x308000 && p.getInt(slot+4)==(0x10080400|((n-1)%256));
+  assert p.getInt(slot+8)==(45|(250<<8));
+  fast.reset();
+  fast.wired(new int[]{0x1000,0,255,128,128,0,0});
+  assert fast.source()==PadBridge.WIRED;
+  assert fast.motion(new android.view.MotionEvent());
+  assert fast.source()==PadBridge.WIRED;
+  assert fast.key(new KeyEvent(305,0));
+  assert fast.source()==23;
+  fast.wired(new int[]{0,128,128,128,128,0,0});
+  assert fast.source()==23;
+  assert p.getInt(16+16*(p.getInt(8)&1))==0x2000;
+  fast.virtual(Set.of("triangle"),128,128,128,128,false,false,0,0);
+  fast.disconnected(23);
+  assert fast.source()==-1 && p.getInt(16+16*(p.getInt(8)&1))==0x1000;
+  fast.virtual(pressed,254,4,8,16,true,true,45,250);
+  assert p.getInt(16+16*(p.getInt(8)&1))==0x308000;
+  int gen=p.getInt(8);
+  for(int j=0;j<n;j++) fast.virtual(pressed,254,4,8,16,true,true,45,250);
+  assert p.getInt(8)==gen;
+ }
 }}'''
         }
         with tempfile.TemporaryDirectory() as directory:
@@ -84,4 +130,7 @@ class Harness { public static void main(String[] args) throws Exception {
             for name,content in sources.items():
                 path=work/name; path.parent.mkdir(parents=True,exist_ok=True); path.write_text(content); files.append(str(path))
             subprocess.run(['java','-m','jdk.compiler/com.sun.tools.javac.Main','-d',str(work/'classes'),*files],check=True,capture_output=True)
-            subprocess.run(['java','-ea','-cp',str(work/'classes'),'ro.cobrabm.fexdroid.Harness',str(work)],check=True,capture_output=True)
+            subprocess.run(['java','-ea','-cp',str(work/'classes'),'ro.cobrabm.fexdroid.Harness',str(work)],check=True)
+            if shutil.which('cc'):
+                subprocess.run(['cc','-std=c11','-O2','-I.','-Isrc','-pthread','tests/test_pad_bionic.c','-o',str(work/'page-test')],cwd=ROOT,check=True)
+                subprocess.run([str(work/'page-test'),str(work/'pad-input.v1')],check=True)

@@ -156,6 +156,13 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    // Remember the controller navigating the launcher without consuming Android UI keys.
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0)
+            ro.cobrabm.fexdroid.PadRumble.remember(event.device)
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // Keep the explicit launcher return across language/activity recreation.

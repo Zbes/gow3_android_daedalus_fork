@@ -62,7 +62,38 @@ static void test_rumble(void) {
     puts("PASS: nonblocking Android feedback, dedup, refresh, stop, disconnect and rebind");
 }
 
-int main(void) {
+static void test_java_page(const char *path) {
+    setenv("GOW3_PAD_PAGE",path,1);
+    assert(pad_init()==0 && pad_open(1,0,0,NULL)==PAD_HANDLE);
+    PadData d;
+    assert(pad_read_state(PAD_HANDLE,&d)==0);
+    assert(pad_page && pad_page[1]==PAD_PAGE_MAGIC);
+    assert(d.buttons==(BTN_L2|BTN_R2|BTN_SQUARE|BTN_TOUCHPAD));
+    assert(d.touch_count==1 && d.touches[0].x==1440 && d.touches[0].y==471);
+    assert(d.left_x==254 && d.left_y==4 && d.right_x==8 && d.right_y==16);
+    assert(d.l2==45 && d.r2==250);
+    // Change slots without a 20ms sleep. Transitions must reach the very next sample.
+    for(int i=0;i<10000;i++) {
+        uint32_t seq=pad_page[2]+1;
+        uint32_t *slot=pad_page+4+4*(seq&1);
+        slot[0]=(i&1)?BTN_CROSS:BTN_TOUCHPAD;
+        slot[1]=0x80808080u; slot[2]=(30u<<8)|31;
+        __atomic_store_n(pad_page+2,seq,__ATOMIC_RELEASE);
+        assert(pad_read_state(PAD_HANDLE,&d)==0);
+        assert(d.l2==31 && d.r2==30);
+        assert(d.buttons==(BTN_L2|((i&1)?BTN_CROSS:BTN_TOUCHPAD)));
+        if(!(i&1)) assert(d.touches[0].x==480);
+    }
+    capture=1;
+    assert(pad_read_state(PAD_HANDLE,&d)==0 && !d.buttons && published==BTN_CROSS);
+    capture=0;
+    assert(pad_read_state(PAD_HANDLE,&d)==0 && !d.buttons);
+    assert(munmap(pad_page,64)==0);
+    puts("PASS: Java to native shared input, 10000 transitions, triggers, both touch sides and capture");
+}
+
+int main(int argc,char **argv) {
+    if (argc==2) { test_java_page(argv[1]); return 0; }
 
     char path[]="/tmp/gow3-pad-test-XXXXXX";
     int fd=mkstemp(path);

@@ -42,6 +42,22 @@ public final class PadRumble implements InputManager.InputDeviceListener {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Runnable refreshUsb=this::findXbox;
     private static PadRumble currentTest;
+    private static int lastDevice=-1;
+    private static String lastDescriptor;
+    private long retryHidAt;
+
+    public static void remember(InputDevice device) {
+        if (controller(device)) {
+            lastDevice=device.getId();
+            lastDescriptor=device.getDescriptor();
+        }
+    }
+    private void restoreTarget() {
+        if (lastDevice<0) return;
+        InputDevice d=inputs.getInputDevice(lastDevice);
+        if (controller(d) && d.getDescriptor().equals(lastDescriptor)) preferred=lastDevice;
+        else { preferred=-1; lastDevice=-1; }
+    }
     private final File address;
     private final MessageQueue queue=Looper.getMainLooper().getQueue();
     private final byte[] packet=new byte[3]; // Detect trailing bytes as malformed.
@@ -100,6 +116,8 @@ public final class PadRumble implements InputManager.InputDeviceListener {
             Os.fcntlInt(socket.getFileDescriptor(),OsConstants.F_SETFL,OsConstants.O_NONBLOCK);
             inputs.registerInputDeviceListener(this,null);
             running=true;
+            preferred=-1;
+            restoreTarget();
             usbEnabled=context.getSharedPreferences("gow3",Context.MODE_PRIVATE).getBoolean(UsbXbox.PREF,false);
             findXbox();
             queue.addOnFileDescriptorEventListener(socket.getFileDescriptor(),EVENT_INPUT,
@@ -134,6 +152,10 @@ public final class PadRumble implements InputManager.InputDeviceListener {
             UsbXbox.Port port=UsbXbox.find(manager);
             if (port==null) return; // HID stays on Android or the Kishi haptics interface
             int id=port.device.getDeviceId();
+            InputDevice active=preferred<0 ? null : inputs.getInputDevice(preferred);
+            boolean other=active!=null && (active.getVendorId()!=port.device.getVendorId() ||
+                active.getProductId()!=port.device.getProductId());
+            if (testing && other) return;
             if (!manager.hasPermission(port.device)) {
                 if (usbPrompt!=id) {
                     usbPrompt=id;
@@ -142,11 +164,15 @@ public final class PadRumble implements InputManager.InputDeviceListener {
                 report(port.label()+" · "+context.getString(R.string.rumble_usb_grant));
                 return;
             }
-            cancel();
-            preferred=-1;
+            if (!other) { cancel(); preferred=-1; }
             xbox=new UsbXbox(manager,port,pad==null ? null : state -> {
-                if (preferred>=0) { preferred=-1; cancel(); }
                 pad.wired(state);
+                if (pad.source()==PadBridge.WIRED && preferred>=0) {
+                    preferred=-1;
+                    lastDevice=-1;
+                    cancel();
+                    warned=false;
+                }
             },menu,message -> {
                 if (!running || xbox==null || xbox.port!=port) return;
                 String note=port.label()+" · "+context.getString(message);
@@ -154,7 +180,7 @@ public final class PadRumble implements InputManager.InputDeviceListener {
                 if (message!=R.string.xinput_sent) {
                     xbox=null;
                     if (pad!=null) {
-                        pad.reset();
+                        pad.disconnected(PadBridge.WIRED);
                         android.widget.Toast.makeText(context,note,android.widget.Toast.LENGTH_LONG).show();
                     }
                 }
@@ -191,16 +217,17 @@ public final class PadRumble implements InputManager.InputDeviceListener {
     // Called only for physical buttons/axes. Virtual controls never change the target.
     void active(int id) {
         if (!running || preferred==id || id<0) return;
-        if (controller(inputs.getInputDevice(id))) {
-            if (xbox!=null) xbox.cancel();
+        InputDevice d=inputs.getInputDevice(id);
+        if (controller(d)) {
+            remember(d);
             preferred=id;
             if (selected!=id) cancel();
-            warned=false;
+            warned=false; retryHidAt=0;
         }
     }
 
     @Override public void onInputDeviceAdded(int id) {
-        warned=false;
+        warned=false; retryHidAt=0;
         if (usbEnabled && xbox==null) {
             main.removeCallbacks(refreshUsb);
             main.postDelayed(refreshUsb,250);
@@ -213,7 +240,9 @@ public final class PadRumble implements InputManager.InputDeviceListener {
     @Override public void onInputDeviceRemoved(int id) {
         if (id==selected || (motors instanceof KishiHaptics && selected<0)) cancel();
         if (id==preferred) preferred=-1;
-        warned=false;
+        if (id==lastDevice) lastDevice=-1;
+        if (pad!=null) pad.disconnected(id);
+        warned=false; retryHidAt=0;
     }
 
     private void warn(String what,Exception ex) {
@@ -243,8 +272,12 @@ public final class PadRumble implements InputManager.InputDeviceListener {
             if (motors!=null) motors.cancel();
             return;
         }
+        if (motors instanceof KishiHaptics && ((KishiHaptics)motors).unavailable()) {
+            cancel();
+            retryHidAt=android.os.SystemClock.uptimeMillis()+1000;
+        }
         if (motors==null) {
-            if (warned) return;
+            if (warned || android.os.SystemClock.uptimeMillis()<retryHidAt) return;
             if (preferred>=0 && controller(inputs.getInputDevice(preferred))) {
                 // A non-rumbling active controller must not shake a different controller.
                 select(preferred);
@@ -261,7 +294,7 @@ public final class PadRumble implements InputManager.InputDeviceListener {
                         report(context.getString(R.string.rumble_usb_grant));
                         return;
                     }
-                    motors=KishiHaptics.create(context,testing ? this::report : null);
+                    motors=KishiHaptics.create(context,kishi,testing ? this::report : null);
                     if (motors!=null) {
                         selected=preferred;
                         Log.i(TAG,"Selected Kishi V3 Pro USB HD Haptics");
@@ -284,7 +317,14 @@ public final class PadRumble implements InputManager.InputDeviceListener {
     private boolean select(int id) {
         InputDevice d=inputs.getInputDevice(id);
         if (!controller(d)) return false;
-        if (Build.VERSION.SDK_INT>=31) motors=Multi.output(d);
+        if (KishiHaptics.matches(d)) {
+            UsbDevice usb=KishiHaptics.find(context);
+            if (usb!=null) motors=KishiHaptics.create(context,usb,testing ? this::report : null);
+        }
+        if (motors==null && Build.VERSION.SDK_INT>=31) {
+            try { motors=Multi.output(d); }
+            catch (RuntimeException unsupported) { Log.w(TAG,"Using controller vibrator fallback",unsupported); }
+        }
         if (motors==null) {
             Vibrator v=d.getVibrator();
             if (v!=null && v.hasVibrator()) motors=new Single(v);

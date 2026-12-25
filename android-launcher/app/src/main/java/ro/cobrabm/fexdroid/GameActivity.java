@@ -132,7 +132,9 @@ public final class GameActivity extends Activity {
             getWindow().setAttributes(attrs);
         }
         displayOnly="x".equals(getIntent().getStringExtra("action"));
-        pad=new PadBridge(new File(BASE,"android-pad.state"));
+        pad=new PadBridge(new File(BASE,"android-pad.state"),
+            android.os.Build.VERSION.SDK_INT>=33 && GpuDriverManager.isUb2(this) && !displayOnly
+                ? new File(getFilesDir(),"pad-input.v1") : null);
         if (bionicRuntime() && !displayOnly) rumble=new PadRumble(this,pad,this::openDrawer);
         pad.setSwapFaceButtons(getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("swap_square_triangle",false));
         audio=new AudioBridge(new File(BASE,"audio.fifo"));
@@ -666,7 +668,7 @@ public final class GameActivity extends Activity {
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
         if (drawerOpen && e.isFromSource(android.view.InputDevice.SOURCE_JOYSTICK)) return true;
         if (pad.motion(e)) {
-            if (rumble!=null) rumble.active(e.getDeviceId());
+            if (rumble!=null && pad.source()==e.getDeviceId()) rumble.active(e.getDeviceId());
             return true;
         }
         return super.dispatchGenericMotionEvent(e);
@@ -714,6 +716,7 @@ public final class GameActivity extends Activity {
             env.put("LD_LIBRARY_PATH",BASE+"/arm64/lib:"+BASE+"/arm64/python/lib");
             env.put("GOW3_PRESENT_SOCKET",BASE+"/present.sock");
             if (rumble!=null) env.put("GOW3_PAD_RUMBLE_SOCKET",rumble.path());
+            if (pad!=null && pad.page!=null) env.put("GOW3_PAD_PAGE",pad.page.prepareReader());
             env.put("GOW3_DISPLAY_HZ",String.valueOf(Math.round(getWindowManager().getDefaultDisplay().getRefreshRate())));
             return b.start();
         }

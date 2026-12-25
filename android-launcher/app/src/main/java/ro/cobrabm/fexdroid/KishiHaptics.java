@@ -67,9 +67,10 @@ final class KishiHaptics implements PadRumble.Output {
         return true;
     }
 
-    static KishiHaptics create(Context context,Consumer<String> testResult) {
+    boolean unavailable() { return closed; }
+
+    static KishiHaptics create(Context context,UsbDevice dev,Consumer<String> testResult) {
         UsbManager manager=context.getSystemService(UsbManager.class);
-        UsbDevice dev=find(context);
         if (dev==null || !manager.hasPermission(dev)) return null;
         for (int i=0;i<dev.getInterfaceCount();i++) {
             UsbInterface face=dev.getInterface(i);
@@ -89,7 +90,7 @@ final class KishiHaptics implements PadRumble.Output {
 
     private KishiHaptics(Context c,UsbManager u,UsbDevice d,UsbInterface f,
             UsbEndpoint output,UsbEndpoint input,Consumer<String> test) {
-        context=c.getApplicationContext(); usb=u; device=d; haptics=f; out=output; in=input; testResult=test;
+        context=c; usb=u; device=d; haptics=f; out=output; in=input; testResult=test;
         thread.start();
         worker=new Handler(thread.getLooper());
     }
