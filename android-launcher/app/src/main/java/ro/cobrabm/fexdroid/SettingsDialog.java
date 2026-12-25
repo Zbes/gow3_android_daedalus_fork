@@ -118,7 +118,7 @@ final class SettingsDialog {
 
     private TextView heading(LinearLayout box,String title) {
         TextView t=new TextView(activity); t.setText(UiText.get(activity, title)); t.setTextSize(15);
-        t.setTypeface(Typeface.DEFAULT,Typeface.BOLD); t.setPadding(0,dp(14),0,dp(4));
+        t.setTextColor(ConsoleUi.ICE); t.setTypeface(Typeface.DEFAULT,Typeface.BOLD); t.setPadding(0,dp(14),0,dp(4));
         box.addView(t); return t;
     }
     private Switch toggle(LinearLayout box,String title,boolean on) {
@@ -129,7 +129,7 @@ final class SettingsDialog {
         RadioGroup g=new RadioGroup(activity);
         for (int i=0;i<names.length;++i) {
             RadioButton b=new RadioButton(activity); b.setId(View.generateViewId()); b.setText(UiText.get(activity, names[i])); b.setTextSize(15);
-            g.addView(b); if (i==selected) g.check(b.getId());
+            b.setMinHeight(dp(44)); g.addView(b); if (i==selected) g.check(b.getId());
         }
         box.addView(g); return g;
     }
@@ -182,12 +182,12 @@ final class SettingsDialog {
     void showDisplayMode(Runnable applied) {
         load();
         String[] modes={UiText.get(activity,"Centered 16:9"),UiText.get(activity,"Stretch to fill")};
-        new AlertDialog.Builder(activity).setTitle(UiText.get(activity,"Screen mode"))
+        ConsoleUi.dialog(activity).setTitle(UiText.get(activity,"Screen mode"))
             .setSingleChoiceItems(modes,"1".equals(get("android_fullscreen","0"))?1:0,(dialog,which) -> {
                 Map<String,String> changed=new LinkedHashMap<>();
                 changed.put("android_fullscreen",which==1?"1":"0");
                 if(save(changed)) {dialog.dismiss();applied.run();}
-                else new AlertDialog.Builder(activity).setMessage(UiText.get(activity,"The settings could not be saved."))
+                else ConsoleUi.dialog(activity).setMessage(UiText.get(activity,"The settings could not be saved."))
                     .setPositiveButton("OK",null).show();
             }).setNegativeButton(UiText.get(activity,"Cancel"),null).show();
     }
@@ -297,7 +297,7 @@ final class SettingsDialog {
          */
 
         ScrollView scroll=new ScrollView(activity); scroll.addView(box);
-        new AlertDialog.Builder(activity).setTitle(UiText.get(activity, "Graphics settings")).setView(scroll)
+        ConsoleUi.dialog(activity).setTitle(UiText.get(activity, "Graphics settings")).setView(scroll)
             .setNegativeButton(UiText.get(activity, "Cancel"),null)
             .setPositiveButton(UiText.get(activity, "Apply & restart"),(d,w) -> {
                 Map<String,String> changed=new LinkedHashMap<>();
@@ -338,7 +338,7 @@ final class SettingsDialog {
             }
         }
         if (save(changed)) { if (gameRestartNeeded) restart.run(); }
-        else new AlertDialog.Builder(activity).setMessage(UiText.get(activity, "The settings could not be saved.")).setPositiveButton(UiText.get(activity, "OK"),null).show();
+        else ConsoleUi.dialog(activity).setMessage(UiText.get(activity, "The settings could not be saved.")).setPositiveButton(UiText.get(activity, "OK"),null).show();
     }
 
     /* showGame() 已注释掉（入口也随之在 GameActivity 里隐藏）：这四个 ini 键
@@ -363,7 +363,7 @@ final class SettingsDialog {
         restartNote.setPadding(0,dp(8),0,0);
         box.addView(restartNote);
         ScrollView scroll=new ScrollView(activity); scroll.addView(box);
-        new AlertDialog.Builder(activity).setTitle(UiText.get(activity, "Game settings")).setView(scroll)
+        ConsoleUi.dialog(activity).setTitle(UiText.get(activity, "Game settings")).setView(scroll)
             .setNegativeButton(UiText.get(activity, "Cancel"),null)
             .setPositiveButton(UiText.get(activity, "Apply"),(d,w) -> {
                 Map<String,String> changed=new LinkedHashMap<>();
@@ -401,7 +401,7 @@ final class SettingsDialog {
         restartNote.setPadding(0,dp(8),0,0);
         box.addView(restartNote);
         ScrollView scroll=new ScrollView(activity); scroll.addView(box);
-        new AlertDialog.Builder(activity).setTitle(UiText.get(activity, "Cheats")).setView(scroll)
+        ConsoleUi.dialog(activity).setTitle(UiText.get(activity, "Cheats")).setView(scroll)
             .setNegativeButton(UiText.get(activity, "Cancel"),null)
             .setPositiveButton(UiText.get(activity, "Apply"),(d,w) -> {
                 Map<String,String> changed=new LinkedHashMap<>();

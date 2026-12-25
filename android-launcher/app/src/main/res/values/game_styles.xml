@@ -1,19 +1,27 @@
 <resources>
     <style name="GameTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
+        <item name="android:colorControlActivated">#8DE6FF</item>
+        <item name="android:colorControlNormal">#BEDCFC</item>
+        <item name="android:colorControlHighlight">#55058AE2</item>
+        <item name="android:textColorPrimary">#FFFFFF</item>
+        <item name="android:textColorSecondary">#BEDCFC</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowBackground">#08090C</item>
         <item name="android:windowFullscreen">true</item>
-        <item name="android:colorAccent">#DAB071</item>
+        <item name="android:colorAccent">#8DE6FF</item>
         <item name="android:alertDialogTheme">@style/GoW3DialogTheme</item>
         <item name="android:statusBarColor">#000000</item>
         <item name="android:navigationBarColor">#000000</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
     <style name="GoW3DialogTheme" parent="android:style/Theme.Material.Dialog.Alert">
-        <item name="android:colorAccent">#DAB071</item>
-        <item name="android:colorBackground">#25131A</item>
-        <item name="android:textColorPrimary">#E8DFC9</item>
-        <item name="android:textColorSecondary">#C0B1AF</item>
+        <item name="android:colorAccent">#8DE6FF</item>
+        <item name="android:colorControlActivated">#8DE6FF</item>
+        <item name="android:colorControlHighlight">#66058AE2</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorBackground">#06285A</item>
+        <item name="android:textColorPrimary">#FFFFFF</item>
+        <item name="android:textColorSecondary">#BEDCFC</item>
     </style>
 </resources>

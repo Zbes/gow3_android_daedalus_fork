@@ -1,0 +1,102 @@
+name: Test Android 0.23 on emulator
+on:
+  push:
+    branches: [verify-port-0.23]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GOW3_JOBS: '4'
+      GOW3_UB2_NATIVE_ONLY: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-36 platforms;android-37.0 build-tools;36.0.0'
+      - name: Compile disposable AVD test and sign only with the job's temporary key
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p out
+          bash android-launcher/gradlew -p android-launcher :app:assembleRelease :app:testReleaseUnitTest \
+              --tests com.gow3.android.GameSfoTest --tests com.gow3.android.Gow3IniTest \
+              -Pgow3Bionic=true -Pgow3BionicUboTest=true -Pgow3Rumble=true \
+              -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --no-daemon --max-workers=2
+          mkdir -p out/rumble-delivery
+          apk=out/rumble-delivery/gow3-android-port-0.23.apk
+          "$bt/zipalign" -P 16 -f 4 android-launcher/app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk out/aligned.apk
+          # Disposable test signature. Never retain or publish a keystore or its password.
+          export KEY_PASS="$(openssl rand -hex 24)"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.p12" -storetype PKCS12 \
+              -storepass:env KEY_PASS -alias test -keyalg RSA -keysize 3072 -validity 3650 \
+              -dname "CN=God of War III Android CI"
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/test.p12" --ks-pass env:KEY_PASS \
+              --v4-signing-enabled false --out "$apk" out/aligned.apk
+          "$bt/apksigner" verify --verbose --print-certs "$apk"
+          sha256sum "$bt/lib/apksigner.jar"
+          "$bt/zipalign" -P 16 -c 4 "$apk"
+          (cd out/rumble-delivery && sha256sum *.apk > SHA256SUMS)
+          ln -s "$PWD/out/rumble-delivery" delivery
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          echo "BT=$bt" >> "$GITHUB_ENV"
+          mkdir -p /tmp/qa/build /tmp/qa/dex
+          android="$ANDROID_HOME/platforms/android-36/android.jar"
+          javac -source 11 -target 11 -cp "$android" -d /tmp/qa/build tests/release/PickerCheck.java
+          "$bt/d8" --min-api 30 --lib "$android" --output /tmp/qa/dex /tmp/qa/build/qa/port/*.class
+          "$bt/aapt2" link -I "$android" --manifest tests/release/AndroidManifest.xml -o /tmp/qa/fixture.apk
+          (cd /tmp/qa/dex && zip -q /tmp/qa/fixture.apk classes.dex)
+          "$bt/zipalign" -f 4 /tmp/qa/fixture.apk /tmp/qa/aligned.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/test.p12" --ks-pass env:KEY_PASS --v4-signing-enabled false --out /tmp/picker.apk /tmp/qa/aligned.apk
+          unset KEY_PASS
+          if ! command -v convert && ! command -v magick; then (sudo apt-get update -qq && sudo apt-get install -qy --no-install-recommends imagemagick) || true; fi
+
+      - name: Exercise the runner-local test package on Android 14
+        run: |
+          set -euo pipefail
+          (cd delivery && sha256sum -c SHA256SUMS)
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          test -c /dev/kvm
+          if ! test -w /dev/kvm; then sudo -n setfacl -m "u:$USER:rw" /dev/kvm; fi
+          image="system-images;android-34;google_apis;x86_64"
+          sdkmanager --install "emulator" "platform-tools" "$image" > /tmp/avd-install.log
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --name test --package "$image" --device pixel_6
+          avdmanager list avd
+          if ! test -s "$ANDROID_AVD_HOME/test.ini"; then
+            ini=$(find "$HOME" "$RUNNER_TEMP" -name test.ini -print -quit)
+            test -s "$ini"
+            export ANDROID_AVD_HOME="$(dirname "$ini")"
+          fi
+          emulator -list-avds
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -no-metrics -memory 3072 > /tmp/avd.log 2>&1 &
+          trap 'tail -25 /tmp/avd.log; adb emu kill || true' EXIT
+          emupid=$!
+          for i in {1..90}; do
+            kill -0 "$emupid"
+            if adb devices | grep -q '^emulator-'; then break; fi
+            sleep 2
+          done
+          timeout 20 adb wait-for-device
+          for i in {1..100}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          python3 -u tests/release/console_ui.py
+

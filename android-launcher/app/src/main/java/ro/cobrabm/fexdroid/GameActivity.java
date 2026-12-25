@@ -266,7 +266,7 @@ public final class GameActivity extends Activity {
                 XInput.button(1,false);
             return true;
         });
-        status=text("Starting God of War III…",18,0xffc6ad76); status.setGravity(Gravity.CENTER);
+        status=text("Starting God of War III…",18,ConsoleUi.ICE); status.setGravity(Gravity.CENTER);
         screen.addView(status,frame(-1,-1,Gravity.CENTER));
         status.setClickable(false);
 
@@ -284,38 +284,44 @@ public final class GameActivity extends Activity {
                 : getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("performance_hud",false));
 
         handle=new View(this);
-        GradientDrawable grip=new GradientDrawable(); grip.setColor(0x80c6ad76); grip.setCornerRadius(dp(4));
+        GradientDrawable grip=new GradientDrawable(); grip.setColor(0xb287deff); grip.setCornerRadius(dp(4));
         handle.setBackground(grip); handle.setContentDescription(UiText.get(this,"Open game menu"));
         screen.addView(handle,frame(dp(4),dp(44),Gravity.LEFT|Gravity.CENTER_VERTICAL));
         handle.setOnClickListener(v -> openDrawer());
 
-        scrim=new View(this); scrim.setBackgroundColor(0x99000000);
+        scrim=new View(this); scrim.setBackgroundColor(0x85000920); scrim.setElevation(dp(8));
         scrim.setVisibility(View.GONE); scrim.setOnClickListener(v -> closeDrawer());
         screen.addView(scrim,frame(-1,-1,Gravity.FILL));
 
         drawer=new LinearLayout(this); drawer.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable panel=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{0xff32151a,0xff180c12});
+            new int[]{0xfd08488f,0xfc052857,0xfe021535});
         drawer.setBackground(panel);
         drawer.setElevation(dp(16)); drawer.setVisibility(View.GONE);
+        LinearLayout header=new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(22),dp(16),dp(22),dp(13));
+        TextView title=text("Quick menu",23,ConsoleUi.WHITE);
+        title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        title.setAccessibilityHeading(true);
+        header.addView(title,new LinearLayout.LayoutParams(0,-2,1f));
+        android.widget.TextClock clock=new android.widget.TextClock(this);
+        clock.setFormat12Hour("h:mm a"); clock.setFormat24Hour("HH:mm");
+        clock.setTextColor(ConsoleUi.SECONDARY); clock.setTextSize(14);
+        header.addView(clock);
+        drawer.addView(header,new LinearLayout.LayoutParams(-1,-2));
+        drawer.addView(ConsoleUi.rule(this),new LinearLayout.LayoutParams(-1,dp(1)));
         drawerItems=new LinearLayout(this); drawerItems.setOrientation(LinearLayout.VERTICAL);
-        drawerItems.setPadding(dp(14),dp(20),dp(14),dp(16));
+        drawerItems.setPadding(dp(12),0,dp(12),dp(12));
         android.widget.ScrollView drawerScroll=new android.widget.ScrollView(this);
         drawerScroll.setFillViewport(false);
         drawerScroll.addView(drawerItems);
-        // A thin gold edge on the game side.
+        // Keep the touch and controller hints visible while the list scrolls.
         LinearLayout body=new LinearLayout(this);
         body.addView(drawerScroll,new LinearLayout.LayoutParams(0,-1,1));
-        View edge=new View(this); edge.setBackgroundColor(0x55c6ad76);
+        View edge=new View(this); edge.setBackgroundColor(0x558de6ff);
         body.addView(edge,new LinearLayout.LayoutParams(dp(1),-1));
         drawer.addView(body,new LinearLayout.LayoutParams(-1,0,1));
-
-        TextView title=text("GOD OF WAR III",20,0xffe8dfc9);
-        title.setTypeface(Typeface.SERIF,Typeface.BOLD); title.setLetterSpacing(0.06f);
-        title.setPadding(dp(10),dp(4),0,dp(6)); drawerItems.addView(title,new LinearLayout.LayoutParams(-1,-2));
-        TextView hint=text("Swipe left or press A to return",12,0xffc0b1af);
-        hint.setPadding(dp(10),dp(2),0,dp(6));
-        drawerItems.addView(hint,new LinearLayout.LayoutParams(-1,-2));
 
         section("Game");
         resume=menuItem("ic_play","Resume game",null,() -> closeDrawer());
@@ -332,7 +338,7 @@ public final class GameActivity extends Activity {
             new SettingsDialog(this,new File(BASE,"gow3.ini"),this::restartGame).showCheats();
         });
          */
-        menuItem("ic_refresh","Restart game","Unsaved progress is lost",() -> new AlertDialog.Builder(this)
+        menuItem("ic_refresh","Restart game","Unsaved progress is lost",() -> ConsoleUi.dialog(this)
             .setTitle(UiText.get(this, "Restart God of War III?")).setMessage(UiText.get(this, "Any unsaved progress will be lost."))
             .setNegativeButton(UiText.get(this, "Cancel"),null).setPositiveButton(UiText.get(this, "Restart"),(dialog,which) -> restartGame()).show());
 
@@ -359,7 +365,7 @@ public final class GameActivity extends Activity {
             frameGenItem=menuItem("ic_frames",lsfg4()?getString(R.string.model4_title):"Frame generation (Bloodframe)",
                 "Off · 2x/3x/4x; changes apply live", this::chooseFrameGeneration);
         }
-        perfHudItem=menuItem("ic_tune","Performance HUD — position / FPS / GPU / CPU","",() -> {
+        perfHudItem=menuItem("dash_speed","Performance HUD","",() -> {
             if (bionicRuntime()) {
                 HudControls.show(this,new File(BASE,"gow3.ini"),() -> { syncHudConfig(); refreshDrawer(); });
             } else {
@@ -403,21 +409,21 @@ public final class GameActivity extends Activity {
         menuItem("ic_home","Return to launcher",null,() -> confirmExit(true));
         menuItem("ic_exit","Quit game",null,() -> confirmExit(false));
 
-        // The version, pinned under the scrolling menu.
-        String version="";
-        try { version=" "+getPackageManager().getPackageInfo(getPackageName(),0).versionName; }
-        catch (Exception ignored) {}
-        TextView about=text(getString(com.gow3.android.R.string.app_name)+version,12,0xff8e9097);
-        about.setPadding(dp(24),dp(8),dp(14),dp(14));
-        drawer.addView(about,new LinearLayout.LayoutParams(-1,-2));
-        screen.addView(drawer,frame(dp(320),-1,Gravity.LEFT));
+        drawer.addView(ConsoleUi.rule(this),new LinearLayout.LayoutParams(-1,dp(1)));
+        TextView hint=text("A / ✕  Select       B / ○  Back",14,ConsoleUi.WHITE);
+        hint.setPadding(dp(22),dp(10),dp(12),0);
+        drawer.addView(hint,new LinearLayout.LayoutParams(-1,-2));
+        TextView swipe=text("Swipe left to resume",12,ConsoleUi.SECONDARY);
+        swipe.setPadding(dp(22),dp(3),dp(12),dp(12));
+        drawer.addView(swipe,new LinearLayout.LayoutParams(-1,-2));
+        screen.addView(drawer,frame(Math.min(dp(352),getResources().getDisplayMetrics().widthPixels),-1,Gravity.LEFT));
         setContentView(screen);
     }
 
     private void chooseControllerStyle() {
         String[] choices={UiText.get(this,"Actions"),UiText.get(this,"Classic")};
         int selected=ControllerStyle.CLASSIC.equals(ControllerStyle.read(this))?1:0;
-        new AlertDialog.Builder(this).setTitle(UiText.get(this,"Controller style"))
+        ConsoleUi.dialog(this).setTitle(UiText.get(this,"Controller style"))
             .setSingleChoiceItems(choices,selected,(dialog,which) -> {
                 String style=which==1?ControllerStyle.CLASSIC:ControllerStyle.ACTIONS;
                 if (controllerOverlay.setStyle(style)) {
@@ -429,7 +435,7 @@ public final class GameActivity extends Activity {
     }
 
     private void confirmExit(boolean toLauncher) {
-        new AlertDialog.Builder(this)
+        ConsoleUi.dialog(this)
             .setTitle(UiText.get(this,toLauncher ? "Return to launcher?" : "Quit God of War III?"))
             .setMessage(UiText.get(this,"Any unsaved progress will be lost."))
             .setNegativeButton(UiText.get(this,"Cancel"),null)
@@ -469,44 +475,39 @@ public final class GameActivity extends Activity {
         worker.execute(() -> { stopGame(); startGame(); });
     }
 
-    /** A small gold heading above a group of menu rows. */
+    /** An accessible heading above a group of menu rows. */
     private void section(String name) {
-        TextView t=text(name.toUpperCase(java.util.Locale.ROOT),11,0xffc6ad76);
-        t.setLetterSpacing(0.15f); t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(dp(10),dp(16),0,dp(6));
+        TextView t=text(name.toUpperCase(java.util.Locale.ROOT),12,ConsoleUi.ICE);
+        t.setAccessibilityHeading(true); t.setLetterSpacing(0.09f); t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(dp(10),dp(13),0,dp(6));
         drawerItems.addView(t,new LinearLayout.LayoutParams(-1,-2));
     }
 
     /** A menu row: icon, title and an optional second line (null: none; "" filled by refreshDrawer).
-     *  Focusable for the gamepad, with a gold highlight when focused or pressed. */
+     *  Focusable for the gamepad, with a blue highlight when focused or pressed. */
     private LinearLayout menuItem(String icon,String title,String detail,Runnable action) {
         LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(dp(10),dp(8),dp(10),dp(8));
         row.setFocusable(true); row.setClickable(true); row.setTag(action); row.setOnClickListener(v -> ((Runnable)row.getTag()).run());
-        android.graphics.drawable.StateListDrawable states=new android.graphics.drawable.StateListDrawable();
-        GradientDrawable lit=new GradientDrawable(); lit.setColor(0x33c6ad76); lit.setCornerRadius(dp(10));
-        lit.setStroke(dp(1),0x99c6ad76);
-        GradientDrawable pressed=new GradientDrawable(); pressed.setColor(0x44c6ad76); pressed.setCornerRadius(dp(10));
-        states.addState(new int[]{android.R.attr.state_pressed},pressed);
-        states.addState(new int[]{android.R.attr.state_focused},lit);
-        states.addState(new int[]{},new android.graphics.drawable.ColorDrawable(0));
-        row.setBackground(states);
+        row.setBackground(ConsoleUi.focus(this,false));
 
         android.widget.ImageView image=new android.widget.ImageView(this);
         int id=getResources().getIdentifier(icon,"drawable",getPackageName());
         if (id!=0) image.setImageResource(id);
+        image.setColorFilter(0xffe5f6ff);
         LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(dp(24),dp(24)); ip.rightMargin=dp(14);
         row.addView(image,ip);
 
         LinearLayout texts=new LinearLayout(this); texts.setOrientation(LinearLayout.VERTICAL);
-        TextView name=text(title,15,0xffe8dfc9);
+        TextView name=text(title,16,ConsoleUi.WHITE);
+        name.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         texts.addView(name);
         if (detail!=null) {
-            TextView second=text(detail,12,0xff8e9097); second.setTag("detail");
+            TextView second=text(detail,12,ConsoleUi.SECONDARY); second.setTag("detail");
             texts.addView(second);
         }
         row.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2); lp.bottomMargin=dp(2);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2); lp.bottomMargin=dp(4);
         row.setMinimumHeight(dp(48));
         drawerItems.addView(row,lp); return row;
     }
@@ -569,14 +570,14 @@ public final class GameActivity extends Activity {
 
     private void openDrawer() {
         if (drawerOpen || (saveList!=null && saveList.visible())) return;
-        drawerOpen=true; updateRumble(); controllerOverlay.release(); pad.reset(); if (!bionicRuntime()) XInput.button(1,false);
+        drawerOpen=true; menuAxis=0; updateRumble(); controllerOverlay.release(); pad.reset(); if (!bionicRuntime()) XInput.button(1,false);
         refreshDrawer();
         controllerOverlay.setVisibility(View.GONE);
         handle.setVisibility(View.GONE);
         scrim.animate().cancel(); drawer.animate().cancel();
         scrim.setAlpha(0); scrim.setVisibility(View.VISIBLE); scrim.animate().alpha(1).setDuration(200).start();
-        drawer.setTranslationX(-dp(320)); drawer.setVisibility(View.VISIBLE);
-        drawer.animate().translationX(0).setDuration(220).start(); resume.requestFocus();
+        drawer.setTranslationX(-drawer.getLayoutParams().width); drawer.setVisibility(View.VISIBLE);
+        drawer.animate().translationX(0).setDuration(220).start(); resume.requestFocusFromTouch();
     }
     private void closeDrawer() {
         if (!drawerOpen) return;
@@ -585,7 +586,7 @@ public final class GameActivity extends Activity {
         if(perfHud!=null) perfHud.invalidate();
         scrim.animate().cancel(); drawer.animate().cancel();
         scrim.animate().alpha(0).setDuration(180).withEndAction(() -> scrim.setVisibility(View.GONE)).start();
-        drawer.animate().translationX(-dp(320)).setDuration(200)
+        drawer.animate().translationX(-drawer.getLayoutParams().width).setDuration(200)
             .withEndAction(() -> { drawer.setVisibility(View.GONE); handle.setVisibility(View.VISIBLE); surface.requestFocus(); }).start();
         immersive();
     }
@@ -662,10 +663,14 @@ public final class GameActivity extends Activity {
         }
         if (drawerOpen) {
             if (code==KeyEvent.KEYCODE_BUTTON_B || e.getScanCode()==305) {
-                if (e.getAction()==KeyEvent.ACTION_UP) closeDrawer(); return true;
+                if (e.getAction()==KeyEvent.ACTION_UP && !e.isCanceled()) closeDrawer(); return true;
             }
             if (code==KeyEvent.KEYCODE_BUTTON_A || e.getScanCode()==304) {
-                if (e.getAction()==KeyEvent.ACTION_UP && getCurrentFocus()!=null) getCurrentFocus().performClick();
+                if (e.getAction()==KeyEvent.ACTION_UP && !e.isCanceled()) {
+                    View item=drawerItems.findFocus();
+                    if (item!=null && item.isClickable() && item.isEnabled()) item.performClick();
+                    else resume.requestFocusFromTouch();
+                }
                 return true;
             }
             return super.dispatchKeyEvent(e);
@@ -680,8 +685,20 @@ public final class GameActivity extends Activity {
         }
         return super.dispatchKeyEvent(e);
     }
+    private int menuAxis;
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
-        if (drawerOpen && e.isFromSource(android.view.InputDevice.SOURCE_JOYSTICK)) return true;
+        if (drawerOpen && e.isFromSource(android.view.InputDevice.SOURCE_JOYSTICK)) {
+            float y=e.getAxisValue(MotionEvent.AXIS_HAT_Y);
+            if (y==0) y=e.getAxisValue(MotionEvent.AXIS_Y);
+            int direction=y>0.60f ? 1 : y< -0.60f ? -1 : 0;
+            if (direction!=0 && direction!=menuAxis) {
+                View current=drawerItems.findFocus();
+                View next=current==null ? resume : current.focusSearch(direction>0?View.FOCUS_DOWN:View.FOCUS_UP);
+                if (next!=null && next.getParent()==drawerItems) next.requestFocusFromTouch();
+            }
+            if (direction!=0 || Math.abs(y)<0.35f) menuAxis=direction;
+            return true;
+        }
         if (pad.motion(e)) {
             if (rumble!=null && pad.source()==e.getDeviceId()) rumble.active(e.getDeviceId());
             return true;
@@ -693,6 +710,7 @@ public final class GameActivity extends Activity {
     }
     @Override protected void onPause() {
         resumed=false; updateRumble();
+        if (perfHud!=null) perfHud.setActive(false);
         if (controllerOverlay!=null) controllerOverlay.release();
         if (pad!=null) pad.reset();
         if (audio!=null) audio.pause();
@@ -700,6 +718,10 @@ public final class GameActivity extends Activity {
     }
     @Override protected void onResume() {
         super.onResume(); resumed=true; hudStamp=Long.MIN_VALUE; updateRumble();
+        if (perfHud!=null) {
+            if (bionicRuntime()) syncHudConfig();
+            else perfHud.setActive(getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("performance_hud",false));
+        }
         if (audio!=null) audio.resume();
     }
     @Override protected void onNewIntent(Intent intent) {
@@ -826,7 +848,7 @@ public final class GameActivity extends Activity {
         status.setText(UiText.get(this, change ? "Choose the God of War III game folder." :
             "Choose your God of War III game folder (e.g. CUSA01740, the folder with eboot.bin)."));
         status.setVisibility(View.VISIBLE);
-        new AlertDialog.Builder(this).setTitle(UiText.get(this, "God of War III game folder"))
+        ConsoleUi.dialog(this).setTitle(UiText.get(this, "God of War III game folder"))
             .setMessage(UiText.get(this, "Select the extracted game folder (e.g. CUSA01740 or CUSA00900, which contains eboot.bin) or the folder "
                 +"that holds it, in your phone's storage."+(gameDir!=null ? "\n\nCurrent: "+gameDir : "")))
             .setPositiveButton(UiText.get(this, "Choose folder"),(d,w) -> {
@@ -857,7 +879,7 @@ public final class GameActivity extends Activity {
         if (dir!=null && !isGame(dir))
             for (String serial : SERIALS) if (isGame(new File(dir,serial))) { dir=new File(dir,serial); break; }
         if (!isGame(dir)) {
-            new AlertDialog.Builder(this).setTitle(UiText.get(this, "Not a God of War III folder"))
+            ConsoleUi.dialog(this).setTitle(UiText.get(this, "Not a God of War III folder"))
                 .setMessage(UiText.get(this, (dir==null ? "That location" : dir.getPath())+" has no eboot.bin."))
                 .setPositiveButton(UiText.get(this, "Choose again"),(d,w) -> askGameFolder(gameDir!=null)).show();
             return;
@@ -929,7 +951,7 @@ public final class GameActivity extends Activity {
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});
         field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         FrameLayout box=new FrameLayout(this); box.setPadding(dp(20),dp(8),dp(20),0); box.addView(field);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(UiText.get(this, title.isEmpty() ? "Enter text" : title))
+        AlertDialog dialog=ConsoleUi.dialog(this).setTitle(UiText.get(this, title.isEmpty() ? "Enter text" : title))
             .setView(box)
             .setPositiveButton(UiText.get(this, "OK"),(d,w) -> answerIme(true,field.getText().toString()))
             .setNegativeButton(UiText.get(this, "Cancel"),(d,w) -> answerIme(false,""))
@@ -973,14 +995,14 @@ public final class GameActivity extends Activity {
     // sessions and no app-owned game data leaves the device automatically.
     private void startGsr2Capture() {
         if (game==null) {
-            new AlertDialog.Builder(this).setMessage("Start the game before capturing GSR2.")
+            ConsoleUi.dialog(this).setMessage("Start the game before capturing GSR2.")
                 .setPositiveButton("OK",null).show();
             return;
         }
         // First explain the sampling. Never start GPU readback while this
         // modal dialog still covers the user's view or while the drawer
         // animation is being dismissed.
-        new AlertDialog.Builder(this)
+        ConsoleUi.dialog(this)
             .setTitle("Capture GSR2 temporal scaling")
             .setMessage("Move the camera during gameplay. After pressing Start, " +
                 "capture arms in three seconds and waits for six GSR2 temporal frames " +
@@ -1006,7 +1028,7 @@ public final class GameActivity extends Activity {
                             "GSR2 temporal capture armed. Play until six history frames are recorded.",
                             android.widget.Toast.LENGTH_LONG).show());
                     } catch (Exception ex) {
-                        runOnUiThread(() -> new AlertDialog.Builder(this)
+                        runOnUiThread(() -> ConsoleUi.dialog(this)
                             .setMessage("GSR2 capture failed: "+ex.getMessage())
                             .setPositiveButton("OK",null).show());
                     }
@@ -1016,11 +1038,11 @@ public final class GameActivity extends Activity {
 
     private void startGsr2RenderStages() {
         if (game==null) {
-            new AlertDialog.Builder(this).setMessage("Start the game before scanning GPU stages.")
+            ConsoleUi.dialog(this).setMessage("Start the game before scanning GPU stages.")
                 .setPositiveButton("OK",null).show();
             return;
         }
-        new AlertDialog.Builder(this)
+        ConsoleUi.dialog(this)
             .setTitle("Capture GSR2 render stages")
             .setMessage("Capture the actual VideoOut framebuffer after draws 1, 16, " +
                 "every draw 17-48, and sparse later draws (up to 256), from the " +
@@ -1048,7 +1070,7 @@ public final class GameActivity extends Activity {
                             "GSR2 stage scan armed. Export the ZIP after the next gameplay frame.",
                             android.widget.Toast.LENGTH_LONG).show());
                     } catch (Exception ex) {
-                        runOnUiThread(() -> new AlertDialog.Builder(this)
+                        runOnUiThread(() -> ConsoleUi.dialog(this)
                             .setMessage("GSR2 stage scan failed: "+ex.getMessage())
                             .setPositiveButton("OK",null).show());
                     }
@@ -1060,7 +1082,7 @@ public final class GameActivity extends Activity {
         File dir=gsr2CaptureDir();
         File[] saved=dir.listFiles((d,name) -> name.endsWith(".raw"));
         if (saved==null || saved.length==0) {
-            new AlertDialog.Builder(this).setMessage("No temporal capture yet. Use Capture GSR2 temporal scaling during gameplay first.")
+            ConsoleUi.dialog(this).setMessage("No temporal capture yet. Use Capture GSR2 temporal scaling during gameplay first.")
                 .setPositiveButton("OK",null).show();
             return;
         }
@@ -1123,11 +1145,11 @@ public final class GameActivity extends Activity {
                         }
                     }
                 }
-                runOnUiThread(() -> new AlertDialog.Builder(this)
+                runOnUiThread(() -> ConsoleUi.dialog(this)
                     .setMessage("GSR2 capture ZIP exported ("+raw.length+" raw files).")
                     .setPositiveButton("OK",null).show());
             } catch (Exception ex) {
-                runOnUiThread(() -> new AlertDialog.Builder(this)
+                runOnUiThread(() -> ConsoleUi.dialog(this)
                     .setMessage("Could not export GSR2 capture: "+ex.getMessage())
                     .setPositiveButton("OK",null).show());
             }

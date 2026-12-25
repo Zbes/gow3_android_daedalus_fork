@@ -31,7 +31,7 @@ class DualRelease(unittest.TestCase):
         self.assertIn('applicationId = "com.gow3.android.bionic.ub2"',g)
         self.assertIn('versionCode = 2010839',g)
         self.assertIn('applicationId = "com.gow3.android.port"',g)
-        self.assertIn('versionName = "0.2"',g)
+        self.assertIn('versionName = "0.23"',g)
         self.assertIn('localeFilters += listOf("en", "ko")',g)
         self.assertIn('versionName = "3.0.0 - Bionic"',g)
         self.assertNotIn('Daedalus UB2 Test',g)

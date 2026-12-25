@@ -3,8 +3,6 @@ package com.gow3.android.feature.mods
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
 import com.gow3.android.ui.components.consoleClick
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -75,23 +73,6 @@ internal fun ModsScreen() {
             saving = false
         }
     }
-    val compatibility = ini["port_text_compat"] == "1"
-    val conservative = mapOf("deferred_readback" to "0", "stale_readback" to "0",
-        "expand_video_arena" to "1", "ub2_texture_lod" to "0")
-    fun setCompatibility(on: Boolean) {
-        val changes = mutableMapOf("port_text_compat" to if (on) "1" else "0")
-        for ((key,value) in conservative) {
-            val previous = "port_previous_" + key
-            val fallback = if (key == "ub2_texture_lod") "0" else "1"
-            if (on) {
-                changes[previous] = ini[key] ?: fallback
-                changes[key] = value
-            } else if (ini[key] == value) {
-                changes[key] = ini[previous] ?: fallback
-            }
-        }
-        saveOptions(changes)
-    }
     ScreenColumn {
         Text(stringResource(R.string.nav_mods), color = LauncherColors.textPrimary,
             fontFamily = FontFamily.SansSerif, fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -99,17 +80,8 @@ internal fun ModsScreen() {
         Text(stringResource(if (isUb2) R.string.patch_effect_note_regional else R.string.patch_effect_note),
             color = LauncherColors.textMuted, fontSize = 12.sp)
         if (failed) Text(stringResource(R.string.patch_save_failed), color = LauncherColors.accent)
-        Row(Modifier.fillMaxWidth().background(LauncherColors.surface,RoundedCornerShape(5.dp))
-            .consoleClick(enabled=loaded && !saving) { setCompatibility(!compatibility) }.padding(14.dp),
-            verticalAlignment=Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end=14.dp)) {
-                Text(stringResource(R.string.texture_safe),color=LauncherColors.accent,fontWeight=FontWeight.SemiBold)
-                Text(stringResource(R.string.texture_help),color=LauncherColors.textMuted,fontSize=13.sp,lineHeight=19.sp)
-            }
-            Switch(checked=compatibility,onCheckedChange=null,enabled=loaded && !saving)
-        }
         for (option in if (isUb2) options + ub2Options else options) {
-            val available = loaded && !saving && !(compatibility && option.key in conservative)
+            val available = loaded && !saving
             val on = (ini[option.key] ?: option.default) == "1"
             Row(Modifier.fillMaxWidth().background(LauncherColors.surface, RoundedCornerShape(5.dp))
                 .consoleClick(enabled=available) { saveOptions(mapOf(option.key to if(on) "0" else "1")) }

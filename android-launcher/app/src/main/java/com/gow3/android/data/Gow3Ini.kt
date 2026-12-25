@@ -33,23 +33,49 @@ internal object Gow3Ini {
      * 应用 `updates` 后整体重写 `path`（被修改的键替换其所在行，缺失的键追加到
      * 末尾；其余行原样保留）。成功返回 true；任何失败都会保持原文件不变并返回 false。
      */
-    fun write(path: File, updates: Map<String, String>): Boolean {
+    fun write(path: File, updates: Map<String, String>): Boolean =
+        rewrite(path, updates, emptySet())
+
+    // The removed 0.2 preset wrote four real options. Undo only its own
+    // changes, including on direct launch, before AOT checks the settings.
+    fun retireTextPreset(path: File): Boolean {
+        val current = read(path)
+        val flag = "port_text_compat"
+        if (flag !in current) return true
+        val forced = mapOf("deferred_readback" to "0", "stale_readback" to "0",
+            "expand_video_arena" to "1", "ub2_texture_lod" to "0")
+        val remove = mutableSetOf(flag)
+        val restore = mutableMapOf<String, String>()
+        for ((key, value) in forced) {
+            val previous = "port_previous_$key"
+            remove.add(previous)
+            if (current[flag] == "1" && current[key] == value) {
+                val fallback = if (key == "ub2_texture_lod") "0" else "1"
+                restore[key] = current[previous]?.takeIf { it == "0" || it == "1" } ?: fallback
+            }
+        }
+        return rewrite(path, restore, remove)
+    }
+
+    private fun rewrite(path: File, updates: Map<String, String>, remove: Set<String>): Boolean {
         val lines = try {
-            path.readLines(Charsets.UTF_8)
+            if (path.exists()) path.readLines(Charsets.UTF_8) else emptyList()
         } catch (_: Exception) {
-            emptyList()
+            return false
         }
         // Home may save a single option before runtime installation. Once the
         // packaged defaults exist, seed missing keys on every write as well.
         val existing = read(path)
         val pending = LinkedHashMap(read(File(path.parentFile, "gow3.default.ini"))
             .filterKeys { it !in existing })
+        pending.keys.removeAll(remove)
         pending.putAll(updates)
         if ("fps_limit" in updates) pending.putAll(ro.cobrabm.fexdroid.FpsSelection.settings(updates.getValue("fps_limit")))
         val out = mutableListOf<String>()
         for (line in lines) {
             val eq = line.indexOf('=')
             val key = if (eq > 0 && !line.startsWith("#")) line.substring(0, eq).trim() else null
+            if (key != null && key in remove) continue
             if (key != null && pending.containsKey(key)) {
                 out.add("$key=${pending.remove(key)}")
             } else {

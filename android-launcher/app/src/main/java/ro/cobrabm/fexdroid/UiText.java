@@ -23,7 +23,7 @@ final class UiText {
         KO.put(" real FPS / ", " 실제 FPS / ");
         KO.put(" displayed FPS", " 표시 FPS");
         KO.put("Not active yet: enable it and start the game with your own Lossless.dll.", "아직 작동하지 않습니다. 보유한 Lossless.dll을 가져오고 기능을 켠 뒤 게임을 실행하세요.");
-        KO.put("Performance HUD — FPS / GPU / CPU", "성능 HUD · FPS / GPU / CPU");
+        KO.put("RAM measures the device. BAT is battery temperature. Watts estimate total battery drain while unplugged.", "RAM은 기기 전체의 메모리 사용량입니다. 배터리 온도와 함께 방전 중에는 기기 전체의 추정 소비전력(W)을 표시합니다.");
         KO.put("Show performance HUD", "성능 HUD 표시");
         KO.put("Horizontal position", "가로 위치");
         KO.put("Vertical position", "세로 위치");
@@ -51,7 +51,9 @@ final class UiText {
         KO.put("DONE", "완료");
         KO.put("Anisotropic filtering", "비등방성 필터링");
         KO.put("Game default", "게임 기본값");
-        KO.put("Swipe left or press A to return", "왼쪽으로 밀거나 A를 눌러 돌아가기");
+        KO.put("Quick menu", "빠른 메뉴");
+        KO.put("A / ✕  Select       B / ○  Back", "A / ✕  선택       B / ○  돌아가기");
+        KO.put("Swipe left to resume", "왼쪽으로 밀어 게임 계속하기");
         KO.put("Game", "게임");
         KO.put("Resume game", "게임 계속하기");
         KO.put("Restart game", "게임 재시작");
@@ -139,7 +141,6 @@ final class UiText {
         KO.put("Actions", "동작형");
         KO.put("Classic", "클래식");
         KO.put("Frame generation (Bloodframe)", "프레임 생성 (Bloodframe)");
-        KO.put("Performance HUD — position / FPS / GPU / CPU", "성능 HUD · 위치 / FPS / GPU / CPU");
         KO.put("GSR2 spatial filter (no temporal)", "GSR2 공간 필터 (현재 프레임만)");
         KO.put("MSAA 1x", "MSAA 1x");
         KO.put("OK", "확인");

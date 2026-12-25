@@ -311,7 +311,7 @@
     <string name="settings_title">SETTINGS</string>
     <string name="settings_language_section">LANGUAGE</string>
     <string name="settings_hud_section">HUD &amp; CONTROLS</string>
-    <string name="settings_hud_label">HUD — FPS / GPU / CPU</string>
+    <string name="settings_hud_label">Performance HUD · FPS, CPU, GPU, RAM, battery temperature and power</string>
     <string name="settings_hud_save_failed">Could not save HUD settings.</string>
     <string name="settings_driver_section">VULKAN DRIVER</string>
     <string name="settings_saves_section">SAVES &amp; LOGS</string>
@@ -427,8 +427,6 @@
     <string name="deck_launch">Start game</string>
     <string name="deck_gpu">Graphics processor</string>
     <string name="deck_gsr">GSR2 filter</string>
-    <string name="texture_safe">Text and texture compatibility</string>
-    <string name="texture_help">For broken characters or textures. Uses synchronous readback and standard texture LOD after restart. May reduce frame rate. Turn off to restore your previous settings.</string>
     <string name="save_pick_load">Load game</string>
     <string name="save_pick_save">Save game</string>
     <string name="save_pick_new">New save</string>
@@ -437,4 +435,9 @@
     <string name="model4_name">LSFG 4.0 · Experimental</string>
     <string name="model4_title">Frame generation (LSFG 4.0)</string>
     <string name="model4_hint">Requires your own DLL from Steam Lossless Scaling 3.3 or newer. Restart the game to change models. The first run prepares shaders. If it fails, switch back to 3.1.</string>
+    <string name="hud_charging">Charging</string>
+    <string name="hud_connected">Plugged in</string>
+    <string name="hud_game">Game</string>
+    <string name="hud_battery">BAT</string>
+    <string name="hud_power">PWR</string>
 </resources>

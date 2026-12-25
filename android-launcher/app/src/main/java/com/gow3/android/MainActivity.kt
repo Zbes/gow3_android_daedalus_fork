@@ -4,7 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.app.AlertDialog
+import ro.cobrabm.fexdroid.ConsoleUi
 import android.content.res.Configuration
 import android.os.Bundle
 import android.view.WindowManager
@@ -67,6 +67,9 @@ class MainActivity : ComponentActivity() {
         window.navigationBarColor = LauncherColors.backgroundBottom.toArgbCompat()
         window.decorView.systemUiVisibility = 0
 
+        if (!com.gow3.android.data.Gow3Ini.retireTextPreset(java.io.File(filesDir, "gow3port/gow3.ini"))) {
+            android.widget.Toast.makeText(this, R.string.patch_save_failed, android.widget.Toast.LENGTH_LONG).show()
+        }
         gameFolderManager = GameFolderManager(this)
         saveManager = SaveManager(this)
         logManager = LogManager(this)
@@ -270,7 +273,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showFirstRunGameSource() {
-        AlertDialog.Builder(this)
+        ConsoleUi.dialog(this)
             .setTitle(getString(R.string.setup_title))
             .setMessage(getString(R.string.setup_message))
             .setPositiveButton(getString(R.string.pkg_install)) { _, _ -> pkgInstallManager.pickBasePkg() }
@@ -286,7 +289,7 @@ class MainActivity : ComponentActivity() {
             if (hasStoragePermission()) {
                 ensureInitialStorage()
             } else {
-                AlertDialog.Builder(this)
+                ConsoleUi.dialog(this)
                     .setTitle(getString(R.string.storage_permission_title))
                     .setMessage(getString(R.string.storage_permission_message))
                     .setPositiveButton(getString(R.string.choose_again)) { _, _ -> ensureInitialStorage() }

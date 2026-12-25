@@ -88,7 +88,7 @@ final class SaveListPanel {
         sent=false; selected=0; held=pad.saveButtons();
         panel=new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundColor(0xfa05224f);
+        panel.setBackground(ConsoleUi.panel(context));
         panel.setPadding(dp(12),dp(8),dp(12),dp(8));
         panel.setClickable(true);
         panel.setElevation(dp(16));
@@ -98,10 +98,14 @@ final class SaveListPanel {
             mode==2 ? R.string.save_pick_load : R.string.save_pick_delete),20,Color.WHITE);
         header.addView(title,new LinearLayout.LayoutParams(0,-2,1f));
         TextView back=text(context.getString(R.string.deck_back),15,0xff8de6ff);
-        back.setPadding(dp(14),dp(11),dp(14),dp(11));
+        back.setBackground(ConsoleUi.focus(context,false));
+        back.setPadding(dp(14),dp(10),dp(14),dp(10));
         back.setOnClickListener(v->answer(-2));
         header.addView(back);
         panel.addView(header,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout.LayoutParams accent=new LinearLayout.LayoutParams(-1,dp(1));
+        accent.setMargins(0,dp(7),0,dp(9));
+        panel.addView(ConsoleUi.rule(context),accent);
         scroll=new ScrollView(context);
         LinearLayout list=new LinearLayout(context);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -167,7 +171,7 @@ final class SaveListPanel {
 
     private void highlight(int next) {
         selected=(next+rows.length)%rows.length;
-        for (int i=0;i<rows.length;i++) rows[i].setBackgroundColor(i==selected?0xff0068bd:0xff0b3567);
+        for (int i=0;i<rows.length;i++) rows[i].setBackground(ConsoleUi.row(context,i==selected));
         View row=rows[selected];
         row.post(()-> row.requestRectangleOnScreen(new android.graphics.Rect(0,0,row.getWidth(),row.getHeight()),true));
     }
