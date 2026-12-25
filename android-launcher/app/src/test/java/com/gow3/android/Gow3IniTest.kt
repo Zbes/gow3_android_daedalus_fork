@@ -43,10 +43,12 @@ class Gow3IniTest {
         val dir = tempDir()
         val file = File(dir, "gow3.ini")
         file.writeText("# header\nupscaler=fsr3\nfps_limit=60\n\nskip_intro=0\n")
-        val ok = Gow3Ini.write(file, mapOf("fps_limit" to "0"))
+        val ok = Gow3Ini.write(file, mapOf("fps_limit" to "120"))
         assertTrue(ok)
         val content = file.readText()
-        assertEquals("# header\nupscaler=fsr3\nfps_limit=0\n\nskip_intro=0\n", content)
+        assertEquals("# header\nupscaler=fsr3\nfps_limit=120\n\nskip_intro=0\nengine_fps=120\nvsync=0\n", content)
+        assertTrue(Gow3Ini.write(file, mapOf("fps_limit" to "0")))
+        assertEquals("# header\nupscaler=fsr3\nfps_limit=60\n\nskip_intro=0\nengine_fps=60\nvsync=0\n",file.readText())
     }
 
     @Test
