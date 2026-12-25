@@ -1,0 +1,32 @@
+name: LSFG 4 Android integration checks
+on:
+  push:
+    branches: [lsfg4-arm64]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'ndk;29.0.14206865'
+      - uses: actions/cache@v4
+        with:
+          path: .cache/lsfg4
+          key: lsfg4-arm64-29-${{ hashFiles('tools/android/lsfg4/build.sh') }}-${{ github.sha }}
+          restore-keys: |
+            lsfg4-arm64-29-${{ hashFiles('tools/android/lsfg4/build.sh') }}-
+            lsfg4-arm64-29-
+      - name: Build experimental Vulkan model without a DLL or game
+        run: |
+          set -euo pipefail
+          export GOW3_NDK="$ANDROID_HOME/ndk/29.0.14206865"
+          sudo apt-get update -qq
+          sudo apt-get install -qy ccache ninja-build
+          bash tools/android/lsfg4/build.sh
