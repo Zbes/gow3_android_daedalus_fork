@@ -4,13 +4,20 @@
 
 한국판 `CUSA01741`을 지원하는 **God of War III Remastered**의 비공식 Android 포트입니다. 기기에서 게임 코드를 ARM64로 미리 컴파일하고, Android의 Bionic과 Vulkan으로 실행합니다.
 
-**[0.46 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.46/gow3-android-port-0.46.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.46) · [0.46 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.46)
+**[0.50 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.50/gow3-android-port-0.50.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.50) · [0.50 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.50)
 
 Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
 **프로젝트 실기 테스트 기기** · Lenovo Legion Y700 Gen 4 (Snapdragon 8 Elite · Adreno 830)
 
-게임 파일은 APK에 포함되지 않습니다. 본인이 보유한 게임을 준비하세요. 프레임 생성 기능을 사용할 때만 별도의 `Lossless.dll`이 필요합니다.
+게임 파일은 APK에 포함되지 않습니다. 본인이 보유한 게임을 준비하세요. LSFG를 사용하려면 별도의 `Lossless.dll`을 준비하세요. ZeroFG에는 DLL이 필요 없습니다.
+
+## 0.50에서 달라진 점
+
+- **홈 → 그래픽 → ZeroFG 1.3**을 선택하면 별도 DLL 없이 Vulkan으로 프레임을 생성합니다. 자동 렌더러가 Sync2로 실행되어야 합니다. **ZeroPacer**로 출력 간격을 조절할 수 있습니다. 처음에는 게임 60 FPS와 2배를 권장합니다. 실제 출력은 원본 프레임 속도와 화면 주사율에 따라 달라집니다.
+- **홈 → 화면 → FSR 4.1 Lite 파일 가져오기**는 Android 13 이상 Snapdragon 8 Elite(SM8750)용 실험 기능입니다. [필요한 두 파일과 설정 방법](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.50/docs/FSR41-LITE.md)을 확인하세요. Lite는 화면 확대에 NPU를 활용하며 ZeroFG 또는 LSFG 2배와 함께 사용할 수 있습니다. 3배와 4배에서는 Lite를 일시 중지합니다.
+- **설정 → 성능 HUD** 또는 게임 중 **빠른 메뉴 → 성능 HUD**에서 FPS, 그래프, CPU, GPU, RAM, 배터리 온도, 소비 전력을 개별로 선택할 수 있습니다. 간단히 보려면 **FPS와 BAT TEMP**만 남기세요.
+- 세이브 목록에서 슬롯을 식별하면 내부에 기록된 시각을 현지 시간으로 초까지 표시합니다. 구분할 수 없는 항목은 기존 표시를 유지합니다. 새 ZIP 백업은 파일 수정 시각도 보존합니다.
 
 ## 설치와 첫 실행
 
@@ -69,7 +76,7 @@ Android 입력과 USB 직접 입력은 서로 다른 설정을 사용합니다. 
 
 **텍스처 깨짐 수정**은 위 일곱 항목과 별개입니다. 기존 설정을 유지합니다. 게임 버전별로 적용 가능한 항목이 다르며 실행 시 다시 검증합니다. 한국판의 실행 파일이 바뀌면 다시 확인한 뒤 원하는 항목을 선택하세요. 기존 해외판은 이전 설정과 선택 방식을 유지합니다.
 
-## 0.46 그래픽과 음량 설정
+## 그래픽과 음량 설정
 
 **홈 → 모드 및 치트**에서 패치 호환성을 확인하면 지원되는 프리셋을 선택할 수 있습니다. 한국판은 해상도와 후처리 크기를 함께 검사합니다. 검증에 실패한 해상도는 원본으로 돌아가며 텍스처 확장 패치는 따로 확인합니다.
 
@@ -141,6 +148,6 @@ Android 입력과 USB 직접 입력은 서로 다른 설정을 사용합니다. 
 
 ## 프로젝트 정보
 
-[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.46/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
+[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.50/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
 
 이 프로젝트는 Sony Interactive Entertainment 및 Santa Monica Studio와 관계없는 비공식 포트입니다. 각 외부 구성 요소에는 해당 라이선스가 적용됩니다.
