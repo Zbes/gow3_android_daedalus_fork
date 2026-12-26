@@ -40,7 +40,7 @@ public final class PauseProbe extends Activity {
         prompt.setGlyph(GameResumePrompt.SOUTH);
         if (!"재개  A".contentEquals(cross.getContentDescription())) throw new AssertionError("XInput");
         Log.i("PauseProbe","PASS: touch, PS and Xbox glyphs");
-        getWindow().getDecorView().setSystemUiVisibility(5894);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
         setContentView(prompt);
         registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED);
         try {
@@ -107,6 +107,7 @@ public final class PauseProbe extends Activity {
             if (!paused || !foreground || isFinishing()) return;
             if (!hasWindowFocus() || !getSystemService(android.os.PowerManager.class).isInteractive() ||
                     getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()) {
+                Log.d("PauseProbe","awaiting focus / unlock");
                 cross.postDelayed(this,100);
                 return;
             }
