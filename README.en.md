@@ -4,7 +4,7 @@
 
 An unofficial Android port of **God of War III Remastered** with support for the Korean edition (`CUSA01741`). The app compiles the game code to ARM64 on your device and runs it with Bionic and Vulkan.
 
-**[Download the 0.51 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.51/gow3-android-port-0.51.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.51) · [0.51 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.51)
+**[Download the 0.52 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.52/gow3-android-port-0.52.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.52) · [0.52 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.52)
 
 Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
@@ -12,18 +12,18 @@ Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
 Provide your own game files. LSFG requires your own `Lossless.dll`. ZeroFG works without it.
 
-## New in 0.51
+## New in 0.52
 
-- The compact HUD shows `60→120 Z2× G1` for 60 source FPS, 120 FPS submitted including generated frames, ZeroFG 2× and Snapdragon GSR 1. `L` denotes LSFG and `F1` denotes FSR 1. Panel refresh and load determine how many frames are visible.
-- Enable **Settings → Performance HUD → INPUT** to time Android pad or touch events up to input state publication. Direct USB timing starts at report receipt. Game processing and display time are excluded. Three seconds without a change clears the sample.
-- **VRS** defaults to off and preserves saved choices. Sync2 reuses small GPU textures when their pending copy and memory contents still match.
-- **LSFG** prepares in the background while the game presents original frames. On supported Sync2 SDR tiers with FSR 1 or Snapdragon GSR 1, LSFG interpolates at the input resolution before scaling. ZeroFG keeps its existing processing order.
-- **Home → Video** shows FSR 4.1 Lite requirements and recognises the Lenovo Y700 Gen 4 model identifier TB322FC. File checks and NPU runtime validation still apply.
+- **Auto-pause** suspends the game when you turn off the screen or go Home. It resumes once you return to the unlocked game screen. A brief change in focus leaves the game running.
+- The **performance HUD** shows game CPU usage and total CPU time per source frame. The INPUT field has been removed. Other HUD selections carry over.
+- **Home → Video** recognises additional chipset strings such as `SM8750P` and `QTI SM8750P` and Lenovo TB322FC build IDs. FSR 4.1 Lite still checks the files and NPU runtime separately.
+- The **in-game side menu** corrects vertical touch offsets for taps and drags, including after scrolling.
+- The Sync2 renderer and frame generation are unchanged from 0.51.
 
 ## Frame generation and video settings
 
 - Select **Home → Graphics → ZeroFG 1.3** to generate frames without a DLL. This requires Auto with Sync2 active. Toggle **ZeroPacer** to adjust frame pacing. Start with 60 FPS and 2×. Actual output depends on the source rate and display.
-- **Home → Video → Import FSR 4.1 Lite files** is an experimental NPU option for Snapdragon 8 Elite (SM8750) on Android 13 or later. See the [two required files and setup instructions](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.51/docs/FSR41-LITE.md#english). Use Lite with ZeroFG or LSFG at 2×. At 3× and 4×, Lite pauses.
+- **Home → Video → Import FSR 4.1 Lite files** is an experimental NPU option for Snapdragon 8 Elite (SM8750) on Android 13 or later. See the [two required files and setup instructions](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.52/docs/FSR41-LITE.md#english). Use Lite with ZeroFG or LSFG at 2×. At 3× and 4×, Lite pauses.
 - Under **Settings → Performance HUD** or the in-game HUD menu, select FPS, the graph, CPU, GPU, RAM, battery temperature or power individually. Keep just **FPS and BAT TEMP** for a compact display.
 - Identifiable save slots show their embedded local date and time to the second. Ambiguous entries retain the original label. New ZIP backups preserve file modification times.
 
@@ -53,6 +53,8 @@ Open **Settings → Gamepad button mapping**. Choose a connected pad, then a sou
 The app combines continuous wired stick and trigger changes, keeps button and direction transitions in order and clears pending input when the controller disconnects.
 
 ## In-game controls
+
+Auto-pause holds the current session in memory. Save before a long break because Android may reclaim the process.
 
 | Feature | How to use it |
 | --- | --- |
@@ -92,7 +94,7 @@ Each preset targets 60 FPS and requests video arena expansion. MSAA 1× remains 
 ## Rendering and performance HUD
 
 - The renderer checks the pipeline warm-up queue at 4 ms intervals. Exact texture address searches inspect the starting page. General range searches are unchanged.
-- CPU usage appears as **CPU 25%**. **CLK** still labels frequency estimates.
+- `CPU 25% · Σ33.3 ms` means the game used 25% of total CPU capacity. All its threads together consumed 33.3 ms per source frame. Threads can run in parallel, so this can exceed 16.7 ms at 60 FPS. With frame generation, the HUD estimates the average using the engine’s measured source rate. Missing samples omit the time. `SYS` labels system usage and `CLK` labels a relative clock speed.
 
 - **Korean edition CUSA01741** checks the installed game for a unique texture patch site when **Expand video arena** is on. The game memory limit increases from 5,056 to 7,104 MiB only after the site and memory checks pass. Otherwise it stays at 5,056 MiB. The original files stay intact.
 - If the patch plan changes, run **Compile ARM64** once from Home. Keep your saves and shader cache.
@@ -144,6 +146,6 @@ Open these controls under **Auto (recommended)**. VRS defaults to off. The other
 
 ## Project
 
-[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.51/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
+[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.52/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
 
 This independent project is unaffiliated with Sony Interactive Entertainment and Santa Monica Studio. Third-party components retain their respective licenses.
