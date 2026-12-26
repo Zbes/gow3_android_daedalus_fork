@@ -172,7 +172,7 @@ private fun LiteImporter(onReady: () -> Unit) {
             PopupAction(stringResource(R.string.lite_import), modifier = Modifier.fillMaxWidth()) { picker.launch(arrayOf("*/*")) }
             Text(stringResource(R.string.lite_sources), color = LauncherColors.accent, fontSize = 13.sp,
                 modifier = Modifier.consoleClick {
-                    runCatching { link.openUri("https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.56/docs/FSR41-LITE.md") }
+                    runCatching { link.openUri("https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.57/docs/FSR41-LITE.md") }
                         .onFailure { message = R.string.lite_bad }
                 }.padding(vertical = 6.dp))
         }
@@ -204,7 +204,7 @@ internal fun HomePopup(
         mutableStateOf(canImportLite && ro.cobrabm.fexdroid.GpuDriverManager.hasLitePack(liteContext))
     }
     var scaler by remember(kind) { mutableStateOf(if (ini["upscaler"] == "gsr2") "gsr2"
-        else ini["port_scaler"]?.takeIf { (hasSpatial && it in listOf("fsr1", "sgsr1")) || (offerLite && it == "fsr41") } ?: "off") }
+        else ini["port_scaler"]?.takeIf { (hasSpatial && it in listOf("fsr1", "sgsr1")) || (offerLite && it in listOf("fsr41", "npu15")) } ?: "off") }
     var liteSaver by remember(kind) { mutableStateOf(ini["port_lite_fallback"] != "gpu") }
     var gsrPreset by remember(kind) {
         mutableStateOf((ini["preset"] ?: "0").takeIf { it in listOf("0", "1", "2", "3", "4") } ?: "0")
@@ -239,11 +239,18 @@ internal fun HomePopup(
                             OptionRow("FSR 1 · EASU", scaler == "fsr1") { scaler = "fsr1" }
                             OptionRow("Snapdragon GSR 1", scaler == "sgsr1") { scaler = "sgsr1" }
                             if (canImportLite && !offerLite) {
-                                Text(stringResource(R.string.lite_v79_name), color = LauncherColors.accent,
+                                Text(stringResource(R.string.npu_setup), color = LauncherColors.accent,
                                     fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
                                 LiteImporter { offerLite = true }
                             }
                             if (offerLite) {
+                                OptionRow(stringResource(R.string.npu_spatial_name), scaler == "npu15") {
+                                    scaler = "npu15"
+                                    resolution = "720p"
+                                }
+                                if (scaler == "npu15") {
+                                    Text(stringResource(R.string.npu_spatial_hint), color = LauncherColors.accent, fontSize = 12.sp)
+                                }
                                 OptionRow(stringResource(R.string.lite_v79_name), scaler == "fsr41") { scaler = "fsr41" }
                                 if (scaler == "fsr41") {
                                     Text(stringResource(R.string.lite_v79_hint), color = LauncherColors.accent, fontSize = 12.sp)
@@ -294,7 +301,10 @@ internal fun HomePopup(
                             else -> value
                         }
                         // Every resolution remains available with GSR2 spatial.
-                        OptionRow(label, resolution == value) { resolution = value }
+                        OptionRow(label, resolution == value) {
+                                resolution = value
+                                if (scaler == "npu15" && value != "720p") scaler = "sgsr1"
+                            }
                     }
                     Text(stringResource(R.string.popup_8k_warning),
                         color = LauncherColors.textMuted, fontSize = 12.sp)
@@ -334,6 +344,7 @@ internal fun HomePopup(
                 if (apply(updates)) {
                     if (kind == HomePopupKind.VIDEO) {
                         val selected = when (scaler) {
+                            "npu15" -> "NPU 1.5×"
                             "fsr41" -> "FSR 4.1 Lite"
                             "sgsr1" -> "Snapdragon GSR 1"
                             "gsr2" -> "GSR 2"

@@ -688,7 +688,7 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     }();
     if (upscaled && spatial_gsr2) scaler = "gsr2";
 #if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
-    if (lite.view) scaler = "fsr41";
+    if (lite.view) scaler = lite.spatial ? "npu15" : "fsr41";
 #endif
     static thread_local unsigned last_w{}, last_h{}, last_out_w{}, last_out_h{};
     static thread_local const char* last_scaler{};

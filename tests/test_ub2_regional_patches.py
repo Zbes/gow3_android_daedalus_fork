@@ -125,6 +125,15 @@ class RegionalDiscovery(unittest.TestCase):
                     self.assertEqual(lite['GOW3_PORT_SCALER'],'fsr41')
                     self.assertEqual(lite['GOW3_PORT_OUTPUT'],'1280x720' if size=='540p' else '1920x1080')
                     self.assertEqual(lite_binary,binary)
+                    for enabled in (False, True):
+                        sr,_,sr_binary=run(sample(),size,arena,'npu15',lite=enabled)
+                        self.assertEqual(sr_binary,binary)
+                        allowed=enabled and size=='720p'
+                        self.assertEqual(sr['GOW3_PORT_SCALER'],'fsr41' if allowed else 'sgsr1')
+                        self.assertEqual(sr.get('GOW3_PORT_NPU_SPATIAL'), '1' if allowed else None)
+                        if allowed:
+                            self.assertEqual(sr['GOW3_PORT_LITE_FALLBACK'],'sgsr1')
+                            self.assertEqual(sr['GOW3_PORT_OUTPUT'],'1920x1080')
                     disabled,_,other=run(sample(),size,arena,'fsr41')
                     self.assertNotIn('GOW3_PORT_LITE_INPUT',disabled)
                     self.assertEqual(disabled['GOW3_PORT_SCALER'],'off')

@@ -2,6 +2,10 @@
 package ro.cobrabm.fexdroid;
 
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.service.notification.StatusBarNotification;
 import android.content.*;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -15,13 +19,14 @@ public final class PauseProbe extends Activity {
     private final GameSuspension gate = new GameSuspension();
     private Process owner;
     private int child, stops, returns;
-    private boolean paused, foreground, ready;
+    private boolean paused, foreground, ready, tapped;
     private android.view.View cross;
     private final BroadcastReceiver screenOff = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent intent) { suspendGame(); }
     };
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (GameKeepAlive.isReturn(getIntent())) throw new AssertionError("notification launched a second activity");
         if (GameSuspension.sleepEstimate(65000L, 5000L)!=60000L ||
                 GameSuspension.sleepEstimate(10L, 11L)!=0L ||
                 GameSuspension.sleepEstimate(500L, 500L)!=0L) throw new AssertionError("sleep estimate");
@@ -83,8 +88,57 @@ public final class PauseProbe extends Activity {
         }
         throw new AssertionError("Expected stopped=" + stopped);
     }
+    private Notification gameNotice() {
+        NotificationManager manager=getSystemService(NotificationManager.class);
+        for (StatusBarNotification entry : manager.getActiveNotifications()) {
+            if (entry.getId()==GameKeepAlive.ID) return entry.getNotification();
+        }
+        return null;
+    }
+    private void assertKept() {
+        if (!"foreground".equals(GameKeepAlive.status(owner)) || gameNotice()==null)
+            throw new AssertionError("session lost");
+    }
+    private void tapNotice() {
+        if (!foreground || tapped || isFinishing()) return;
+        Notification notice=gameNotice();
+        if (notice==null || !hasWindowFocus()) {
+            cross.postDelayed(this::tapNotice,100);
+            return;
+        }
+        assertKept();
+        NotificationManager manager=getSystemService(NotificationManager.class);
+        int flags=Notification.FLAG_FOREGROUND_SERVICE | Notification.FLAG_ONGOING_EVENT;
+        if ((notice.flags & flags)!=flags || notice.contentIntent==null ||
+                !notice.contentIntent.isImmutable() || !notice.contentIntent.isActivity() ||
+                manager.getNotificationChannel(GameKeepAlive.CHANNEL).getImportance()!=NotificationManager.IMPORTANCE_LOW ||
+                !notice.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("게임 세션"))
+            throw new AssertionError("invalid foreground notification");
+        tapped=true;
+        try { notice.contentIntent.send(); }
+        catch (PendingIntent.CanceledException ex) { throw new AssertionError(ex); }
+    }
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (GameKeepAlive.isReturn(intent)) {
+            if (!tapped || !owner.isAlive()) throw new AssertionError("lost game");
+            assertKept();
+            Log.i("PauseProbe","PASS: notification returned to the same session");
+        }
+    }
+    private void checkStopped() {
+        if (gameNotice()!=null) {
+            cross.postDelayed(this::checkStopped,100);
+            return;
+        }
+        if (!"off".equals(GameKeepAlive.status(owner))) throw new AssertionError("stale game session");
+        Log.i("PauseProbe","PASS: session notification removed");
+        finish();
+    }
     private void suspendGame() {
         if (paused || isFinishing()) return;
+        if (returns==2) return;
+        assertKept();
         paused=true;
         gate.setBackground(true);
         gate.setBackground(true);
@@ -100,6 +154,8 @@ public final class PauseProbe extends Activity {
     @Override protected void onResume() {
         super.onResume();
         foreground=true;
+        GameKeepAlive.start(this,owner,true,android.R.drawable.ic_media_play);
+        if (!tapped) cross.postDelayed(this::tapNotice,100);
         if (paused) cross.postDelayed(checkReturn,500);
     }
     private final Runnable checkReturn = new Runnable() {
@@ -111,6 +167,7 @@ public final class PauseProbe extends Activity {
                 cross.postDelayed(this,100);
                 return;
             }
+            assertKept();
             if (gate.pendingConfirmation()!=owner) throw new AssertionError("missing stop on return");
             checkState(true);
             if (stops==2) ((GameResumePrompt)cross.getParent()).setGlyph(GameResumePrompt.CROSS);
@@ -156,10 +213,12 @@ public final class PauseProbe extends Activity {
             } catch (InterruptedException e) { throw new AssertionError(e); }
             if (gate.pendingConfirmation()!=null || gate.confirmResume(owner)) throw new AssertionError("stale owner");
             Log.i("PauseProbe","PASS: stopped child cleaned up");
-            finish();
+            GameKeepAlive.stop(this,owner);
+            cross.postDelayed(this::checkStopped,100);
         }
     }
     @Override protected void onDestroy() {
+        GameKeepAlive.stop(this,null);
         unregisterReceiver(screenOff);
         gate.finish(owner);
         if (owner!=null) owner.destroyForcibly();

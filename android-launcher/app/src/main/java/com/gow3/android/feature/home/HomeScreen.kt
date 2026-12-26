@@ -108,6 +108,7 @@ internal fun HomeScreen(
             iniValues["upscaler"] == "gsr2" -> stringResource(R.string.deck_gsr)
             iniValues["port_scaler"] == "sgsr1" -> "SGSR 1"
             iniValues["port_scaler"] == "fsr1" -> "FSR 1"
+            iniValues["port_scaler"] == "npu15" -> "NPU 1.5×"
             iniValues["port_scaler"] == "fsr41" -> "FSR 4.1 Lite"
             else -> null
         } else null,
@@ -158,7 +159,7 @@ internal fun HomeScreen(
                             }
                             if (isBionic) FrameGenerationCard(enabled = enabled,
                                 automatic = iniValues["renderer_policy"] != "classic",
-                                liteSelected = iniValues["port_scaler"] == "fsr41" && GpuDriverManager.hasLitePack(context))
+                                liteSelected = iniValues["port_scaler"] in listOf("fsr41", "npu15") && GpuDriverManager.hasLitePack(context))
                         }
                         Panel.EXTRAS -> {
                             HomeAction(R.string.home_mods_action,R.drawable.ic_tune) { act { popup = HomePopupKind.MODS } }

@@ -496,6 +496,9 @@
     <string name="port_scaling_title">Upscaling and filters</string>
     <string name="port_scaling_hint">Restart with Sync2 to upscale up to 540p to 720p, or 720p and 900p to 1080p. The Korean edition checks 540p, 720p and 900p and uses native resolution if verification fails.</string>
     <string name="lite_unavailable">FSR 4.1 Lite unavailable · Detected chip %1$s\nRequires Android 13 or newer, Snapdragon 8 Elite (SM8750), the Adreno runtime and a Lite-enabled build.</string>
+    <string name="npu_setup">Set up NPU 1.5× and FSR 4.1 Lite</string>
+    <string name="npu_spatial_name">NPU 1.5× · 720p → 1080p (experimental)</string>
+    <string name="npu_spatial_hint">Selects 720p. Use Auto and frame generation off or 2×. Apply and restart. N15 means an NPU result was used. G1 means GSR 1. Other resolutions switch to GSR 1.</string>
     <string name="lite_v79_name">FSR 4.1 Lite · NPU first</string>
     <string name="lite_v79_hint">Use Auto, 540p, 720p or 900p with frame generation off or at 2×. Apply and restart. F4H means the frame used an NPU result.</string>
     <string name="lite_power_save">Save power if NPU is unavailable</string>
@@ -517,7 +520,7 @@
     <string name="lite_downloading">Downloading QNN…</string>
     <string name="lite_net_bad">Could not prepare QNN. Check the connection and storage or import the QNN 2.52.0 AAR manually.</string>
     <string name="lite_thanks">Thanks to AMD, Vela, Winlator-NeuralScale, GameNative, BananaNative, the Asterwake developers and pellaaa93 for bringing FSR 4.1 Lite to Android.</string>
-    <string name="lite_ready">Files verified. Select FSR 4.1 Lite and save your settings.</string>
+    <string name="lite_ready">Files verified. Select NPU 1.5× or FSR 4.1 Lite and apply.</string>
     <string name="lite_bad">Check the QNN 2.52.0 AAR version and free space.</string>
     <string name="resume_game_hint">Resume Game</string>
     <string name="resume_game_button">Resume</string>

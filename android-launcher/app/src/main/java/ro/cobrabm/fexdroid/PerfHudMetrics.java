@@ -128,6 +128,13 @@ final class PerfHudMetrics {
                         } catch (NumberFormatException ignored) {}
                         break;
                     case "error": case "off": status="Lite off"; break;
+                    case "spatial":
+                        try {
+                            long us=Long.parseLong(words[2]),used=Long.parseLong(words[4]);
+                            if (used>0 && used<=Long.parseLong(words[5]) && us>=0 && us<=1000000)
+                                status=String.format(java.util.Locale.ROOT,"NPU 1.5× %.1f ms",us/1000.0);
+                        } catch (NumberFormatException ignored) {}
+                        break;
                     case "npu":
                         try {
                             long us=Long.parseLong(words[2]);
@@ -146,6 +153,10 @@ final class PerfHudMetrics {
             long age=now-liteAt;
             String label=lite;
             String actual=video;
+            if (actual.endsWith("NPU 1.5×"))
+                return age>=0 && age<=4500 && label.startsWith("NPU 1.5× ") ?
+                    actual+label.substring("NPU 1.5×".length()) : actual;
+            if (label.startsWith("NPU 1.5× ")) return actual;
             // PORT_VIDEO knows which pass drew the frame. Ignore stale Lite samples on a fallback.
             if (actual.endsWith("SGSR1") || actual.endsWith("GSR2") || actual.endsWith("FSR1")) return actual;
             return age<0 || age>4500 || label.isEmpty() ? actual : actual+" "+label;
@@ -160,6 +171,7 @@ final class PerfHudMetrics {
             if (detail.endsWith("SGSR1")) return fps+" G1";
             if (detail.endsWith("FSR1")) return fps+" F1";
             if (detail.endsWith("GSR2")) return fps+" G2";
+            if (detail.contains("NPU 1.5×")) return fps+" N15";
             if (detail.contains("Lite GPU")) return fps+" F4G";
             if (detail.endsWith("Lite …")) return fps+" F4…";
             if (detail.endsWith("Lite off")) return fps+" F4–";
@@ -167,13 +179,17 @@ final class PerfHudMetrics {
             return fps;
         }
         private static final java.util.regex.Pattern VIDEO = java.util.regex.Pattern.compile(
-            "PORT_VIDEO ([1-9][0-9]{1,3})x([1-9][0-9]{1,3}) ([1-9][0-9]{1,3})x([1-9][0-9]{1,3}) (off|fsr1|sgsr1|fsr41|gsr2)");
+            "PORT_VIDEO ([1-9][0-9]{1,3})x([1-9][0-9]{1,3}) ([1-9][0-9]{1,3})x([1-9][0-9]{1,3}) (off|fsr1|sgsr1|fsr41|gsr2|npu15)");
         void videoLine(String line) {
             java.util.regex.Matcher m=VIDEO.matcher(line);
             if (!m.matches()) { video=""; return; }
             String source=m.group(2)+"p";
             if ("gsr2".equals(m.group(5))) {
                 video=source+" GSR2";
+                return;
+            }
+            if ("npu15".equals(m.group(5))) {
+                video=source+"→"+m.group(4)+"p NPU 1.5×";
                 return;
             }
             if ("fsr41".equals(m.group(5))) {

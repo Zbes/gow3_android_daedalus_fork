@@ -30,6 +30,12 @@ final class UsbAndHudTest {
         assert PerfHudMetrics.EngineTime.read(new java.io.BufferedReader(
             new java.io.StringReader("pos: 0\nkgsl-memory: 1024\n")))==null;
         var timing = new PerfHudMetrics.GpuTime();
+        timing.videoLine("PORT_VIDEO 1280x720 1920x1080 sgsr1");
+        timing.liteLine("PORT_LITE spatial 2561 0 4 6 polyphase_3_2",300);
+        assert timing.rateLabel("60",301,true).equals("60 G1");
+        timing.videoLine("PORT_VIDEO 1280x720 1920x1080 npu15");
+        assert timing.rateLabel("60",302,true).equals("60 N15");
+        assert timing.videoText(303).equals("720p→1080p NPU 1.5× 2.6 ms");
         timing.videoLine("PORT_VIDEO 1280x720 1920x1080 fsr41");
         assert !timing.videoText(500).contains("HTP");
         timing.liteLine("PORT_LITE loading 0 0 0 0",500);

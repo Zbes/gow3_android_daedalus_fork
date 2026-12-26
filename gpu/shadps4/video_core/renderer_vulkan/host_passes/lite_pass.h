@@ -16,6 +16,7 @@ public:
     struct Result {
         vk::ImageView view{};
         bool used_npu{};
+        bool spatial{};
     };
 
     static std::unique_ptr<LitePass> Create(const Instance& instance, vk::Extent2D target,

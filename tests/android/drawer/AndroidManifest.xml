@@ -2,10 +2,22 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ro.cobrabm.drawerfixture">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="34" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application android:label="Drawer input fixture"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name="ro.cobrabm.fexdroid.DrawerProbe" android:exported="true" />
         <activity android:name="ro.cobrabm.fexdroid.PauseProbe" android:exported="true"
             android:launchMode="singleTask" android:excludeFromRecents="true" />
+        <service
+            android:name="ro.cobrabm.fexdroid.GameKeepAlive"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="true">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keep an active game session in memory across screen lock and app switches until the player exits the game." />
+        </service>
     </application>
 </manifest>

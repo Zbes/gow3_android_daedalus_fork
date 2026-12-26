@@ -55,17 +55,40 @@ def android_qnn(source):
             raise ValueError(f"Unrecognized QNN source near {before[:54]}")
         source = source.replace(before, after)
 
-    patch("void *lib_cdsp, *lib_sys, *lib_htp, *lib_prep;", r'''void *lib_cdsp, *lib_sys, *lib_htp, *lib_prep, *lib_stub;''')
-    patch("    if (!rt->lib_cdsp) return;", r'''    if (!rt->lib_cdsp) {
+    patch('#include "fsr4_qnn.h"', r'''#include "fsr4_qnn.h"
+#include "port_qnn.h"
+#include "../port_npu/port_spatial.h"''')
+    patch("void *lib_cdsp, *lib_sys, *lib_htp, *lib_prep;",
+          "void *lib_cdsp, *lib_sys, *lib_htp, *lib_prep, *lib_stub;")
+    patch("    (void)dir;\n    return dlopen(soname, flags);", r'''    char path[640];
+    if (!port_qnn_path(path, sizeof path, dir, soname)) {
+        fprintf(stderr, "PORT_QNN invalid_pack_layout\n");
+        return NULL;
+    }
+    void *lib = dlopen(path, flags);
+    if (!lib) fprintf(stderr, "PORT_QNN load_failed=%s\n", soname);
+    return lib;''')
+
+    # FastRPC request IDs are scoped to the API. Ask the optional public
+    # session API before any buffer allocation can open a cDSP session.
+    patch("typedef int (*pfn_remote_handle_control)(uint32_t req, void *data, uint32_t len);", "")
+    patch(r'''    if (!rt->lib_cdsp) return;
+    pfn_remote_handle_control ctl = (pfn_remote_handle_control)dlsym(rt->lib_cdsp, "remote_handle_control");
+    if (!ctl) return;
+    struct { uint32_t domain; uint32_t enable; } req = {3u, 1u};
+    int rc = ctl(4u, &req, (uint32_t)sizeof req);
+    if (rc != 0) F4_LOGW("remote_handle_control unsigned PD returned %d (continuing)", rc);''',
+          r'''    if (!rt->lib_cdsp) {
         fprintf(stderr, "PORT_QNN public_cdsprpc=unavailable\n");
         return;
-    }''')
-    patch("    if (!ctl) return;", r'''    if (!ctl) {
-        fprintf(stderr, "PORT_QNN public_cdsprpc=loaded control=unavailable\n");
+    }
+    PortSessionControl ctl = (PortSessionControl)dlsym(rt->lib_cdsp, "remote_session_control");
+    if (!ctl) {
+        fprintf(stderr, "PORT_QNN public_cdsprpc=loaded session_control=unavailable\n");
         return;
-    }''')
-    patch("    if (rc != 0) F4_LOGW(\"remote_handle_control", r'''    fprintf(stderr, "PORT_QNN public_cdsprpc=loaded control=%d\n", rc);
-    if (rc != 0) F4_LOGW("remote_handle_control''')
+    }
+    int rc = port_qnn_session(ctl);
+    fprintf(stderr, "PORT_QNN public_cdsprpc=loaded session_control=%d\n", rc);''')
     patch("    F4_LOGE(\"QNN[%u]: %s\", level, msg);", r'''    // Capture a bounded set of SDK warnings. Omit paths and control chars.
     static unsigned reports;
     if (__atomic_fetch_add(&reports, 1u, __ATOMIC_RELAXED) < 16u) {
@@ -76,22 +99,93 @@ def android_qnn(source):
         fprintf(stderr, "PORT_QNN sdk=%u %.240s\n", level, msg);
     }
     F4_LOGE("QNN[%u]: %s", level, msg);''')
-    patch("    if (rt->lib_htp) dlclose(rt->lib_htp);", r'''    if (rt->lib_htp) dlclose(rt->lib_htp);
+    patch(r'''    if (rt->lib_prep) dlclose(rt->lib_prep);
+    if (rt->lib_htp) dlclose(rt->lib_htp);''', r'''    if (rt->lib_htp) dlclose(rt->lib_htp);
+    if (rt->lib_prep) dlclose(rt->lib_prep);
     if (rt->lib_stub) dlclose(rt->lib_stub);''')
-    patch("    QnnHtpDevice_CustomConfig_t pd_cfg;", r'''    // Resolve the staged V79 host stub in the same linker namespace as QNN.
-    // Allow QNN's own resolver to continue if the optional preload failed.
-    g_rt.lib_stub = dlopen_qnn_lib_flags(fsr4_dir, "libQnnHtpV79Stub.so", RTLD_NOW | RTLD_LOCAL);
+    patch("static int rt_acquire_locked(const char *fsr4_dir, const char *power_mode)",
+          "static int rt_acquire_locked(const char *fsr4_dir, const char *power_mode, int cold)")
+    patch('    g_rt.lib_htp = dlopen_qnn_lib(fsr4_dir, "libQnnHtp.so");', r'''    // Have the V79 stub in the same namespace before initializing the HTP
+    // backend. A warm cache can skip mapping the large graph compiler. The
+    // compile path still loads it on demand if a cached graph was rejected.
+    g_rt.lib_stub = dlopen_qnn_lib(fsr4_dir, "libQnnHtpV79Stub.so");
+    if (cold)
+        g_rt.lib_prep = dlopen_qnn_lib_flags(fsr4_dir, "libQnnHtpPrepare.so", RTLD_NOW | RTLD_GLOBAL);
     char skel[640];
     snprintf(skel, sizeof skel, "%s/adsp/libQnnHtpV79Skel.so", fsr4_dir);
-    fprintf(stderr, "PORT_QNN v79_stub=%d skel_readable=%d\n",
-            g_rt.lib_stub != NULL, access(skel, R_OK) == 0);
-    QnnHtpDevice_CustomConfig_t pd_cfg;''')
+    fprintf(stderr, "PORT_QNN v79_stub=%d skel_readable=%d cold=%d prepare=%d\n",
+            g_rt.lib_stub != NULL, access(skel, R_OK) == 0, cold, g_rt.lib_prep != NULL);
+    g_rt.lib_htp = dlopen_qnn_lib(fsr4_dir, "libQnnHtp.so");''')
+    patch("{ g_rt.Q = &qlist[i]->v2_36; break; }", r'''{
+            Qnn_ApiVersion_t v = qlist[i]->apiVersion;
+            fprintf(stderr, "PORT_QNN provider=%u core=%u.%u backend=%u.%u\n",
+                    qlist[i]->backendId, v.coreApiVersion.major, v.coreApiVersion.minor,
+                    v.backendApiVersion.major, v.backendApiVersion.minor);
+            g_rt.Q = &qlist[i]->v2_36;
+            break;
+        }''')
     patch("    Qnn_ErrorHandle_t de = g_rt.Q->deviceCreate(g_rt.logger, dev_cfgs, &g_rt.device);", r'''    Qnn_ErrorHandle_t de = g_rt.Q->deviceCreate(g_rt.logger, dev_cfgs, &g_rt.device);
     fprintf(stderr, "PORT_QNN device_profile=v79 rc=0x%llx handle=%d\n",
             (unsigned long long)de, g_rt.device != NULL);''')
     patch("        de = g_rt.Q->deviceCreate(g_rt.logger, NULL, &g_rt.device);", r'''        de = g_rt.Q->deviceCreate(g_rt.logger, NULL, &g_rt.device);
         fprintf(stderr, "PORT_QNN device_profile=default rc=0x%llx handle=%d\n",
                 (unsigned long long)de, g_rt.device != NULL);''')
+    patch('    uint8_t *wpk = read_bin_file(wpk_path, &wpk_sz);', r'''    uint8_t *wpk = NULL;
+    if (!strcmp(wpack_rel, "@port_spatial")) {
+        const uint8_t *built_in = port_spatial_wpack(&wpk_sz);
+        if (built_in && wpk_sz) {
+            wpk = (uint8_t *)malloc(wpk_sz);
+            if (wpk) memcpy(wpk, built_in, wpk_sz);
+        }
+    } else {
+        wpk = read_bin_file(wpk_path, &wpk_sz);
+    }''')
+    patch("wl_fsr4_qnn *wl_fsr4_qnn_init_wpack_layout(",
+          '#include "port_qnn_graph.inc"\n\nwl_fsr4_qnn *wl_fsr4_qnn_init_wpack_layout(')
+    patch(r'''    if (!qnn_ahb_alloc(&q->buf, total_ahb_bytes, q->dline)) {
+        free(wpk);
+        wl_fsr4_qnn_free(q);
+        return NULL;
+    }
+
+    pthread_mutex_lock(&g_rt_mu);
+    int acq_ok = rt_acquire_locked(fsr4_dir, power_mode);
+    if (!acq_ok) {''', r'''    char cache_path[640];
+    snprintf(cache_path, sizeof cache_path, "%s/%s", fsr4_dir, cache_rel);
+    int cold = access(cache_path, R_OK) != 0;
+    pthread_mutex_lock(&g_rt_mu);
+    q->has_rt = rt_acquire_locked(fsr4_dir, power_mode, cold);
+    if (!q->has_rt || !qnn_ahb_alloc(&q->buf, total_ahb_bytes, q->dline)) {''')
+    patch("    q->has_rt = 1;\n\n", "")
+    patch("    wl_fsr4_qnn *q = (wl_fsr4_qnn *)calloc(1, sizeof *q);", r'''    if (!port_qnn_layout(total_ahb_bytes, in_offs, out_offs,
+                         hdr.in_h, hdr.in_w, hdr.in_c, hdr.out_h, hdr.out_w, hdr.out_c)) {
+        set_qnn_err("qnn_layout");
+        free(wpk);
+        return NULL;
+    }
+    wl_fsr4_qnn *q = (wl_fsr4_qnn *)calloc(1, sizeof *q);''')
+    patch(r'''    if (!ok) {
+        if (compile_wpack_to_cache_locked(q->dir, wpk, wpk_sz, cache_rel, graph_name)) {
+            ok = graph_load_locked(&q->graph, q->dir, cache_rel, &q->buf, 2, in_offs, out_offs, &hdr);
+        }
+    }
+    pthread_mutex_unlock(&g_rt_mu);''', r'''    int compiled = !ok;
+    if (!ok && compile_wpack_to_cache_locked(q->dir, wpk, wpk_sz, cache_rel, graph_name)) {
+        ok = graph_load_locked(&q->graph, q->dir, cache_rel, &q->buf, 2, in_offs, out_offs, &hdr);
+    }
+    if (ok)
+        ok = port_test_graph_locked(q, cache_rel, graph_name, in_offs, out_offs, &hdr);
+    fprintf(stderr, "PORT_QNN graph=%s source=%s result=%s\n",
+            graph_name ? graph_name : "lite", compiled ? "compile" : "cache",
+            ok ? "ready" : g_qnn_last_err);
+    pthread_mutex_unlock(&g_rt_mu);''')
+    patch("    int has_rt;", "    int has_rt, reported;")
+    patch("    double dt = t1 - t0;", r'''    double dt = t1 - t0;
+    if (qe != QNN_SUCCESS_CODE || !q->reported) {
+        fprintf(stderr, "PORT_QNN live_slot=%d shared=%d rc=0x%llx ms=%.2f\n",
+                slot, zero_copy, (unsigned long long)qe, dt);
+        q->reported = 1;
+    }''')
     return source
 
 
@@ -103,11 +197,41 @@ def main():
     files["vka_ndsr_fsr4in.h"] = pinned_file(checkout, "vka_ndsr_fsr4in.h")
     files["fsr412_lite.c"] = nonblocking_dispatch(files["fsr412_lite.c"])
     files["fsr4_qnn.c"] = android_qnn(files["fsr4_qnn.c"])
+    for name in ("port_qnn.h", "port_qnn_graph.inc"):
+        files[name] = Path(__file__).with_name(name).read_text(encoding="utf-8")
+    # The symmetric slot size is dictated by the output. Copy only the
+    # active input tensor when the driver needs the staging path.
+    unit = files["fsr412_lite.c"]
+    for anchor in ("off_in, c->layout.plane);", "off_in, c->layout.plane,"):
+        if unit.count(anchor) != 1:
+            raise ValueError("Unexpected HTP transport")
+        unit = unit.replace(anchor, anchor.replace("c->layout.plane",
+            "c->layout.w == 0 ? 1280u * 720u * 4u : c->layout.plane"))
+    files["fsr412_lite.c"] = unit
+
+    # Keep the local spatial filter separate from all external model files.
+    sr = DEST.parent / "port_npu"
+    files["fsr412_lite.c"] += "\n" + (sr / "spatial.inc").read_text(encoding="utf-8")
+    files["fsr412_lite.h"] += "\n" + (sr / "spatial_api.inc").read_text(encoding="utf-8")
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        binary = Path(tmp) / "spatial.spv"
+        subprocess.run(["glslangValidator", "-V", "--target-env", "vulkan1.1",
+                        str(sr / "spatial.comp"), "-o", str(binary)], check=True)
+        subprocess.run(["spirv-val", "--target-env", "vulkan1.1", str(binary)], check=True)
+        data = binary.read_bytes()
+        assert data[:4] == b"\x03\x02\x23\x07" and len(data) % 4 == 0
+        words = [f"0x{int.from_bytes(data[i:i+4], 'little'):08x}" for i in range(0,len(data),4)]
+        files["port_sr_shader.h"] = ("#pragma once\nstatic const uint32_t port_sr_shader[] = {\n" +
+                                     ",\n".join(words) + "\n};\n")
+
     shader = files["vka_ndsr_fsr4in.h"]
     if "uint32_t vka_ndsr_fsr4in[]" not in shader or "0x07230203" not in shader:
         raise ValueError("Missing conversion shader")
     for name, source in files.items():
         for dependency in re.findall(r'^\s*#include\s+"([^"]+)"', source, re.M):
+            if name == "fsr4_qnn.c" and dependency == "../port_npu/port_spatial.h":
+                continue  # In-tree analytical kernel, not a dependency of the pinned source.
             if dependency not in files:
                 raise ValueError(f"{name} references unstaged header {dependency}")
     DEST.mkdir(parents=True, exist_ok=True)

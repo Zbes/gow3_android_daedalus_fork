@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Two dispatches per frame at most. Pack only the new input and unpack
+// only a validated, completed HTP output. No readback to the render thread.
+#version 450
+layout(local_size_x=8, local_size_y=8) in;
+layout(binding=0) uniform sampler2D src;
+layout(binding=1, rgba16f) uniform writeonly image2D dst;
+layout(binding=2, std430) buffer Tensor { uint pixels[]; };
+layout(push_constant) uniform Controls { uint unpackResult; uint decode; uint offset; } pc;
+
+vec3 edgeSample(ivec2 pos) {
+    ivec2 xy = clamp(pos, ivec2(0), ivec2(1279,719));
+    return unpackUnorm4x8(pixels[xy.y*1280 + xy.x]).rgb;
+}
+
+void main() {
+    ivec2 xy = ivec2(gl_GlobalInvocationID.xy);
+    if (pc.unpackResult == 0u) {
+        if (any(greaterThanEqual(xy, ivec2(1280,720)))) return;
+        vec3 rgb = clamp(texelFetch(src,xy,0).rgb,0.0,1.0);
+        if (pc.decode != 0u)
+            rgb = mix(rgb/12.92, pow((rgb+0.055)/1.055,vec3(2.4)), greaterThanEqual(rgb,vec3(0.04045)));
+        // Gamma 2 encoding keeps shadow detail in an unsigned 8-bit tensor.
+        pixels[xy.y*1280 + xy.x] = packUnorm4x8(vec4(sqrt(rgb),1.0));
+        return;
+    }
+    if (any(greaterThanEqual(xy, ivec2(1920,1080)))) return;
+    ivec2 blockXY = xy / 3;
+    ivec2 phase = xy % 3;
+    uint pixel = uint((blockXY.y*640 + blockXY.x)*9 + phase.y*3 + phase.x);
+    vec3 c = unpackUnorm4x8(pixels[pc.offset + pixel]).rgb;
+    // Clamp at the border instead of reading the convolution's zero padding.
+    // Read the exact paired input, never the following frame.
+    if (blockXY.x == 0 || blockXY.y == 0 || blockXY.x == 639 || blockXY.y == 359) {
+        vec2 p = (vec2(xy)+0.5)*(2.0/3.0)-0.5;
+        ivec2 i = ivec2(floor(p));
+        vec2 t = fract(p);
+        c = mix(mix(edgeSample(i),edgeSample(i+ivec2(1,0)),t.x),
+                mix(edgeSample(i+ivec2(0,1)),edgeSample(i+ivec2(1,1)),t.x),t.y);
+    }
+    imageStore(dst,xy,vec4(c*c,1.0));
+}

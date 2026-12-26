@@ -327,7 +327,11 @@ if [ "${GOW3_PORT_SCALER:-off}" = fsr41 ]; then
         esac
         if [ -r /vendor/lib64/libcdsprpc.so ]; then rpc=1; else rpc=0; fi
         echo "PORT_QNN vendor_cdsprpc_readable=$rpc fallback=${GOW3_PORT_LITE_FALLBACK:-gpu}"
-        echo "PORT_LITE loading 0 0 0 0 sm8750-v79"
+        if [ "${GOW3_PORT_NPU_SPATIAL:-0}" = 1 ]; then
+            echo "PORT_SR loading 1280x720 1920x1080 sm8750-v79"
+        else
+            echo "PORT_LITE loading 0 0 0 0 sm8750-v79"
+        fi
     else
         export GOW3_PORT_SCALER=off GOW3_PORT_OUTPUT=
         echo "PORT_LITE off 0 0 0 0 requires-sync2-v79-pack-and-fg-at-most-2x"

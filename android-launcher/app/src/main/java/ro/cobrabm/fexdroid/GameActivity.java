@@ -156,6 +156,13 @@ public final class GameActivity extends Activity {
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        // A notification may return to an existing game via onNewIntent only.
+        // A tap racing a process death must never start a new game.
+        if (GameKeepAlive.isReturn(getIntent())) {
+            destroyed=true;
+            finish();
+            return;
+        }
         android.content.IntentFilter off = new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOff, off, android.content.Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(screenOff, off);
@@ -654,7 +661,7 @@ public final class GameActivity extends Activity {
     private void chooseFrameGeneration() {
         boolean sync2=rendererLabel==R.string.renderer_enhanced;
         boolean zeroAvailable=sync2 && GpuDriverManager.hasZeroFg(this);
-        boolean liteSelected=sync2 && "fsr41".equals(setting("port_scaler")) &&
+        boolean liteSelected=sync2 && ("fsr41".equals(setting("port_scaler")) || "npu15".equals(setting("port_scaler"))) &&
             GpuDriverManager.hasLitePack(this);
         new FrameGenDialog(this,new File(BASE),zeroAvailable,liteSelected,this::refreshDrawer).show();
     }
@@ -755,6 +762,7 @@ public final class GameActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
         if (focus) {
+            protectGame();
             immersive();
             prepareGameReturn();
             updateRumble();
@@ -880,12 +888,19 @@ public final class GameActivity extends Activity {
         android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
         return power == null || power.isInteractive();
     }
+    private void protectGame() {
+        Process owner=game;
+        if (owner==null || destroyed || displayOnly || !resumed || !screenInteractive() || !bionicRuntime()) return;
+        GameKeepAlive.start(this,owner,"ko".equals(UiText.locale(this).getLanguage()),R.drawable.ic_gamepad);
+    }
+
     private void pauseGameplay() {
         // Only the Bionic shell supplies the validated PID marker. A transient
         // focus loss (permission dialog, notification shade) is not a stop.
         if (destroyed || displayOnly || !bionicRuntime()) return;
         if (!waitingForReturn) {
             waitingForReturn=true;
+            if (game!=null) recordEvent("suspend keepAlive="+GameKeepAlive.status(game));
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             pad.setResumeGate(this::confirmReturn);
             controllerOverlay.release();
@@ -944,7 +959,7 @@ public final class GameActivity extends Activity {
             pad.setResumeGate(this::confirmReturn);
             return;
         }
-        recordEvent(suspension.resumeReport());
+        recordEvent(suspension.resumeReport()+" keepAlive="+GameKeepAlive.status(game));
         finishGameReturn();
     }
 
@@ -990,6 +1005,7 @@ public final class GameActivity extends Activity {
     }
     @Override protected void onResume() {
         super.onResume(); resumed=true; hudStamp=Long.MIN_VALUE;
+        protectGame();
         if (waitingForReturn) prepareGameReturn();
         else restoreGameOutputs();
         updateRumble();
@@ -1025,11 +1041,12 @@ public final class GameActivity extends Activity {
                     if (state.exists() && !state.delete()) throw new IOException(getString(R.string.settings_save_failed));
                 }
                 String chosen="gsr2".equals(setting("upscaler")) ? "gsr2" : setting("port_scaler");
-                if (!"sgsr1".equals(chosen) && !"fsr1".equals(chosen) && !"fsr41".equals(chosen) &&
+                if (!"npu15".equals(chosen) && !"sgsr1".equals(chosen) && !"fsr1".equals(chosen) && !"fsr41".equals(chosen) &&
                         !"gsr2".equals(chosen)) chosen="off";
                 env.put("GOW3_UI_SCALER",chosen);
-                if (automatic && "fsr41".equals(chosen) && GpuDriverManager.hasLitePack(this)) {
-                    env.put("GOW3_PORT_LITE_FALLBACK","gpu".equals(setting("port_lite_fallback")) ? "gpu" : "sgsr1");
+                boolean spatialNpu="npu15".equals(chosen);
+                if (automatic && (spatialNpu || "fsr41".equals(chosen)) && GpuDriverManager.hasLitePack(this)) {
+                    env.put("GOW3_PORT_LITE_FALLBACK",!spatialNpu && "gpu".equals(setting("port_lite_fallback")) ? "gpu" : "sgsr1");
                     if (storage.enabledMultiplier()<=2) env.put("GOW3_PORT_LITE_ELIGIBLE","1");
                     else runOnUiThread(() -> {
                         if (!destroyed) android.widget.Toast.makeText(this,R.string.lite_v79_conflict,
@@ -1631,9 +1648,12 @@ public final class GameActivity extends Activity {
                     "game")
                 : process(ROOT+"/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1",
                     ROOT+"/bin/sh",BASE+"/run-gow3.sh","game");
-            suspension.begin(launched);
-            game=launched;
+            synchronized (suspension) {
+                suspension.begin(launched);
+                game=launched;
+            }
             if (destroyed) { stopGame(); return; }
+            main.post(this::protectGame);
             koreanPatchMenu=false;
             final PerfHudMetrics.GpuTime gpuTime = new PerfHudMetrics.GpuTime();
             final PerfHudOverlay hud = perfHud;
@@ -1703,7 +1723,11 @@ public final class GameActivity extends Activity {
                                 // The primary android-game.log already contains the exit status.
                             }
                         }
-                        game=null;
+                        // A restart may have completed while the diagnostics were written.
+                        synchronized (suspension) {
+                            if (game!=launched) return;
+                            game=null;
+                        }
                         main.post(() -> { if (game==null && rumble!=null) rumble.cancel(); });
                         // run-gow3.sh exits 4 when Vulkan/Turnip cannot initialize: the driver
                         // failure must not be reported as validated texture integrity.
@@ -1733,7 +1757,17 @@ public final class GameActivity extends Activity {
                     // A restart (settings, cheats) kills this process on purpose: its reader is
                     // interrupted then, after the next game started. Only the current game's errors show.
                     if (!destroyed && game==launched) error(ex.toString());
+                    // If log I/O failed while the shell was still running, keep
+                    // watching its lifetime without polling or another thread.
+                    try {
+                        launched.waitFor();
+                        synchronized (suspension) {
+                            suspension.finish(launched);
+                            if (game==launched) game=null;
+                        }
+                    } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
                 } finally {
+                    main.post(() -> GameKeepAlive.stop(this,launched));
                     if (hud != null) hud.finishGameTiming(gpuTime);
                 }
             },"God of War III-log"); log.setDaemon(true); log.start();
@@ -1745,12 +1779,19 @@ public final class GameActivity extends Activity {
         main.post(() -> { if (!destroyed) { status.setText(UiText.get(this, message)); status.setVisibility(View.VISIBLE); } });
     }
     private void stopGame() {
-        Process p=game; game=null;
-        suspension.finish(p);
+        Process p;
+        synchronized (suspension) {
+            p=game;
+            game=null;
+            suspension.finish(p);
+        }
+        if (p!=null) runOnUiThread(() -> GameKeepAlive.stop(this,p));
         if (perfHud != null) perfHud.setGameTiming(null);
         if (p!=null) { p.destroyForcibly(); try { p.waitFor(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
     }
     @Override protected void onDestroy() {
+        if (destroyed) { super.onDestroy(); return; } // stale notification tap
+        GameKeepAlive.stop(this,null);
         unregisterReceiver(screenOff);
         if(saveList!=null)saveList.release();
         destroyed=true; main.removeCallbacks(framePoll); main.removeCallbacks(hudConfigPoll); updateRumble(); if (perfHud!=null) perfHud.release();

@@ -456,6 +456,9 @@
     <string name="port_scaling_title">화면 확대 및 필터</string>
     <string name="port_scaling_hint">Sync2에서 게임을 다시 시작하면 540p 이하는 720p로, 720p와 900p는 1080p로 확대합니다. 한국판은 540p·720p·900p를 검증해 적용하며, 검증에 실패하면 원본으로 실행합니다.</string>
     <string name="lite_unavailable">FSR 4.1 Lite 사용 불가 · 감지된 칩셋 %1$s\nAndroid 13 이상, Snapdragon 8 Elite(SM8750), Adreno 런타임 및 Lite 지원 빌드가 필요합니다.</string>
+    <string name="npu_setup">NPU 1.5× 및 FSR 4.1 Lite 준비</string>
+    <string name="npu_spatial_name">NPU 1.5× · 720p → 1080p (실험)</string>
+    <string name="npu_spatial_hint">선택하면 내부 해상도가 720p로 바뀝니다. 자동 렌더러에서 프레임 생성 끄기 또는 2배로 설정하고 적용 후 재시작하세요. N15는 NPU 결과 사용, G1은 GSR 1입니다. 다른 해상도를 고르면 GSR 1으로 전환됩니다.</string>
     <string name="lite_v79_name">FSR 4.1 Lite · NPU 우선</string>
     <string name="lite_v79_hint">자동 렌더러, 540p·720p·900p, 프레임 생성 끄기 또는 2배에서 지원합니다. 적용 후 게임을 재시작하세요. HUD에 F4H가 표시되면 NPU 결과를 사용 중입니다.</string>
     <string name="lite_power_save">NPU 사용 불가 시 절전</string>
@@ -477,7 +480,7 @@
     <string name="lite_downloading">QNN 다운로드 중…</string>
     <string name="lite_net_bad">QNN을 준비하지 못했습니다. 연결과 저장 공간을 확인하거나 QNN 2.52.0 AAR을 직접 가져오세요.</string>
     <string name="lite_thanks">FSR 4.1 Lite를 안드로이드에서 쓸 수 있도록 기여한 AMD, Vela, Winlator-NeuralScale, GameNative, BananaNative, Asterwake 개발자와 pellaaa93님께 감사드립니다.</string>
-    <string name="lite_ready">파일 확인 완료. FSR 4.1 Lite를 선택한 뒤 설정을 저장하세요.</string>
+    <string name="lite_ready">준비 완료. NPU 1.5× 또는 FSR 4.1 Lite를 선택하고 적용하세요.</string>
     <string name="lite_bad">QNN 2.52.0 AAR 버전과 남은 저장 공간을 확인하세요.</string>
     <string name="resume_game_hint">게임 재개</string>
     <string name="resume_game_button">재개</string>

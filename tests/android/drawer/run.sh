@@ -26,7 +26,7 @@ cleanup() {
 trap cleanup EXIT
 mkdir "$work/classes" "$work/dex"
 javac --release 11 -encoding UTF-8 -classpath "$jar" -d "$work/classes" \
-    "$source_dir/DrawerScrollView.java" "$d/DrawerProbe.java" "$source_dir/GameSuspension.java" "$source_dir/GameResumePrompt.java" "$d/PauseProbe.java"
+    "$source_dir/GameKeepAlive.java" "$source_dir/DrawerScrollView.java" "$d/DrawerProbe.java" "$source_dir/GameSuspension.java" "$source_dir/GameResumePrompt.java" "$d/PauseProbe.java"
 "$bt/d8" --min-api 30 --lib "$jar" --output "$work/dex" "$work/classes"/ro/cobrabm/fexdroid/*.class
 "$bt/aapt2" link -I "$jar" --manifest "$d/AndroidManifest.xml" -o "$work/unsigned.apk"
 zip -qj "$work/unsigned.apk" "$work/dex/classes.dex"
@@ -37,12 +37,13 @@ keytool -genkeypair -keystore "$work/test.p12" -alias fixture -keyalg RSA -keysi
     --out "$work/probe.apk" "$work/aligned.apk"
 "$adb" -e install "$work/probe.apk"
 installed=true
+"$adb" -e shell pm grant "$app" android.permission.POST_NOTIFICATIONS
 "$adb" -e shell am start -W -n "$app/$activity"
 pid="$("$adb" -e shell pidof "$app" | tr -d '\r')"
 test -n "$pid"
 expect() {
     for tick in {1..25}; do
-        "$adb" -e logcat -d --pid="$pid" -s DrawerProbe:I PauseProbe:I GameSuspension:I AndroidRuntime:E > "$work/check.log"
+        "$adb" -e logcat -d --pid="$pid" -s DrawerProbe:I PauseProbe:I GameSuspension:I GameKeepAlive:I AndroidRuntime:E > "$work/check.log"
         if grep -q 'FATAL EXCEPTION' "$work/check.log"; then break; fi
         if grep -Fq "PASS: $1" "$work/check.log"; then return 0; fi
         sleep 1
@@ -57,6 +58,7 @@ pause="$app/ro.cobrabm.fexdroid.PauseProbe"
 "$adb" -e shell am start -W -n "$pause"
 expect 'late attachment'
 expect 'touch, PS and Xbox glyphs'
+expect 'notification returned to the same session'
 capture_prompt() {
     if [[ "${RESUME_PREVIEW:-0}" = 1 ]]; then
         "$adb" -e exec-out screencap -p > "$work/resume-$1.png"
@@ -97,4 +99,5 @@ read -r x y < <(awk '/CrossCenter/ {x=$(NF-1);y=$NF} END {print x,y}' "$work/che
 "$adb" -e shell input tap "$x" "$y"
 expect 'resumed 2 via tap'
 expect 'stopped child cleaned up'
+expect 'session notification removed'
 cat "$work/check.log"
