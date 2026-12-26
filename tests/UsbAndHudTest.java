@@ -115,7 +115,16 @@ final class UsbAndHudTest {
         for (int bad : new int[]{Integer.MIN_VALUE,0,1270000,-2000,Integer.MIN_VALUE+1})
             assert PerfHudMetrics.power(bad,3800,false,false,"USB","CHG").equals("—");
         assert PerfHudMetrics.power(-1000000,0,false,false,"USB","CHG").equals("—");
-        assert PerfHudMetrics.processCpuUsage(100,300,1_000_000_000L,2_000_000_000L,8)==25;
+        long sec=1_000_000_000L;
+        assert "25% · Σ33.3 ms".equals(PerfHudMetrics.gameCpuLine(100,300,sec,2*sec,8,100,60));
+        assert "25% · Σ33.3 ms".equals(PerfHudMetrics.gameCpuLine(0,500,sec,2*sec,8,250,60));
+        assert "25%".equals(PerfHudMetrics.gameCpuLine(0,200,sec,2*sec,8,100,0));
+        assert PerfHudMetrics.gameCpuLine(200,100,sec,2*sec,8,100,60)==null;
+        assert PerfHudMetrics.gameCpuLine(-1,100,sec,2*sec,8,100,60)==null;
+        assert PerfHudMetrics.gameCpuLine(0,100,sec,2*sec,8,0,60)==null;
+        assert PerfHudMetrics.sourceFrames(0,false,null,60,sec)==60;
+        assert PerfHudMetrics.sourceFrames(2,false,null,120,sec)==0;
+        System.out.println("PASS: game CPU usage and summed per-source-frame time, invalid samples omitted");
         System.out.println("PASS: RAM, CPU time, battery temperature, watts, charging, external and missing data");
         PerfHudMetrics.Discharge meter=new PerfHudMetrics.Discharge();
         assert meter.reading(0,true,4000,1200000,0,0,0).equals("≈4.8 W");
@@ -162,6 +171,9 @@ final class UsbAndHudTest {
             java.nio.file.Files.writeString(stats.toPath(),"source_fps=32.9\npresented_fps=65.8\nmultiplier=2\n");
             PerfHudMetrics.FrameRates fg=PerfHudMetrics.FrameRates.read(stats,stats.lastModified()+100);
             assert fg.hud().equals("33→66 L2×") && fg.generated==fg.source;
+            assert PerfHudMetrics.sourceFrames(fg.multiplier,fg.zeroFg,fg,120,sec)==fg.source;
+            assert PerfHudMetrics.sourceFrames(fg.multiplier,!fg.zeroFg,fg,120,sec)==0;
+            assert PerfHudMetrics.sourceFrames(fg.multiplier,fg.zeroFg,fg,120,4*sec)==0;
             assert PerfHudMetrics.FrameRates.read(stats,stats.lastModified()+3501)==null;
             assert fg.matches(2,false) && !fg.matches(2,true);
             String fgSample="source_fps=32.9\npresented_fps=65.8\nmultiplier=2\n";

@@ -304,7 +304,7 @@ public final class GameActivity extends Activity {
         if(bionicRuntime() && !displayOnly) saveList=new SaveListPanel(this,screen,pad,
             new File(BASE),()->{ if(drawerOpen)closeDrawer(); });
         // Upstream-style draggable HUD stays above the controller and below the drawer.
-        perfHud=new PerfHudOverlay(this,pad.latency);
+        perfHud=new PerfHudOverlay(this);
         perfHud.avoidControls(controllerOverlay);
         screen.addView(perfHud,frame(-1,-1,Gravity.CENTER));
         if (bionicRuntime()) {
@@ -344,7 +344,7 @@ public final class GameActivity extends Activity {
         drawer.addView(ConsoleUi.rule(this),new LinearLayout.LayoutParams(-1,dp(1)));
         drawerItems=new LinearLayout(this); drawerItems.setOrientation(LinearLayout.VERTICAL);
         drawerItems.setPadding(dp(12),0,dp(12),dp(12));
-        android.widget.ScrollView drawerScroll=new android.widget.ScrollView(this);
+        DrawerScrollView drawerScroll=new DrawerScrollView(this);
         drawerScroll.setFillViewport(false);
         drawerScroll.addView(drawerItems);
         // Keep the touch and controller hints visible while the list scrolls.

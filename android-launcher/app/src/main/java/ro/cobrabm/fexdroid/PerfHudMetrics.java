@@ -566,17 +566,23 @@ final class PerfHudMetrics {
         return statLine.substring(open + 1, close);
     }
 
-    /**
-     * 游戏进程 CPU 占用（占全部核心的百分比）：Δ(utime+stime)/(USER_HZ·Δwall·cores)。
-     * USER_HZ 在 Android/arm64 内核恒为 100。首帧、回拨或无效输入返回 {@link #INVALID}。
-     */
-    static int processCpuUsage(long prevTicks, long curTicks, long prevNanos, long curNanos, int cores) {
-        if (prevTicks < 0 || curTicks < prevTicks || prevNanos <= 0 || curNanos <= prevNanos || cores <= 0) {
-            return INVALID;
-        }
-        double wallS = (curNanos - prevNanos) / 1e9;
-        double pct = (curTicks - prevTicks) / (wallS * cores);
-        return (int)Math.max(0, Math.min(100, Math.round(pct)));
+    // Account for all game threads. Generated frames consume CPU but are never
+    // counted as game frames. Without a valid FG sample, only display usage.
+    static double sourceFrames(int requested, boolean zero, FrameRates fg, int delta, long nanos) {
+        if (nanos <= 0 || nanos > 3_500_000_000L || delta <= 0) return 0;
+        if (requested < 2) return delta;
+        return fg != null && fg.matches(requested, zero) ? fg.source * (nanos / 1e9) : 0;
+    }
+
+    static String gameCpuLine(long prevTicks, long curTicks, long prevNanos, long curNanos,
+                              int cores, long hz, double frames) {
+        if (prevTicks < 0 || curTicks < prevTicks || prevNanos <= 0 || curNanos <= prevNanos ||
+                cores <= 0 || hz <= 0) return null;
+        double cpuSeconds = (curTicks - prevTicks) / (double) hz;
+        double wallSeconds = (curNanos - prevNanos) / 1e9;
+        long pct = Math.min(100L, Math.round(100.0 * cpuSeconds / (wallSeconds * cores)));
+        if (!(frames > 0) || !Double.isFinite(frames)) return pct + "%";
+        return String.format(Locale.ROOT, "%d%% · Σ%.1f ms", pct, 1000.0 * cpuSeconds / frames);
     }
 
     /** 读一个文本计数文件的首行；路径不存在、权限拒绝或任何 I/O 问题返回 null（降级 N/A）。 */

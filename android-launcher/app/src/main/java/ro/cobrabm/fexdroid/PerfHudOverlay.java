@@ -49,10 +49,9 @@ final class PerfHudOverlay extends View {
     private final Paint pSep = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private final float cornerPx;
     private final String[] captions;
-    private final String[] readings={"—","—","—","—","—","—","—"};
-    private final float[] columns=new float[readings.length];
-    private final InputLatency inputLatency;
-    private volatile int fields=HudFields.DEFAULT;
+    private final String[] readings={"—","—","—","—","—","—"};
+    private final float[] columns=new float[6];
+    private volatile int fields=HudFields.ALL;
     private float scale=1f, graphWidth, space;
     private String compactMemory="—",compactGpu="—",compactFps="—";
     /** 最近一次绘制出的 HUD 矩形（视图坐标系）：触摸命中与拖动夹紧都用它。 */
@@ -70,7 +69,13 @@ final class PerfHudOverlay extends View {
     private volatile boolean running;
     private long lastFrames = -1;      // -1 = 首帧未知，diffFrames 按 0 处理
     private final int cores = Runtime.getRuntime().availableProcessors();
-    // CPU 回退链的各模式状态：/proc/stat → 游戏进程 stat → cpufreq 频率比值
+    private double sourceFrames;
+    private final long ticksPerSecond = clockTicks();
+    private int sampledPid = -1;
+    private static long clockTicks() {
+        try { return android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK); }
+        catch (RuntimeException unavailable) { return -1; }
+    }
     private long[] prevCpuSys;
     private long prevGameTicks = -1, prevGameNanos;
     private int gamePid = -1, gamePidScanCooldown;
@@ -108,16 +113,15 @@ final class PerfHudOverlay extends View {
 
     private final Context context;
 
-    PerfHudOverlay(Context context, InputLatency inputLatency) {
+    PerfHudOverlay(Context context) {
         super(context);
-        this.inputLatency=inputLatency;
         this.context = context;
         memory=context.getSystemService(ActivityManager.class);
         battery=context.getSystemService(BatteryManager.class);
         marginPx=MARGIN_DP*density;
         cornerPx=7*density;
         captions=new String[]{"FPS","CPU","GPU","RAM",context.getString(R.string.hud_battery),
-            context.getString(R.string.hud_power),"INPUT"};
+            context.getString(R.string.hud_power)};
         Typeface medium=Typeface.create("sans-serif-medium",Typeface.NORMAL);
         number.setTextSize(17*density);
         number.setTypeface(medium);
@@ -148,14 +152,8 @@ final class PerfHudOverlay extends View {
             release();
         } else {
             running = true;
-            syncInputTiming();
             if (sampler == null) startSampling();
         }
-    }
-
-    private void syncInputTiming() {
-        inputLatency.setEnabled(running && HudFields.selected(fields,HudFields.INPUT));
-        if (!inputLatency.enabled()) readings[6]="—";
     }
 
     private void startSampling() {
@@ -175,7 +173,6 @@ final class PerfHudOverlay extends View {
     /** 停止采样并退出采样线程；Activity 销毁时必须调用（spec「退出游戏停止采样」）。 */
     void release() {
         running = false;
-        syncInputTiming();
         if (sampler != null) {
             sampler.quitSafely();
             sampler = null;
@@ -189,13 +186,15 @@ final class PerfHudOverlay extends View {
         Handler owner=samplerHandler;
         if (running && owner!=null && owner.getLooper()==Looper.myLooper()) {
             final int mask=fields;
-            if (HudFields.selected(mask,HudFields.FPS)) {
-                try { sampleFps(); } catch (Throwable ignored) {}
+            if (HudFields.selected(mask,HudFields.FPS | HudFields.CPU)) {
+                try { sampleFps(); } catch (RuntimeException | LinkageError unavailable) {
+                    sourceFrames=0; lastSampleNanos=0; lastFrames=-1; snapFps=0; snapFpsSegment=null;
+                }
             } else {
                 lastSampleNanos=0; lastFrames=-1; snapFps=0; snapFpsSegment=null;
             }
             if (HudFields.selected(mask,HudFields.CPU)) {
-                try { sampleCpu(); } catch (RuntimeException ignored) { snapCpu=null; }
+                try { sampleCpu(); } catch (RuntimeException ignored) { prevGameTicks=-1; snapCpu=null; }
             } else {
                 prevCpuSys=null; prevGameTicks=-1; snapCpu=null;
             }
@@ -221,7 +220,6 @@ final class PerfHudOverlay extends View {
                     if (!running || owner!=samplerHandler || mask!=fields) return;
                     readings[0]=rate; readings[1]=cpu; readings[2]=gpu;
                     readings[3]=ram; readings[4]=temp; readings[5]=power;
-                    if (inputLatency.enabled()) readings[6]=inputLatency.reading(SystemClock.uptimeMillis());
                     compactMemory=brief; compactGpu=shortGpu; compactFps=shortRate;
                     if (HudFields.graph(mask) && (valid || samples>0)) {
                         history[cursor]=Math.max(0,sample);
@@ -363,7 +361,9 @@ final class PerfHudOverlay extends View {
         int requested=prefs.getInt("framegen_multiplier",0);
         PerfHudMetrics.FrameRates fg=PerfHudMetrics.FrameRates.read(
             new File(context.getFilesDir(),"gow3port/framegen.stats"),System.currentTimeMillis());
-        if (fg!=null && fg.matches(requested,prefs.getBoolean("port_zerofg",false))) {
+        boolean zero=prefs.getBoolean("port_zerofg",false);
+        sourceFrames=PerfHudMetrics.sourceFrames(requested,zero,fg,delta,elapsed);
+        if (fg!=null && fg.matches(requested,zero)) {
             snapFps=Math.round(fg.output);
             snapFpsSegment=fg.hud();
         } else {
@@ -372,40 +372,30 @@ final class PerfHudOverlay extends View {
         }
     }
 
-    /**
-     * CPU 三级回退：/proc/stat 整机差分 → SELinux 拒绝时游戏子进程 utime+stime
-     * 差分（同 uid 恒可读，比整机更能反映游戏负载）→ 进程不可见时 cpufreq
-     * 频率比值估算。每级失败只影响本级，不允许抛出中断采样循环。
-     */
     private void sampleCpu() {
-        String source="";
-        int usage = PerfHudMetrics.INVALID;
-        long now = System.nanoTime();
-        long[] sys = PerfHudMetrics.cpuTotals(PerfHudMetrics.readFirstLine("/proc/stat"));
-        if (sys != null) {
-            usage = PerfHudMetrics.cpuUsage(prevCpuSys, sys);
-            prevCpuSys = sys;
-            prevGameTicks = -1; // 回到整机模式后丢弃进程档基准
-        } else {
+        int pid = findGamePid();
+        long[] f = pid > 0 && ticksPerSecond > 0
+                ? PerfHudMetrics.procStatFields(PerfHudMetrics.readFirstLine("/proc/" + pid + "/stat"))
+                : null;
+        if (f != null) {
             prevCpuSys = null;
-            int pid = findGamePid();
-            long[] f = pid > 0
-                    ? PerfHudMetrics.procStatFields(PerfHudMetrics.readFirstLine("/proc/" + pid + "/stat"))
-                    : null;
-            if (f != null) {
-                usage = PerfHudMetrics.processCpuUsage(prevGameTicks, f[1], prevGameNanos, now, cores);
-                // Keep the CPU percentage compact. CLK still identifies a frequency estimate.
-                prevGameTicks = f[1];
-                prevGameNanos = now;
-            } else {
-                prevGameTicks = -1;
-                source="CLK ";
-                usage = PerfHudMetrics.cpuFreqLoad(
+            snapCpu = PerfHudMetrics.gameCpuLine(sampledPid == pid ? prevGameTicks : -1, f[1],
+                    prevGameNanos, lastSampleNanos, cores, ticksPerSecond, sourceFrames);
+            sampledPid = pid;
+            prevGameTicks = f[1];
+            prevGameNanos = lastSampleNanos;
+            return;
+        }
+        prevGameTicks = -1;
+        sampledPid = -1;
+        // Never pair system utilization or frequency with per-game CPU time.
+        long[] sys = PerfHudMetrics.cpuTotals(PerfHudMetrics.readFirstLine("/proc/stat"));
+        int usage = sys != null ? PerfHudMetrics.cpuUsage(prevCpuSys, sys) :
+                PerfHudMetrics.cpuFreqLoad(
                         readFreqs("/sys/devices/system/cpu/cpu%d/cpufreq/scaling_cur_freq"),
                         readFreqs("/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq"));
-            }
-        }
-        snapCpu = usage >= 0 ? source + usage + "%" : null;
+        prevCpuSys = sys;
+        snapCpu = usage >= 0 ? (sys != null ? "SYS " : "CLK ") + usage + "%" : null;
     }
 
     /** 逐核读一个 cpufreq 文件；读不到的核记 0，cpuFreqLoad 会自动跳过。 */
@@ -632,7 +622,6 @@ final class PerfHudOverlay extends View {
             if (i==0) valueWidth=Math.max(valueWidth,number.measureText("100"));
             if (i==1 || i==2) valueWidth=Math.max(valueWidth,pText.measureText("100%"));
             if (i==5) valueWidth=Math.max(valueWidth,pText.measureText("≈10.0 W"));
-            if (i==6) valueWidth=Math.max(valueWidth,pText.measureText("99 ms"));
             columns[i]=label.measureText(captions[i])+5*density+valueWidth+(i==0?graphWidth:0);
             width+=columns[i]+(first?0:2*space);
             first=false;
@@ -697,7 +686,6 @@ final class PerfHudOverlay extends View {
         if (anchor == cfg.anchor && vertical == cfg.vertical && fields == cfg.fields) return;
         if (HudFields.graph(fields) != HudFields.graph(cfg.fields)) samples=cursor=0;
         fields = cfg.fields;
-        syncInputTiming();
         anchor = cfg.anchor;
         vertical = cfg.vertical;
         if (cfg.enabled && !dragging && getWidth() > 0 && getHeight() > 0) {

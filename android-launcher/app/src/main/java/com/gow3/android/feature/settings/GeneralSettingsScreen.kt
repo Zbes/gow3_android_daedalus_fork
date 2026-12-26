@@ -244,7 +244,6 @@ internal fun GeneralSettingsScreen(saves: SaveManager, logs: LogManager,
                         )
                     }
                 }
-                Text(stringResource(R.string.hud_input_help), color = LauncherColors.textMuted, fontSize = 12.sp)
             }
         }
         Text(stringResource(R.string.settings_driver_section), color = LauncherColors.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)

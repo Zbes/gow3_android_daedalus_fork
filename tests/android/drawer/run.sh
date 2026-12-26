@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Run in the disposable Android 14 CI emulator, from the repository root.
+set -euo pipefail
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK required}}"
+bt="$sdk/build-tools/36.0.0"
+jar="$sdk/platforms/android-36/android.jar"
+adb="$sdk/platform-tools/adb"
+d=tests/android/drawer
+app=ro.cobrabm.drawerfixture
+activity=ro.cobrabm.fexdroid.DrawerProbe
+source_dir=android-launcher/app/src/main/java/ro/cobrabm/fexdroid
+
+# The production app is never launched or modified.
+[[ "$("$adb" -e get-serialno)" == emulator-* ]]
+test "$("$adb" -e shell getprop ro.build.version.sdk | tr -d '\r')" = 34
+if "$adb" -e shell pm path "$app" | grep -q '^package:'; then
+    echo 'Drawer fixture already installed' >&2
+    exit 1
+fi
+work="$(mktemp -d)"
+installed=false
+cleanup() {
+    if "$installed"; then "$adb" -e uninstall "$app" >/dev/null || true; fi
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
+mkdir "$work/classes" "$work/dex"
+javac --release 11 -encoding UTF-8 -classpath "$jar" -d "$work/classes" \
+    "$source_dir/DrawerScrollView.java" "$d/DrawerProbe.java"
+"$bt/d8" --min-api 30 --lib "$jar" --output "$work/dex" "$work/classes"/ro/cobrabm/fexdroid/*.class
+"$bt/aapt2" link -I "$jar" --manifest "$d/AndroidManifest.xml" -o "$work/unsigned.apk"
+zip -qj "$work/unsigned.apk" "$work/dex/classes.dex"
+"$bt/zipalign" -f 4 "$work/unsigned.apk" "$work/aligned.apk"
+keytool -genkeypair -keystore "$work/test.p12" -alias fixture -keyalg RSA -keysize 2048 \
+    -storepass fixture -keypass fixture -validity 1 -dname "CN=Disposable drawer test" -noprompt
+"$bt/apksigner" sign --ks "$work/test.p12" --ks-pass pass:fixture \
+    --out "$work/probe.apk" "$work/aligned.apk"
+"$adb" -e install "$work/probe.apk"
+installed=true
+"$adb" -e shell am start -W -n "$app/$activity"
+pid="$("$adb" -e shell pidof "$app" | tr -d '\r')"
+test -n "$pid"
+for tick in {1..20}; do
+    "$adb" -e logcat -d --pid="$pid" -s DrawerProbe:I AndroidRuntime:E > "$work/check.log"
+    if grep -q 'PASS: Android drawer' "$work/check.log"; then
+        cat "$work/check.log"
+        exit 0
+    fi
+    if grep -q 'FATAL EXCEPTION' "$work/check.log"; then break; fi
+    sleep 1
+done
+cat "$work/check.log"
+echo 'Android drawer checks did not complete' >&2
+exit 1

@@ -37,15 +37,27 @@ public final class PortLitePack {
     // An import still requires the manifest and a successful runtime HTP probe.
     static boolean supportsV79(String soc, String manufacturer, String brand,
                                String model, String device, String product) {
+        return supportsV79(soc, manufacturer, brand, model, device, product, null);
+    }
+
+    static boolean supportsV79(String soc, String manufacturer, String brand,
+                               String model, String device, String product, String display) {
         String chip = soc == null ? "" : soc.trim().toUpperCase(Locale.ROOT);
-        if (chip.matches("(?:QUALCOMM[ _-]+)?SM8750(?:[-_ ][A-Z0-9]+)*")) return true;
-        // Do not override a different chip identifier, even on a renamed device.
-        if (chip.matches(".*SM[0-9]{4}.*")) return false;
+        // Accept qualified firmware strings such as "QTI SM8750P". A conflicting
+        // or longer part number always wins over marketing names and build IDs.
+        java.util.regex.Matcher ids = java.util.regex.Pattern
+                .compile("(?<![A-Z0-9])SM[0-9]{4,}[A-Z0-9]*").matcher(chip);
+        boolean found = false;
+        while (ids.find()) {
+            if (!ids.group().equals("SM8750") && !ids.group().equals("SM8750P")) return false;
+            found = true;
+        }
+        if (found) return true;
         if (!("lenovo".equalsIgnoreCase(manufacturer) || "lenovo".equalsIgnoreCase(brand)))
             return false;
-        for (String value : new String[]{model, device, product}) {
+        for (String value : new String[]{model, device, product, display}) {
             if (value != null && value.trim().toUpperCase(Locale.ROOT)
-                    .matches("(?:LENOVO[ _-]*)?(?:TB322FC|ELDEN)(?:[ _-](?:PRC|ROW|CN|WIFI))?"))
+                    .matches("(?:LENOVO[ _-]*)?(?:TB322FC|ELDEN)(?:[ _-](?:PRC|ROW|CN|WIFI)(?:[ _-][A-Z0-9._-]+)?)?"))
                 return true;
         }
         return false;

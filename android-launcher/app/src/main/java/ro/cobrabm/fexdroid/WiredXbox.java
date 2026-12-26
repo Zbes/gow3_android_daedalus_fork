@@ -52,10 +52,6 @@ final class WiredXbox {
         throw new IllegalArgumentException("Not a wired Xbox interface");
     }
 
-    interface TimedInput {
-        void accept(int[] state, long reportUptime);
-    }
-
     /**
      * One posted runnable per USB reader, even if Android is busy. Adjacent
      * analog changes can share a slot. Keep transitions used for gamepad
@@ -65,17 +61,12 @@ final class WiredXbox {
     static final class InputQueue implements Runnable {
         static final int CAPACITY=32, BATCH=8;
         private final int[][] ring=new int[CAPACITY][];
-        private final long[] received=new long[CAPACITY];
         private final Consumer<Runnable> post;
-        private final TimedInput sink;
+        private final Consumer<int[]> sink;
         private boolean scheduled, stopped;
         private int head,size;
 
         InputQueue(Consumer<Runnable> post,Consumer<int[]> sink) {
-            this((state, time) -> sink.accept(state),post);
-        }
-
-        InputQueue(TimedInput sink,Consumer<Runnable> post) {
             this.post=post;
             this.sink=sink;
         }
@@ -95,17 +86,13 @@ final class WiredXbox {
 
         // null is a guide tap. A full ring drops the oldest event, so a
         // delayed Android UI always receives the latest release/neutral state.
-        void offer(int[] state) { offer(state,0); }
-
-        void offer(int[] state,long reportUptime) {
+        void offer(int[] state) {
             synchronized (this) {
                 if (stopped) return;
                 if (size!=0) {
-                    int index=(head+size-1)%CAPACITY;
-                    int[] tail=ring[index];
+                    int[] tail=ring[(head+size-1)%CAPACITY];
                     if (sameControls(tail,state)) {
                         System.arraycopy(state,0,tail,0,7);
-                        received[index]=reportUptime;
                         return;
                     }
                 }
@@ -113,9 +100,7 @@ final class WiredXbox {
                     head=(head+1)%CAPACITY;
                     size--;
                 }
-                int slot=(head+size)%CAPACITY;
-                ring[slot]=state==null?null:state.clone();
-                received[slot]=reportUptime;
+                ring[(head+size)%CAPACITY]=state==null?null:state.clone();
                 size++;
                 if (scheduled) return;
                 scheduled=true;
@@ -126,17 +111,15 @@ final class WiredXbox {
         @Override public void run() {
             for (int i=0;i<BATCH;i++) {
                 final int[] event;
-                final long reportUptime;
                 synchronized (this) {
                     if (size==0) { scheduled=false; return; }
                     event=ring[head];
-                    reportUptime=received[head];
                     ring[head]=null;
                     head=(head+1)%CAPACITY;
                     size--;
                 }
                 // Never invoke app code under the lock or wait for Android.
-                sink.accept(event,reportUptime);
+                sink.accept(event);
             }
             synchronized (this) {
                 if (size==0) { scheduled=false; return; }

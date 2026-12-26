@@ -182,7 +182,7 @@ final class TouchControllerOverlay extends View {
     }
     private static int axis(float v) { return Math.max(0,Math.min(255,Math.round((v+1f)*127.5f))); }
 
-    private void publish(long eventTime) {
+    private void publish() {
         pressed.clear();
         int lx=128,ly=128,rx=128,ry=128,l2=0,r2=0;
         boolean left=false,right=false,mouse=false;
@@ -216,11 +216,11 @@ final class TouchControllerOverlay extends View {
             } else if (!control.equals("weapons")) pressed.add(control);
         }
         if (mouse!=mouseDown) { XInput.button(1,mouse); mouseDown=mouse; }
-        pad.virtual(pressed,lx,ly,rx,ry,left,right,l2,r2,eventTime);
+        pad.virtual(pressed,lx,ly,rx,ry,left,right,l2,r2);
         invalidate();
     }
     void release() {
-        controls.clear(); positions.clear(); dodgeOrigin=null; publish(0);
+        controls.clear(); positions.clear(); dodgeOrigin=null; publish();
     }
     void edit(Runnable done) { release(); editing=true; onEditDone=done; invalidate(); }
     private void finishEdit() {
@@ -301,7 +301,7 @@ final class TouchControllerOverlay extends View {
                 if (p!=null) p.set(layoutX(e,i),layoutY(e,i));
             }
         }
-        publish(e.getEventTime()); return true;
+        publish(); return true;
     }
 
     private void circle(Canvas c,String name,float r,String label,int accent) {

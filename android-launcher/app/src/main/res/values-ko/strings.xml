@@ -277,14 +277,12 @@
     <string-array name="hud_fields">
         <item>FPS · 프레임률</item>
         <item>FPS 그래프</item>
-        <item>CPU · 프로세서 사용량</item>
+        <item>CPU · 점유율 및 원본 프레임당 전체 스레드 CPU 시간</item>
         <item>GPU · 그래픽 처리 정보</item>
         <item>RAM · 메모리 사용량</item>
         <item>BAT TEMP · 배터리 온도</item>
         <item>PWR · 소비 전력</item>
-        <item>INPUT · 입력 전달 지연</item>
     </string-array>
-    <string name="hud_input_help">패드·터치 이벤트 발생 시각부터 앱이 공유 메모리 또는 상태 파일에 입력을 반영하기까지 걸린 시간입니다. USB 직접 연결은 앱이 보고서를 받은 시점부터 잽니다. 게임 처리와 화면 출력은 제외됩니다. 최근 3초간 입력 변화가 없으면 —로 표시합니다.</string>
     <string name="settings_hud_save_failed">HUD 설정을 저장할 수 없습니다.</string>
     <string name="settings_driver_section">Vulkan 드라이버</string>
     <string name="settings_saves_section">세이브 및 로그</string>

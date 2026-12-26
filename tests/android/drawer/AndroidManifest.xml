@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="ro.cobrabm.drawerfixture">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="34" />
+    <application android:label="Drawer input fixture"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:name="ro.cobrabm.fexdroid.DrawerProbe" android:exported="true" />
+    </application>
+</manifest>

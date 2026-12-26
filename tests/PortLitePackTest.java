@@ -70,6 +70,13 @@ public final class PortLitePackTest {
     }
 
     public static void main(String[] args) throws Exception {
+        for (String part : new String[]{"SM8750P", "QTI SM8750P", "Qualcomm Technologies, Inc SM8750-AB"})
+            check(PortLitePack.supportsV79(part,"other","other",null,null,null));
+        for (String part : new String[]{"SM8750PRO", "SM87501", "SM8650 / SM8750P", "SM8850"})
+            check(!PortLitePack.supportsV79(part,"Lenovo","Lenovo","TB322FC","elden",null));
+        check(PortLitePack.supportsV79("unknown","Lenovo","Lenovo","Y700",null,null,
+                                      "TB322FC_CN_OPEN_USER_Q00041.1_A17_ZUXOS_2.5.10.031_ST_261126"));
+        check(!PortLitePack.supportsV79("unknown","Lenovo","Lenovo","Y700",null,null,"TB322FCX_CN"));
         check(PortLitePack.supportsV79("SM8750-AB","other","other",null,null,null));
         check(PortLitePack.supportsV79("Qualcomm SM8750","other","other",null,null,null));
         check(PortLitePack.supportsV79("Snapdragon 8 Elite","LENOVO","Lenovo","Lenovo TB322FC","x","y"));

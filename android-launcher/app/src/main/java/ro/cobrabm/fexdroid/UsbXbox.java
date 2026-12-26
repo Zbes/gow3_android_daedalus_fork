@@ -69,7 +69,7 @@ final class UsbXbox implements PadRumble.Output {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final HandlerThread writer=new HandlerThread("USB gamepad output");
     private final Handler tx;
-    private final WiredXbox.TimedInput input;
+    private final Consumer<int[]> input;
     private final Consumer<Integer> status;
     private final WiredXbox.InputQueue pending;
     private volatile boolean closed;
@@ -82,13 +82,13 @@ final class UsbXbox implements PadRumble.Output {
     private final Runnable flush=this::write;
     private final Runnable expire=this::write;
 
-    UsbXbox(UsbManager manager,Port p,WiredXbox.TimedInput sink,Runnable guide,Consumer<Integer> result) {
+    UsbXbox(UsbManager manager,Port p,Consumer<int[]> sink,Runnable guide,Consumer<Integer> result) {
         usb=manager; port=p; input=sink; status=result;
-        pending=new WiredXbox.InputQueue((state,received) -> {
+        pending=new WiredXbox.InputQueue(ui::post,state -> {
             if (closed) return;
-            if (state!=null) input.accept(state,received);
+            if (state!=null) input.accept(state);
             else if (guide!=null) guide.run();
-        }, ui::post);
+        });
         writer.start(); tx=new Handler(writer.getLooper());
         tx.post(this::open);
     }
@@ -119,10 +119,9 @@ final class UsbXbox implements PadRumble.Output {
             while (!closed) {
                 long start=SystemClock.uptimeMillis();
                 int n=link.bulkTransfer(port.input,buf,buf.length,100);
-                long received=SystemClock.uptimeMillis(); // Before decoding or waiting on the UI queue.
                 if (closed) return;
                 if (n<=0) {
-                    if (received-start<20) {
+                    if (SystemClock.uptimeMillis()-start<20) {
                         if (++immediateErrors>=5) { failed(R.string.xinput_input_failed); return; }
                         SystemClock.sleep(20);
                     } else immediateErrors=0; // normal read timeout
@@ -144,7 +143,7 @@ final class UsbXbox implements PadRumble.Output {
                 if (port.type==WiredXbox.X360 && (previous[0]&1024)!=0 && (current[0]&1024)==0) postMenu();
                 first=false;
                 System.arraycopy(current,0,previous,0,7);
-                pending.offer(current,received);
+                pending.offer(current);
             }
         } catch (RuntimeException e) { if (!closed) failed(R.string.xinput_input_failed); }
     }

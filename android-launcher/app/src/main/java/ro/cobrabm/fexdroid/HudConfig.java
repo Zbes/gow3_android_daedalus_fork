@@ -20,7 +20,7 @@ final class HudConfig {
     final int anchor, vertical, dx, dy, targetFps, fields;
 
     HudConfig(boolean enabled, int anchor, int vertical, int dx, int dy) {
-        this(enabled, anchor, vertical, dx, dy, 60, HudFields.DEFAULT);
+        this(enabled, anchor, vertical, dx, dy, 60, HudFields.ALL);
     }
     private HudConfig(boolean enabled, int anchor, int vertical, int dx, int dy, int targetFps, int fields) {
         this.fields = fields;
