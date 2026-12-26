@@ -4,7 +4,7 @@
 
 An unofficial Android port of **God of War III Remastered** with support for the Korean edition (`CUSA01741`). The app compiles the game code to ARM64 on your device and runs it with Bionic and Vulkan.
 
-**[Download the 0.50 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.50/gow3-android-port-0.50.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.50) · [0.50 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.50)
+**[Download the 0.51 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.51/gow3-android-port-0.51.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.51) · [0.51 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.51)
 
 Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
@@ -12,10 +12,18 @@ Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
 Provide your own game files. LSFG requires your own `Lossless.dll`. ZeroFG works without it.
 
-## New in 0.50
+## New in 0.51
+
+- The compact HUD shows `60→120 Z2× G1` for 60 source FPS, 120 FPS submitted including generated frames, ZeroFG 2× and Snapdragon GSR 1. `L` denotes LSFG and `F1` denotes FSR 1. Panel refresh and load determine how many frames are visible.
+- Enable **Settings → Performance HUD → INPUT** to time Android pad or touch events up to input state publication. Direct USB timing starts at report receipt. Game processing and display time are excluded. Three seconds without a change clears the sample.
+- **VRS** defaults to off and preserves saved choices. Sync2 reuses small GPU textures when their pending copy and memory contents still match.
+- **LSFG** prepares in the background while the game presents original frames. On supported Sync2 SDR tiers with FSR 1 or Snapdragon GSR 1, LSFG interpolates at the input resolution before scaling. ZeroFG keeps its existing processing order.
+- **Home → Video** shows FSR 4.1 Lite requirements and recognises the Lenovo Y700 Gen 4 model identifier TB322FC. File checks and NPU runtime validation still apply.
+
+## Frame generation and video settings
 
 - Select **Home → Graphics → ZeroFG 1.3** to generate frames without a DLL. This requires Auto with Sync2 active. Toggle **ZeroPacer** to adjust frame pacing. Start with 60 FPS and 2×. Actual output depends on the source rate and display.
-- **Home → Video → Import FSR 4.1 Lite files** is an experimental NPU option for Snapdragon 8 Elite (SM8750) on Android 13 or later. See the [two required files and setup instructions](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.50/docs/FSR41-LITE.md#english). Use Lite with ZeroFG or LSFG at 2×. At 3× and 4×, Lite pauses.
+- **Home → Video → Import FSR 4.1 Lite files** is an experimental NPU option for Snapdragon 8 Elite (SM8750) on Android 13 or later. See the [two required files and setup instructions](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.51/docs/FSR41-LITE.md#english). Use Lite with ZeroFG or LSFG at 2×. At 3× and 4×, Lite pauses.
 - Under **Settings → Performance HUD** or the in-game HUD menu, select FPS, the graph, CPU, GPU, RAM, battery temperature or power individually. Keep just **FPS and BAT TEMP** for a compact display.
 - Identifiable save slots show their embedded local date and time to the second. Ambiguous entries retain the original label. New ZIP backups preserve file modification times.
 
@@ -77,7 +85,7 @@ Run the compatibility check in **Home → Mods & cheats** to unlock compatible p
 Each preset targets 60 FPS and requests video arena expansion. MSAA 1× remains optional. Presets preserve frame generation and scaling settings.
 
 - In **Home → Video**, select FSR 1 EASU or Snapdragon GSR 1 and restart the game. Sync2 scales SDR inputs up to 540p to 720p, and 720p or 900p to 1080p. The filter runs only when enlarging both dimensions.
-- The **Performance HUD** shows measured input height and any active spatial scaler. For example, `720p→1080p SGSR1` means SGSR 1 scales 720p frames to 1080p.
+- With frame generation off and enough space, the **Performance HUD** shows measured input height and any active spatial scaler. For example, `720p→1080p SGSR1` means SGSR 1 scales 720p frames to 1080p.
 - Open the **in-game drawer → Game audio boost** for live stereo gain. Original is the default. The +3, +6 and +9 dB settings limit both channels together on loud peaks to preserve stereo balance.
 - Existing pipeline caches remain usable. Sync2 can prefetch compatible newly saved shaders on subsequent runs.
 
@@ -106,7 +114,7 @@ Check **Active renderer** in the game. Sync2 preserves GPU-written mip levels wh
 
 ### Screen effect optimizations
 
-Open these controls under **Auto (recommended)**. All four default to on and apply only when Sync2 and the relevant driver feature are active. Keep the driver and resolution fixed, change one option at a time, restart the game and compare the same scene.
+Open these controls under **Auto (recommended)**. VRS defaults to off. The other three default to on. Each control requires Sync2 and the relevant driver feature. Keep the driver and resolution fixed, change one option at a time, restart the game and compare the same scene.
 
 - Turn off **Screen buffer reuse** first to check weapon lighting.
 - Turn off **Turnip fragment buffers** to limit the Turnip uniform buffer optimization to vertex shaders.
@@ -126,7 +134,7 @@ Open these controls under **Auto (recommended)**. All four default to on and app
 
 - Leave the engine at 60 FPS. At 60 source FPS, 2× targets 120 FPS. At 30 source FPS, 2× targets 60. On displays supporting at least 120 Hz, starting LSFG 4.0 at 2× allows two source frames in flight. If the source rate falls below 60 FPS, try lowering motion flow scale.
 - Engine settings of **120 or 240 FPS** require a verified patch for your game revision. The app notifies you and returns to 60 FPS when patch validation fails. You can target 120 FPS with LSFG without a 120 FPS engine patch.
-- The HUD shows `30+30→60` for 30 source frames plus 30 generated frames per second. Open **Frame generation** during play to see the measured rates and display refresh. The panel may show fewer frames depending on performance and refresh rate.
+- The HUD shows `30→60 L2×` for LSFG at 30 source frames plus 30 generated frames per second. Open **Frame generation** during play to see the measured rates and display refresh. The panel may show fewer frames depending on performance and refresh rate.
 
 ## Updates and backups
 
@@ -136,6 +144,6 @@ Open these controls under **Auto (recommended)**. All four default to on and app
 
 ## Project
 
-[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.50/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
+[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.51/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
 
 This independent project is unaffiliated with Sony Interactive Entertainment and Santa Monica Studio. Third-party components retain their respective licenses.

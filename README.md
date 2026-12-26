@@ -4,7 +4,7 @@
 
 한국판 `CUSA01741`을 지원하는 **God of War III Remastered**의 비공식 Android 포트입니다. 기기에서 게임 코드를 ARM64로 미리 컴파일하고, Android의 Bionic과 Vulkan으로 실행합니다.
 
-**[0.50 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.50/gow3-android-port-0.50.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.50) · [0.50 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.50)
+**[0.51 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.51/gow3-android-port-0.51.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.51) · [0.51 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.51)
 
 Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
@@ -12,10 +12,18 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
 게임 파일은 APK에 포함되지 않습니다. 본인이 보유한 게임을 준비하세요. LSFG를 사용하려면 별도의 `Lossless.dll`을 준비하세요. ZeroFG에는 DLL이 필요 없습니다.
 
-## 0.50에서 달라진 점
+## 0.51에서 달라진 점
+
+- **성능 HUD**에서 `60→120 Z2× G1`은 원본 60 FPS, 생성 프레임을 포함한 앱 출력 120 FPS, ZeroFG 2배, Snapdragon GSR 1을 뜻합니다. `L`은 LSFG, `F1`은 FSR 1입니다. 패널에 실제로 표시되는 프레임 수는 주사율과 부하에 따라 달라집니다.
+- **설정 → 성능 HUD → INPUT**에서 입력 전달 시간을 켤 수 있습니다. Android 패드·터치 이벤트가 발생한 시점부터 게임이 읽을 입력 상태를 갱신하기까지 측정합니다. 직접 연결한 USB XInput은 앱이 보고서를 받은 시점부터 잽니다. 게임 처리와 화면 출력 시간은 제외합니다. 3초간 상태 변화가 없으면 `—`로 표시합니다.
+- **가변 셰이딩(VRS)**은 기본으로 꺼집니다. 이전에 직접 저장한 선택은 유지합니다. Sync2는 조건에 맞는 작은 텍스처를 GPU에서 다시 사용해 메모리 복사를 기다리는 일을 줄입니다.
+- **LSFG**는 게임 화면을 표시하는 동안 백그라운드에서 준비합니다. Sync2에서 지원하는 SDR 해상도와 FSR 1 또는 Snapdragon GSR 1을 사용하면 확대 전 해상도로 중간 프레임을 생성합니다. ZeroFG는 기존 처리 순서를 유지합니다.
+- **홈 → 화면**에서 FSR 4.1 Lite를 사용할 수 있는지 확인할 수 있습니다. Lenovo Y700 Gen 4의 모델명(TB322FC)도 인식합니다. 파일 검증과 NPU 실행 여부는 별도로 확인합니다.
+
+## 프레임 생성 및 화면 설정
 
 - **홈 → 그래픽 → ZeroFG 1.3**을 선택하면 별도 DLL 없이 Vulkan으로 프레임을 생성합니다. 자동 렌더러가 Sync2로 실행되어야 합니다. **ZeroPacer**로 출력 간격을 조절할 수 있습니다. 처음에는 게임 60 FPS와 2배를 권장합니다. 실제 출력은 원본 프레임 속도와 화면 주사율에 따라 달라집니다.
-- **홈 → 화면 → FSR 4.1 Lite 파일 가져오기**는 Android 13 이상 Snapdragon 8 Elite(SM8750)용 실험 기능입니다. [필요한 두 파일과 설정 방법](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.50/docs/FSR41-LITE.md)을 확인하세요. Lite는 화면 확대에 NPU를 활용하며 ZeroFG 또는 LSFG 2배와 함께 사용할 수 있습니다. 3배와 4배에서는 Lite를 일시 중지합니다.
+- **홈 → 화면 → FSR 4.1 Lite 파일 가져오기**는 Android 13 이상 Snapdragon 8 Elite(SM8750)용 실험 기능입니다. [필요한 두 파일과 설정 방법](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.51/docs/FSR41-LITE.md)을 확인하세요. Lite는 화면 확대에 NPU를 활용하며 ZeroFG 또는 LSFG 2배와 함께 사용할 수 있습니다. 3배와 4배에서는 Lite를 일시 중지합니다.
 - **설정 → 성능 HUD** 또는 게임 중 **빠른 메뉴 → 성능 HUD**에서 FPS, 그래프, CPU, GPU, RAM, 배터리 온도, 소비 전력을 개별로 선택할 수 있습니다. 간단히 보려면 **FPS와 BAT TEMP**만 남기세요.
 - 세이브 목록에서 슬롯을 식별하면 내부에 기록된 시각을 현지 시간으로 초까지 표시합니다. 구분할 수 없는 항목은 기존 표시를 유지합니다. 새 ZIP 백업은 파일 수정 시각도 보존합니다.
 
@@ -89,7 +97,7 @@ Android 입력과 USB 직접 입력은 서로 다른 설정을 사용합니다. 
 세 모드 모두 60 FPS를 목표로 하며 비디오 메모리 영역 확장을 요청합니다. MSAA 1×는 별도로 선택합니다. 프레임 생성과 확대 필터 설정은 유지됩니다.
 
 - **홈 → 화면**에서 FSR 1 EASU 또는 Snapdragon GSR 1을 선택하고 게임을 다시 시작하세요. Sync2에서 540p 이하의 SDR 화면은 720p로, 720p와 900p는 1080p로 확대합니다. 확대하지 않는 경우에는 필터를 건너뜁니다.
-- **성능 HUD**에서 실제 입력 해상도와 적용 중인 확대 필터를 확인하세요. 예를 들어 `720p→1080p SGSR1`은 게임이 720p로 출력한 프레임을 SGSR 1으로 1080p까지 확대한 상태입니다.
+- 프레임 생성이 꺼져 있고 표시 공간이 충분하면 **성능 HUD**에서 실제 입력 해상도와 적용 중인 확대 필터를 확인하세요. 예를 들어 `720p→1080p SGSR1`은 게임이 720p로 출력한 프레임을 SGSR 1으로 1080p까지 확대한 상태입니다.
 - **게임 중 왼쪽 메뉴 → 게임 음량 증폭**에서 원본, +3, +6, +9 dB를 즉시 바꿀 수 있습니다. 기본값은 원본입니다. 큰 소리가 날 때는 두 채널의 증폭량을 함께 낮춰 좌우 균형을 유지합니다.
 - **셰이더 캐시**는 이전 버전의 파이프라인을 유지합니다. Sync2에서 새로 저장한 셰이더는 다음 실행부터 백그라운드에서 미리 읽습니다. 드라이버나 설정이 달라진 경우 호환되는 항목만 사용합니다.
 
@@ -118,7 +126,7 @@ Android 입력과 USB 직접 입력은 서로 다른 설정을 사용합니다. 
 
 ### 화면 효과 최적화
 
-**자동 (권장)** 아래에서 네 옵션을 각각 변경할 수 있습니다. 기본값은 모두 켜짐이며, 실제로 Sync2가 활성화되고 해당 기능을 지원할 때 적용됩니다. 드라이버와 해상도를 고정하고 옵션 하나씩 변경한 뒤 게임을 다시 시작해 같은 장면을 비교하세요.
+**자동 (권장)** 아래에서 네 옵션을 각각 변경할 수 있습니다. 가변 셰이딩만 기본으로 꺼져 있으며, 실제로 Sync2가 활성화되고 해당 기능을 지원할 때 적용됩니다. 드라이버와 해상도를 고정하고 옵션 하나씩 변경한 뒤 게임을 다시 시작해 같은 장면을 비교하세요.
 
 - **화면 버퍼 재사용**을 끄면 일부 화면 효과에 같은 버퍼를 재사용하는 최적화를 중지합니다. 무기 광원이 이상할 때 먼저 확인하세요.
 - **Turnip 프래그먼트 버퍼**를 끄면 Turnip의 프래그먼트 셰이더 버퍼 최적화를 제한합니다.
@@ -138,7 +146,7 @@ Android 입력과 USB 직접 입력은 서로 다른 설정을 사용합니다. 
 
 - 엔진 목표를 60 FPS로 두고 실제 원본이 초당 60프레임이면 2배로 120 FPS 출력을 목표로 합니다. 원본이 30 FPS이면 2배 출력은 약 60 FPS입니다. 120Hz 이상을 지원하는 화면에서 LSFG 4.0을 2배로 시작하면 두 원본 프레임의 처리를 겹칠 수 있습니다. 원본이 60 FPS에 못 미치면 모션 흐름 값을 낮춰 보세요.
 - 그래픽 설정의 **120·240 FPS**는 게임 버전에 맞는 엔진 패치가 필요합니다. 패치를 검증하지 못하면 알림 후 60 FPS로 전환합니다. LSFG로 120 FPS를 목표로 할 때는 엔진 120 FPS 패치가 필요하지 않습니다.
-- HUD의 `30+30→60`은 원본 30프레임에 30프레임을 추가 생성해 초당 60프레임을 출력한 경우입니다. 게임 중 **프레임 생성** 메뉴에서 소수점 단위의 측정값과 화면 주사율을 확인할 수 있습니다. 실제 화면에 표시되는 프레임 수는 기기와 부하에 따라 달라집니다.
+- HUD의 `30→60 L2×`는 LSFG 2배로 원본 30프레임에 30프레임을 추가 생성해 초당 60프레임을 출력한 경우입니다. 게임 중 **프레임 생성** 메뉴에서 소수점 단위의 측정값과 화면 주사율을 확인할 수 있습니다. 실제 화면에 표시되는 프레임 수는 기기와 부하에 따라 달라집니다.
 
 ## 업데이트와 백업
 
@@ -148,6 +156,6 @@ Android 입력과 USB 직접 입력은 서로 다른 설정을 사용합니다. 
 
 ## 프로젝트 정보
 
-[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.50/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
+[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.51/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
 
 이 프로젝트는 Sony Interactive Entertainment 및 Santa Monica Studio와 관계없는 비공식 포트입니다. 각 외부 구성 요소에는 해당 라이선스가 적용됩니다.
