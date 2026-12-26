@@ -16,6 +16,9 @@
 #ifdef __ANDROID__
 #include "video_core/host_shaders/post_process_fsr1_frag.h"
 #include "video_core/host_shaders/post_process_sgsr1_frag.h"
+#if defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
+#include "video_core/host_shaders/post_process_npu15_frag.h"
+#endif
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -35,6 +38,20 @@ void PostProcessingPass::Create(vk::Device device, const vk::Format surface_form
         },
     };
 
+    npu_pipeline.reset();
+#if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
+    const char* sr = std::getenv("GOW3_PORT_NPU_SPATIAL");
+    const char* direct = std::getenv("GOW3_PORT_SR_FUSED");
+    const bool request_npu = sr && !std::strcmp(sr, "1") && (!direct || std::strcmp(direct, "0"));
+    if (request_npu) {
+        bindings.push_back(vk::DescriptorSetLayoutBinding{
+            .binding = 1,
+            .descriptorType = vk::DescriptorType::eStorageBuffer,
+            .descriptorCount = 1,
+            .stageFlags = vk::ShaderStageFlagBits::eFragment,
+        });
+    }
+#endif
     const vk::DescriptorSetLayoutCreateInfo desc_layout_ci{
         .flags = vk::DescriptorSetLayoutCreateFlagBits::ePushDescriptorKHR,
         .bindingCount = static_cast<u32>(bindings.size()),
@@ -177,6 +194,25 @@ void PostProcessingPass::Create(vk::Device device, const vk::Format surface_form
         /*pipeline_cache*/ {}, pipeline_info));
 
 #ifdef __ANDROID__
+#if defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
+    if (request_npu) {
+        // Failing to build this optional pipeline retains the two-pass SR path.
+        const vk::ShaderModuleCreateInfo ci{
+            .codeSize = sizeof(POST_PROCESS_NPU15_FRAG),
+            .pCode = POST_PROCESS_NPU15_FRAG,
+        };
+        auto [status, module] = device.createShaderModuleUnique(ci);
+        if (status == vk::Result::eSuccess && module) {
+            auto stages = shaders_ci;
+            stages[1].module = *module;
+            auto info = pipeline_info;
+            info.pStages = stages.data();
+            auto [result, candidate] = device.createGraphicsPipelineUnique({}, info);
+            if (result == vk::Result::eSuccess && candidate) npu_pipeline = std::move(candidate);
+        }
+        std::fprintf(stderr, "PORT_SR decode=%s\n", npu_pipeline ? "fragment" : "compute");
+    }
+#endif
     // Keep the original pipeline available for native-size frames, HDR and driver fallback.
     // Build just the selected variant, sharing the existing single draw and descriptor.
     spatial_pipeline.reset();
@@ -244,7 +280,7 @@ const char* PostProcessingPass::ActiveScaler(vk::Extent2D input_size, const Fram
 }
 
 void PostProcessingPass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input,
-                                vk::Extent2D input_size, Frame& frame, Settings settings) {
+                                vk::Extent2D input_size, Frame& frame, Settings settings, vk::Buffer npu_tensor) {
     if (EmulatorSettings.IsVkHostMarkersEnabled()) {
         cmdbuf.beginDebugUtilsLabelEXT(vk::DebugUtilsLabelEXT{
             .pLabelName = "Host/Post processing",
@@ -282,7 +318,7 @@ void PostProcessingPass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input,
         .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
     };
 
-    const std::array set_writes{
+    std::array set_writes{
         vk::WriteDescriptorSet{
             .dstSet = VK_NULL_HANDLE,
             .dstBinding = 0,
@@ -293,12 +329,25 @@ void PostProcessingPass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input,
         },
     };
 
-    const bool spatial = UseSpatial(input_size, frame, settings);
+    // All descriptors statically used by the selected shader are written on
+    // every draw. A tensor belongs to a single validated SDR source frame.
+    const bool fused = npu_tensor && npu_pipeline && !settings.hdr && !frame.is_hdr &&
+                       frame.width == 1920 && frame.height == 1080;
+    vk::DescriptorBufferInfo tensor{.buffer = npu_tensor, .offset = 0, .range = VK_WHOLE_SIZE};
+    if (fused) {
+        set_writes[0] = vk::WriteDescriptorSet{
+            .dstBinding = 1,
+            .descriptorCount = 1,
+            .descriptorType = vk::DescriptorType::eStorageBuffer,
+            .pBufferInfo = &tensor,
+        };
+    }
+    const bool spatial = !fused && UseSpatial(input_size, frame, settings);
     if (spatial) {
         settings.output_width = frame.width;
         settings.output_height = frame.height;
     }
-    cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, spatial ? *spatial_pipeline : *pipeline);
+    cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, fused ? *npu_pipeline : spatial ? *spatial_pipeline : *pipeline);
 
     const std::array viewports = {
         vk::Viewport{

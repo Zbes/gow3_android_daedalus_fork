@@ -3,7 +3,7 @@
 
 #version 450
 
-#if defined(PORT_FSR1) || defined(PORT_SGSR1)
+#if defined(PORT_FSR1) || defined(PORT_SGSR1) || defined(PORT_NPU15)
 #extension GL_GOOGLE_include_directive : require
 #endif
 
@@ -16,7 +16,12 @@
 layout (location = 0) in vec2 uv;
 layout (location = 0) out vec4 color;
 
+#ifdef PORT_NPU15
+layout (set = 0, binding = 1, std430) readonly buffer Tensor { uint pixels[]; };
+#include "npu15_decode.glsl"
+#else
 layout (binding = 0) uniform sampler2D texSampler;
+#endif
 
 layout (push_constant) uniform settings {
     float gamma;
@@ -87,7 +92,13 @@ vec3 upscale() {
 #endif
 
 void main() {
+#ifdef PORT_NPU15
+    // Full-frame 1920x1080 SDR only. The tensor stores gamma-2 codes.
+    // Its output starts after a 4096-aligned 640x360x36 byte plane.
+    vec4 color_linear = vec4(npuLinear(ivec2(gl_FragCoord.xy), 640u*360u*9u), 1.0);
+#else
     vec4 color_linear = texture(texSampler, uv);
+#endif
 #if defined(PORT_FSR1) || defined(PORT_SGSR1)
     vec3 filtered = upscale();
     if (!any(isnan(filtered)) && !any(isinf(filtered))) {

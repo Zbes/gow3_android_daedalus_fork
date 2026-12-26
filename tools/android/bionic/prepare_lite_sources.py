@@ -196,6 +196,74 @@ def android_qnn(source):
     return source
 
 
+def spatial_worker(unit):
+    """Bounded spatial QoS on the existing worker. Fail on an upstream source change."""
+    def replace(old, new):
+        nonlocal unit
+        if unit.count(old) != 1:
+            raise ValueError("Unexpected NPU worker anchor: " + old[:50])
+        unit = unit.replace(old, new)
+
+    replace('#include "fsr4_slot.h"', '#include "fsr4_slot.h"\n#include "sr_policy.h"')
+    replace("    F4Slot results[2];", "    F4Slot results[2];\n    PortSrTiming sr;")
+    replace("    int htp_is_idle = 0;", "    int htp_is_idle = 0;\n    int sr_mid = 0;")
+    replace("""        c->npu_q_head++;
+        pthread_mutex_unlock(&c->npu_mu);
+
+        if (first_job || htp_is_idle) {""", """        c->npu_q_head++;
+        const uint64_t sr_until = c->sr.requested_until;
+        const uint64_t published = c->sr.published[slot];
+        pthread_mutex_unlock(&c->npu_mu);
+
+        int sr_boost = 0, sr_error = 0;
+        unsigned sr_polls = 0;
+        if (c->sr.enabled) {
+            // Set votes before the GPU release check, outside the mutex. The
+            // existing gear controller can always choose a higher level.
+            int want_mid = !htp_is_idle && !htp_gear && sr_until > l4_us();
+            if (first_job || htp_is_idle || want_mid != sr_mid) {
+                const char *mode = l4_htp_gear_mode(want_mid ? 1 : htp_gear, c->power_mode);
+                sr_error = wl_fsr4_qnn_set_power_mode(c->npu_qnn, mode) != 0;
+                sr_boost = want_mid && !sr_error;
+                sr_mid = want_mid; // no retry loop if a device declines the vote
+                first_job = htp_is_idle = 0;
+            }
+        } else if (first_job || htp_is_idle) {""")
+    replace("            if (c->released[slot]) {",
+            "            ++sr_polls;\n            if (c->released[slot]) {")
+    replace("""        int success = 0;
+        uint32_t elapsed = 0;""", """        const uint64_t sr_ready = c->sr.enabled ? l4_us() : 0;
+        int success = 0;
+        uint32_t elapsed = 0;""")
+    replace("""            if (wl_fsr4_qnn_exec_offsets_zc(c->npu_qnn, slot,""",
+            """            if (c->sr.enabled)
+                __atomic_store_n(&c->sr.started[slot], 1, __ATOMIC_RELEASE);
+            if (wl_fsr4_qnn_exec_offsets_zc(c->npu_qnn, slot,""")
+    replace("                // Closed-loop adaptive HTP gear shifting in Async mode", """
+                // Publish valid spatial work before logging or changing power.
+                if (c->sr.enabled) {
+                    pthread_mutex_lock(&c->npu_mu);
+                    f4_finish(&c->results[slot], seq, success, elapsed);
+                    ++c->sr.jobs;
+                    c->sr.htp_us += elapsed;
+                    c->sr.gpu_wait_us += sr_ready - published;
+                    c->sr.polls += sr_polls;
+                    c->sr.boosts += sr_boost;
+                    c->sr.power_errors += sr_error;
+                    pthread_mutex_unlock(&c->npu_mu);
+                }
+                // Closed-loop adaptive HTP gear shifting in Async mode""")
+    replace("                            htp_gear++;", "                            htp_gear++;\n                            sr_mid = 0;")
+    replace("                            htp_gear--;", "                            htp_gear--;\n                            sr_mid = 0;")
+    replace("""        pthread_mutex_lock(&c->npu_mu);
+        f4_finish(&c->results[slot], seq, success, elapsed);
+        pthread_cond_broadcast""", """        if (success && c->sr.enabled) continue;
+        pthread_mutex_lock(&c->npu_mu);
+        f4_finish(&c->results[slot], seq, success, elapsed);
+        pthread_cond_broadcast""")
+    return unit
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkout", type=Path)
@@ -214,23 +282,25 @@ def main():
             raise ValueError("Unexpected HTP transport")
         unit = unit.replace(anchor, anchor.replace("c->layout.plane",
             "c->layout.w == 0 ? 1280u * 720u * 4u : c->layout.plane"))
-    files["fsr412_lite.c"] = unit
+    files["fsr412_lite.c"] = spatial_worker(unit)
 
     # Keep the local spatial filter separate from all external model files.
     sr = DEST.parent / "port_npu"
+    files["sr_policy.h"] = (sr / "sr_policy.h").read_text(encoding="utf-8")
     files["fsr412_lite.c"] += "\n" + (sr / "spatial.inc").read_text(encoding="utf-8")
     files["fsr412_lite.h"] += "\n" + (sr / "spatial_api.inc").read_text(encoding="utf-8")
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "spatial.spv"
-        subprocess.run(["glslangValidator", "-V", "--target-env", "vulkan1.1",
-                        str(sr / "spatial.comp"), "-o", str(binary)], check=True)
-        subprocess.run(["spirv-val", "--target-env", "vulkan1.1", str(binary)], check=True)
-        data = binary.read_bytes()
-        assert data[:4] == b"\x03\x02\x23\x07" and len(data) % 4 == 0
-        words = [f"0x{int.from_bytes(data[i:i+4], 'little'):08x}" for i in range(0,len(data),4)]
-        files["port_sr_shader.h"] = ("#pragma once\nstatic const uint32_t port_sr_shader[] = {\n" +
-                                     ",\n".join(words) + "\n};\n")
+        for symbol, defines in (("port_sr_shader", []), ("port_sr_pack", ["-DPORT_PACK_ONLY=1"])):
+            subprocess.run(["glslangValidator", "-V", "--target-env", "vulkan1.1",
+                            *defines, str(sr / "spatial.comp"), "-o", str(binary)], check=True)
+            subprocess.run(["spirv-val", "--target-env", "vulkan1.1", str(binary)], check=True)
+            data = binary.read_bytes()
+            assert data[:4] == b"\x03\x02\x23\x07" and len(data) % 4 == 0
+            words = [f"0x{int.from_bytes(data[i:i+4], 'little'):08x}" for i in range(0,len(data),4)]
+            files[symbol + ".h"] = ("#pragma once\nstatic const uint32_t " + symbol + "[] = {\n" +
+                                         ",\n".join(words) + "\n};\n")
 
     shader = files["vka_ndsr_fsr4in.h"]
     if "uint32_t vka_ndsr_fsr4in[]" not in shader or "0x07230203" not in shader:

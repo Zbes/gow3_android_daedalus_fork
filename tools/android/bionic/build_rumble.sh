@@ -52,7 +52,7 @@ bash android-launcher/gradlew -p android-launcher :app:assembleRelease :app:test
     -Pgow3Bionic=true -Pgow3BionicUboTest=true -Pgow3Rumble=true \
     -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --no-daemon --max-workers=2
 mkdir -p out/rumble-delivery
-apk=out/rumble-delivery/gow3-android-port-0.59.apk
+apk=out/rumble-delivery/gow3-android-port-0.60.apk
 "$bt/zipalign" -P 16 -f 4 android-launcher/app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk out/aligned.apk
 # Disposable test signature. Never retain or publish a keystore or its password.
 export KEY_PASS="$(openssl rand -hex 24)"

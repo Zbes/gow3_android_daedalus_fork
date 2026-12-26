@@ -1,8 +1,8 @@
-name: Build and verify Android 0.59 for offline release signing
+name: Build and verify Android 0.60 for offline release signing
 on:
   push:
     branches:
-      - 'build-port-0.59'
+      - 'build-port-0.60'
   workflow_dispatch:
 permissions:
   contents: read
@@ -49,6 +49,8 @@ jobs:
           "$RUNNER_TEMP/test-qnn"
           cc -std=c11 -Wall -Wextra -Werror -pedantic tests/test_port_spatial.c -o /tmp/test_port_spatial
           /tmp/test_port_spatial
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -Igpu/third_party/port_lite tests/test_sr_policy.c -o /tmp/test-sr-policy
+          /tmp/test-sr-policy
           curl -fLsS --retry 3 --max-time 240 'https://github.com/pellaaa93/asterwake/releases/download/v1.0.13-odin3-fsr4/asterwake-1.0.13-odin3-fsr4-debugkey.apk' -o "$RUNNER_TEMP/model.apk"
           for mirror in https://maven-central.storage-download.googleapis.com/maven2 https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
             if curl -fLsS --retry 1 --max-time 240 "$mirror/com/qualcomm/qti/qnn-runtime/2.52.0/qnn-runtime-2.52.0.aar" -o "$RUNNER_TEMP/qnn.aar" &&
@@ -242,7 +244,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           lib = Path('out/bionic/lib/libgow3gpu.so').read_bytes()
-          for s in (b'PORT_LITE ', b'PORT_LITE_FALLBACK %s %s', b'GOW3_PORT_LITE_FALLBACK', b'no_timely_htp_results', b'sgsr1', b'PORT_QNN v79_stub=', b'/vendor/lib64/libcdsprpc.so', b'PORT_SR ready', b'@port_spatial', b'PORT_QNN probe=', b'GOW3_PORT_LITE_DIR', b'libQnnHtp.so',b'PORT_ZEROFG starting 1.3.0 x%u zero_pacer=%d',b'engine=%s\nzero_pacer=%d',b'PORT_ZEROFG interpolate_failed=%d'):
+          for s in (b'PORT_SR_TIMING ', b'PORT_SR decode=', b'PORT_LITE ', b'PORT_LITE_FALLBACK %s %s', b'GOW3_PORT_LITE_FALLBACK', b'no_timely_htp_results', b'sgsr1', b'PORT_QNN v79_stub=', b'/vendor/lib64/libcdsprpc.so', b'PORT_SR ready', b'@port_spatial', b'PORT_QNN probe=', b'GOW3_PORT_LITE_DIR', b'libQnnHtp.so',b'PORT_ZEROFG starting 1.3.0 x%u zero_pacer=%d',b'engine=%s\nzero_pacer=%d',b'PORT_ZEROFG interpolate_failed=%d'):
               assert s in lib, s
           print("PASS: built Android renderer contains the Lite bridge and QNN loader")
           PY
@@ -285,7 +287,7 @@ jobs:
             echo "REQUEST_ITEM=$item"
             sdk "$file" "out/$item.work.apk"
           done
-          grep -F "package: name='com.gow3.android.port' versionCode='59' versionName='0.59'" out/approval/port.id
+          grep -F "package: name='com.gow3.android.port' versionCode='60' versionName='0.60'" out/approval/port.id
           grep -F "package: name='com.gow3.android.port' versionCode='1' versionName='upgrade-check'" out/approval/fixture.id
           unzip -Z1 out/approval/fixture.bin
           test "$(unzip -Z1 out/approval/fixture.bin | grep -vE '^(AndroidManifest.xml|resources.arsc)$' | wc -l)" -eq 0

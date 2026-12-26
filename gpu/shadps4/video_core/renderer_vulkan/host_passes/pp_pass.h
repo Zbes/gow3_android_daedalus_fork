@@ -24,17 +24,20 @@ public:
 
     void Create(vk::Device device, vk::Format surface_format);
 
+    bool HasNpuDecode() const { return static_cast<bool>(npu_pipeline); }
+
     const char* ActiveScaler(vk::Extent2D input_size, const Frame& frame,
                              const Settings& settings) const;
 
     void Render(vk::CommandBuffer cmdbuf, vk::ImageView input, vk::Extent2D input_size,
-                Frame& output, Settings settings);
+                Frame& output, Settings settings, vk::Buffer npu_tensor = {});
 
 private:
     bool UseSpatial(vk::Extent2D input_size, const Frame& frame, const Settings& settings) const;
 
     vk::UniquePipeline pipeline{};
     vk::UniquePipeline spatial_pipeline{};
+    vk::UniquePipeline npu_pipeline{};
     const char* spatial_name = "off";
     vk::UniquePipelineLayout pipeline_layout{};
     vk::UniqueDescriptorSetLayout desc_set_layout{};

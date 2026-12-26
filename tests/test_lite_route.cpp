@@ -3,6 +3,19 @@
 #include <cassert>
 using Vulkan::HostPasses::LiteRoute;
 int main() {
+    {
+        Vulkan::HostPasses::LiteRoute spatial;
+        spatial.prefer_spatial = true;
+        for (int i = 0; i < 240; ++i) {
+            spatial.Presented(false);
+            spatial.ResetHistory();
+        }
+        assert(!spatial.UseSpatial());
+        for (int i = 0; i < 120; ++i) spatial.Presented(false);
+        assert(spatial.UseSpatial());
+        spatial.ResetHistory();
+        assert(spatial.UseSpatial());
+    }
     LiteRoute y700;
     assert(y700.WaitForGraph("compiling") && y700.WaitForGraph("ready"));
     assert(!y700.GpuOnly());

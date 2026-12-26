@@ -8,6 +8,7 @@ WlFsr412Lite *port_sr_create(const WlVkDispatch *vk, const char *dir) {
     WlFsr412Lite *c = calloc(1, sizeof(*c));
     if (!c) return NULL;
     c->vk = *vk;
+    c->sr.enabled = 1;
     snprintf(c->power_mode, sizeof(c->power_mode), "balanced");
     pthread_mutex_init(&c->npu_mu, NULL);
     pthread_cond_init(&c->npu_cv, NULL);
@@ -34,28 +35,29 @@ WlFsr412Lite *port_sr_create(const WlVkDispatch *vk, const char *dir) {
     return c;
 }
 
-// Only return the *immediately* preceding job. If a slot is still owned
-// by HTP, never spin or overwrite it. Drop stale work after a discontinuity.
-int port_sr_begin(WlFsr412Lite *c, VkCommandBuffer cb, int reset,
-                  VkBuffer *write_slot, VkBuffer *read_slot, uint32_t *htp_us) {
+// Reserve the writable slot. Only the draw thread changes the sequence or
+// pairing. No HTP wait, stale result or slot overwrite is permitted.
+int port_sr_begin(WlFsr412Lite *c, VkCommandBuffer cb, int reset, VkBuffer *write_slot) {
     const uint32_t seq = c->npu_frame_idx;
     const int cur = (int)(seq & 1u), prev = cur ^ 1;
-    *write_slot = *read_slot = VK_NULL_HANDLE;
-    *htp_us = 0;
-    if (reset) wl_fsr412_lite_reset(c);
+    *write_slot = VK_NULL_HANDLE;
+    PortSrTiming *t = &c->sr;
+    if (reset) {
+        wl_fsr412_lite_reset(c);
+        port_sr_clear_pressure(&t->pressure);
+        ++t->reset;
+    }
+    t->probe = SR_PRIME;
     if (c->npu_slot_submitted[prev]) {
         pthread_mutex_lock(&c->npu_mu);
         F4Slot previous = c->results[prev], reuse = c->results[cur];
         pthread_mutex_unlock(&c->npu_mu);
-        F4Result state = f4_overlap(previous, seq, reuse, c->npu_slot_submitted[cur]);
-        int paired = c->npu_slot_meta_valid[prev];
-        c->npu_slot_meta_valid[prev] = 0;
-        if (state == F4_ERROR) return -1;
-        if (state == F4_BUSY) return 0;
-        if (state == F4_USE && paired) {
-            l4_ownership(c, cb, prev, 0);
-            *read_slot = c->npu_scratch_buf[prev];
-            *htp_us = previous.us;
+        t->probe = port_sr_probe(previous, seq, reuse, c->npu_slot_submitted[cur],
+                                 c->npu_slot_meta_valid[prev]);
+        if (t->probe == SR_BUSY || t->probe == SR_ERROR) {
+            c->npu_slot_meta_valid[prev] = 0;
+            if (t->probe == SR_BUSY) ++t->busy;
+            return t->probe == SR_BUSY ? 0 : -1;
         }
     }
     l4_ownership(c, cb, cur, 0);
@@ -63,9 +65,13 @@ int port_sr_begin(WlFsr412Lite *c, VkCommandBuffer cb, int reset,
     return 1;
 }
 
-void port_sr_submit(WlFsr412Lite *c, VkCommandBuffer cb) {
-    int cur = (int)(c->npu_frame_idx & 1u);
-    uint32_t seq = ++c->npu_frame_idx;
+// Record the current input release before checking the previous result.
+// Return 1 for a fresh pair, 0 for a missed deadline, 2 while priming.
+int port_sr_record(WlFsr412Lite *c, VkCommandBuffer cb, VkBuffer *read_slot, uint32_t *htp_us) {
+    const uint32_t expected = c->npu_frame_idx, seq = expected + 1u;
+    const int cur = (int)(expected & 1u), prev = cur ^ 1;
+    *read_slot = VK_NULL_HANDLE;
+    *htp_us = 0;
     const WlVkDispatch *vk = &c->vk;
     if (c->released[cur]) {
         l4_ownership(c, cb, cur, 1);
@@ -78,13 +84,74 @@ void port_sr_submit(WlFsr412Lite *c, VkCommandBuffer cb) {
                    VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT,
                    VK_ACCESS_HOST_READ_BIT);
     }
+    PortSrTiming *t = &c->sr;
+    const int paired = c->npu_slot_meta_valid[prev];
+    c->npu_slot_meta_valid[prev] = 0;
     c->npu_slot_meta_valid[cur] = 1;
     c->npu_slot_submitted[cur] = 1;
+    c->npu_frame_idx = seq;
+    if (!paired || t->probe == SR_PRIME) { ++t->prime; return 2; }
+
+    // No worker may write the previous slot again until a later frame.
+    pthread_mutex_lock(&c->npu_mu);
+    F4Slot result = c->results[prev];
+    const int started = __atomic_load_n(&t->started[prev], __ATOMIC_ACQUIRE);
+    pthread_mutex_unlock(&c->npu_mu);
+    PortSrStatus status = port_sr_final(result, expected, started);
+    if (status == SR_ERROR) return -1;
+    if (status == SR_RECOVERED) {
+        if (t->probe == SR_RECHECK) ++t->recovered; else ++t->immediate;
+        l4_ownership(c, cb, prev, 0);
+        // The staged route has host writes, the imported route also has the
+        // FOREIGN acquire above. Both the fragment and compute paths can read.
+        l4_mem_bar(vk, cb, VK_PIPELINE_STAGE_HOST_BIT,
+                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                   VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
+        *read_slot = c->npu_scratch_buf[prev];
+        *htp_us = result.us;
+        return 1;
+    }
+    if (status == SR_HTP_PENDING) {
+        ++t->htp_late;
+        if (!c->npu_ahb_staging) port_sr_mid(&t->pressure, l4_us(), 1);
+    } else ++t->gpu_late;
+    return 0;
+}
+
+// Called once after the GPU submit, including a frame rendered with SGSR1.
+// Holding the mutex only covers metadata. No QNN, I/O or GPU calls inside.
+void port_sr_kick(WlFsr412Lite *c) {
+    uint32_t seq = c->npu_frame_idx;
+    int cur = (int)((seq - 1u) & 1u);
+    PortSrTiming *t = &c->sr;
+    uint64_t now = l4_us();
+    if (!t->report_at) t->report_at = now;
+    const int report = now - t->report_at >= 5000000;
+    uint64_t us=0, wait=0, polls=0, jobs=0, boosts=0, errors=0;
     pthread_mutex_lock(&c->npu_mu);
     c->results[cur] = (F4Slot){.seq = seq};
+    __atomic_store_n(&t->started[cur], 0, __ATOMIC_RELEASE);
+    t->published[cur] = now;
+    t->requested_until = t->pressure.mid_until;
     uint32_t qi = c->npu_q_tail++ & 3u;
     c->npu_q_slot[qi] = cur;
     c->npu_q_seq[qi] = seq;
+    if (report) {
+        jobs = t->jobs; us = t->htp_us; wait = t->gpu_wait_us; polls = t->polls;
+        boosts = t->boosts; errors = t->power_errors;
+        t->jobs = t->htp_us = t->gpu_wait_us = t->polls = t->boosts = t->power_errors = 0;
+    }
     pthread_cond_signal(&c->npu_cv);
     pthread_mutex_unlock(&c->npu_mu);
+    if (report) {
+        const double n = jobs ? (double)jobs : 1.0;
+        fprintf(stderr, "PORT_SR_TIMING seq=%u immediate=%u recovered=%u prime=%u reset=%u "
+                "gpu_pending=%u htp_pending=%u busy=%u jobs=%llu release_us=%.0f htp_us=%.0f "
+                "polls=%.1f mid=%llu power_errors=%llu\n",
+                seq, t->immediate, t->recovered, t->prime, t->reset, t->gpu_late, t->htp_late,
+                t->busy, (unsigned long long)jobs, wait/n, us/n, polls/n,
+                (unsigned long long)boosts, (unsigned long long)errors);
+        t->prime = t->reset = t->immediate = t->recovered = t->gpu_late = t->htp_late = t->busy = 0;
+        t->report_at = now;
+    }
 }

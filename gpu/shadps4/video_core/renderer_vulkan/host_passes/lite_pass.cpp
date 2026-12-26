@@ -13,6 +13,7 @@
 #include "fsr412_lite.h"
 #include "vka_ndsr_fsr4in.h"
 #include "port_sr_shader.h"
+#include "port_sr_pack.h"
 
 #include <atomic>
 #include <chrono>
@@ -224,7 +225,7 @@ struct LitePass::State {
     uint64_t seq{}, dispatched{}, consumed{};
     uint32_t gpu_us{}, htp_us{};
     LiteRoute route;
-    bool spatial{};
+    bool spatial{}, fused{}, pending_job{};
     const char* last_status = "";
     const char* failure = "initialization";
     char init_error[112]{};
@@ -301,8 +302,9 @@ struct LitePass::State {
         pl.pPushConstantRanges = &push;
         if (d.CreatePipelineLayout(d.device, &pl, nullptr, &layout) != VK_SUCCESS) return false;
         VkShaderModuleCreateInfo shader{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-        shader.codeSize = spatial ? sizeof(port_sr_shader) : sizeof(vka_ndsr_fsr4in);
-        shader.pCode = spatial ? port_sr_shader : vka_ndsr_fsr4in;
+        shader.codeSize = fused ? sizeof(port_sr_pack) :
+                          spatial ? sizeof(port_sr_shader) : sizeof(vka_ndsr_fsr4in);
+        shader.pCode = fused ? port_sr_pack : spatial ? port_sr_shader : vka_ndsr_fsr4in;
         VkShaderModule module{};
         if (d.CreateShaderModule(d.device, &shader, nullptr, &module) != VK_SUCCESS) return false;
         VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
@@ -317,8 +319,8 @@ struct LitePass::State {
 
         failure = "working_images";
         if (spatial) {
-            if (!result.Create(d, allocator, output, fp16, output_usage) ||
-                !result.View(d, opaque_result, true)) return false;
+            if (!fused && (!result.Create(d, allocator, output, fp16, output_usage) ||
+                           !result.View(d, opaque_result, true))) return false;
             ctx = port_sr_create(&d, directory.c_str());
             if (!ctx || !wl_fsr412_lite_is_gpu_ready(ctx)) {
                 failure = ctx ? wl_fsr412_lite_fail_reason(ctx) : "sr_create";
@@ -417,15 +419,15 @@ struct LitePass::State {
     Result Spatial(Scheduler& scheduler, VkCommandBuffer cb, VkImageView source, bool srgb,
                    bool reset) {
         VkBuffer input_buf{}, previous{};
-        const int ready = port_sr_begin(ctx, cb, reset, &input_buf, &previous, &htp_us);
+        const int ready = port_sr_begin(ctx, cb, reset, &input_buf);
         if (ready <= 0) {
             if (ready < 0) route.Fallback("sr_inference_failed");
             else route.Presented(false);
             Report("off", route.GpuOnly() ? route.reason : "sr_busy");
             return {};
         }
-        // The previous read and current pack use separate slots. A single
-        // result image is reused in draw order, after all earlier PP reads.
+        // The new input and the preceding result have separate storage. Order
+        // the pack after any earlier fragment reads of this reused slot.
         VkImageMemoryBarrier image{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
         image.srcAccessMask = initialized ? VK_ACCESS_SHADER_READ_BIT : 0;
         image.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -438,7 +440,8 @@ struct LitePass::State {
         slots.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_HOST_WRITE_BIT;
         slots.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
         d.CmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_HOST_BIT,
-                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &slots, 0, nullptr, 1, &image);
+                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &slots, 0, nullptr,
+                             fused ? 0u : 1u, fused ? nullptr : &image);
         initialized = true;
         const VkDescriptorImageInfo images[] = {
             {nearest, source, read_only}, {VK_NULL_HANDLE, result.view, general}};
@@ -455,34 +458,43 @@ struct LitePass::State {
         const auto run = [&](VkBuffer buffer, bool unpack) {
             const VkDescriptorBufferInfo info{buffer, 0, VK_WHOLE_SIZE};
             writes[2].pBufferInfo = &info;
+            // Pack-only SPIR-V has bindings 0 and 2. Never bind a null
+            // storage image or allocate a full-size dummy for binding 1.
+            if (fused) writes[1] = writes[2];
             VULKAN_HPP_DEFAULT_DISPATCHER.vkCmdPushDescriptorSetKHR(
-                cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 3, writes);
+                cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, fused ? 2 : 3, writes);
             const uint32_t pc[] = {unpack ? 1u : 0u, srgb ? 1u : 0u, 640u * 360u * 9u};
             d.CmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), pc);
             d.CmdDispatch(cb, unpack ? 240 : 160, unpack ? 135 : 90, 1);
         };
         run(input_buf, false);
-        port_sr_submit(ctx, cb);
+        const int pair = port_sr_record(ctx, cb, &previous, &htp_us);
         ++dispatched;
-        if (previous) run(previous, true);
-        image.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-        image.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        image.oldLayout = general;
-        image.newLayout = read_only;
-        d.CmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                             VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &image);
+        pending_job = true;
+        if (!fused) {
+            if (previous) run(previous, true);
+            image.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+            image.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            image.oldLayout = general;
+            image.newLayout = read_only;
+            d.CmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                 VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &image);
+        }
         scheduler.InvalidateGraphicsBindings();
         if (discontinuity.load() || suspended.load()) {
             discontinuity.store(true);
             return {};
         }
-        route.Presented(previous != VK_NULL_HANDLE);
+        if (pair < 0) route.Fallback("sr_inference_failed");
+        else if (pair == 2) route.ResetHistory();
+        else route.Presented(previous != VK_NULL_HANDLE);
         if (!previous) {
-            Report("off", route.GpuOnly() ? route.reason : "sr_no_previous");
+            Report("off", route.GpuOnly() ? route.reason : pair == 2 ? "sr_priming" : "sr_no_previous");
             return {};
         }
         ++consumed;
         Report("spatial", "polyphase_3_2");
+        if (fused) return {vk::ImageView{}, true, true, vk::Buffer{previous}};
         return {vk::ImageView{opaque_result}, true, true};
     }
 
@@ -540,7 +552,7 @@ LitePass::LitePass(std::unique_ptr<State> value) : state{std::move(value)} {}
 LitePass::~LitePass() = default;
 
 std::unique_ptr<LitePass> LitePass::Create(const Instance& instance, vk::Extent2D target,
-                                            bool frame_generation) {
+                                            bool frame_generation, bool fused_decode) {
     if (!Exact("GOW3_PORT_SCALER", "fsr41")) return nullptr;
     const char* path = std::getenv("GOW3_PORT_LITE_DIR");
     if (frame_generation || !instance.UsesPortSync2() || !path || path[0] != '/' ||
@@ -550,6 +562,7 @@ std::unique_ptr<LitePass> LitePass::Create(const Instance& instance, vk::Extent2
     }
     auto s = std::make_unique<State>();
     s->spatial = Exact("GOW3_PORT_NPU_SPATIAL", "1");
+    s->fused = s->spatial && fused_decode;
     s->route.prefer_spatial = s->spatial || Exact("GOW3_PORT_LITE_FALLBACK", "sgsr1");
     if (Exact("GOW3_PORT_LITE_INPUT", "960x540")) s->input = vk::Extent2D{960, 540};
     if (Exact("GOW3_PORT_LITE_INPUT", "1280x720")) s->input = vk::Extent2D{1280, 720};
@@ -572,6 +585,13 @@ std::unique_ptr<LitePass> LitePass::Create(const Instance& instance, vk::Extent2
 
 bool LitePass::SpatialFallback() const {
     return state->route.UseSpatial();
+}
+
+void LitePass::Submitted() {
+    if (state->pending_job) {
+        state->pending_job = false;
+        port_sr_kick(state->ctx);
+    }
 }
 
 void LitePass::SetFrameGeneration(bool enabled) {

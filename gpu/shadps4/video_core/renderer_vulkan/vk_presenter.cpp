@@ -212,7 +212,7 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
     }
     pp_pass.Create(device, swapchain.GetSurfaceFormat().format);
 #if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
-    lite_pass = HostPasses::LitePass::Create(instance, swapchain.GetExtent(), lsfg_requested.multiplier > 2);
+    lite_pass = HostPasses::LitePass::Create(instance, swapchain.GetExtent(), lsfg_requested.multiplier > 2, pp_pass.HasNpuDecode());
 #endif
     Gow3Overlay::Init(instance, swapchain.GetSurfaceFormat().format, num_images);
 
@@ -624,6 +624,7 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
         attribute.attrib.pixel_format == Libraries::VideoOut::PixelFormat::A2R10G10B10Srgb;
     auto final_settings = pp_settings;
     auto final_input = image_size;
+    vk::Buffer npu_tensor{};
 #if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
     HostPasses::LitePass::Result lite{};
     if (try_lite) {
@@ -634,8 +635,9 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
                                  !upscaled && sdr,
                                  pp_settings.srgb_input != 0,
                                  view_info.mapping.r == vk::ComponentSwizzle::eB);
-        if (lite.view) {
-            image_view = lite.view;
+        if (lite.view || lite.tensor) {
+            if (lite.view) image_view = lite.view;
+            npu_tensor = lite.tensor;
             final_input = vk::Extent2D{frame->width, frame->height};
             final_settings.srgb_input = 0; // Lite returns linear RGBA16F.
         }
@@ -678,7 +680,7 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
         }
     }
 #endif
-    pp_pass.Render(cmdbuf, image_view, final_input, *frame, final_settings);
+    pp_pass.Render(cmdbuf, image_view, final_input, *frame, final_settings, npu_tensor);
 #ifdef __ANDROID__
     // Only log dimensions from a real frame, including any scaler fallback.
     const char* scaler = route;
@@ -688,7 +690,7 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     }();
     if (upscaled && spatial_gsr2) scaler = "gsr2";
 #if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
-    if (lite.view) scaler = lite.spatial ? "npu15" : "fsr41";
+    if (lite.view || lite.tensor) scaler = lite.spatial ? "npu15" : "fsr41";
 #endif
     static thread_local unsigned last_w{}, last_h{}, last_out_w{}, last_out_h{};
     static thread_local const char* last_scaler{};
@@ -719,6 +721,10 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     frame->ready_tick = draw_scheduler.CurrentTick();
     SubmitInfo info{};
     draw_scheduler.Flush(info);
+#if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
+    // Also kick a job whose preceding frame was missing or interrupted.
+    if (lite_pass) lite_pass->Submitted();
+#endif
 
     // gow3: the GPU command thread runs at most GOW3_FRAMES_AHEAD (default 1) guest frames
     // ahead of the GPU: it waits here for the frame that many flips back. When the GPU is the

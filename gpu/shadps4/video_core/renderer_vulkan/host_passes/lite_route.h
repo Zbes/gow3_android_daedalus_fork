@@ -29,6 +29,7 @@ struct LiteRoute {
         Fallback(status);
         return false;
     }
+    void ResetHistory() { missed = 0; }
     void Presented(bool used_htp) {
         if (GpuOnly()) return;
         if (used_htp) missed = 0;
