@@ -244,7 +244,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           lib = Path('out/bionic/lib/libgow3gpu.so').read_bytes()
-          for s in (b'PORT_SR_TIMING ', b'PORT_SR decode=', b'PORT_LITE ', b'PORT_LITE_FALLBACK %s %s', b'GOW3_PORT_LITE_FALLBACK', b'no_timely_htp_results', b'sgsr1', b'PORT_QNN v79_stub=', b'/vendor/lib64/libcdsprpc.so', b'PORT_SR ready', b'@port_spatial', b'PORT_QNN probe=', b'GOW3_PORT_LITE_DIR', b'libQnnHtp.so',b'PORT_ZEROFG starting 1.3.0 x%u zero_pacer=%d',b'engine=%s\nzero_pacer=%d',b'PORT_ZEROFG interpolate_failed=%d'):
+          for s in (b'PORT_SR cooldown ', b'PORT_SR retry ', b'PORT_SR recovered ', b'PORT_SR_TIMING ', b'PORT_SR decode=', b'PORT_LITE ', b'PORT_LITE_FALLBACK %s %s', b'GOW3_PORT_LITE_FALLBACK', b'no_timely_htp_results', b'sgsr1', b'PORT_QNN v79_stub=', b'/vendor/lib64/libcdsprpc.so', b'PORT_SR ready', b'@port_spatial', b'PORT_QNN probe=', b'GOW3_PORT_LITE_DIR', b'libQnnHtp.so',b'PORT_ZEROFG starting 1.3.0 x%u zero_pacer=%d',b'engine=%s\nzero_pacer=%d',b'PORT_ZEROFG interpolate_failed=%d'):
               assert s in lib, s
           print("PASS: built Android renderer contains the Lite bridge and QNN loader")
           PY

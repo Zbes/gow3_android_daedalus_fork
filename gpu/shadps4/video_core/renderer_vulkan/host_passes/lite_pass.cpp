@@ -423,7 +423,7 @@ struct LitePass::State {
         if (ready <= 0) {
             if (ready < 0) route.Fallback("sr_inference_failed");
             else route.Presented(false);
-            Report("off", route.GpuOnly() ? route.reason : "sr_busy");
+            Report("off", route.GpuOnly() ? route.Reason() : "sr_busy");
             return {};
         }
         // The new input and the preceding result have separate storage. Order
@@ -503,7 +503,7 @@ struct LitePass::State {
         else if (pair == 2) route.ResetHistory();
         else route.Presented(previous != VK_NULL_HANDLE);
         if (!previous) {
-            Report("off", route.GpuOnly() ? route.reason : pair == 2 ? "sr_priming" : "sr_no_previous");
+            Report("off", route.GpuOnly() ? route.Reason() : pair == 2 ? "sr_priming" : "sr_no_previous");
             return {};
         }
         ++consumed;
@@ -556,8 +556,9 @@ struct LitePass::State {
             return {};
         }
         if (used) ++consumed;
-        route.Presented(used != 0);
-        Report(used ? "npu" : "gpu", route.GpuOnly() ? route.reason : why);
+        if (reset && !used) route.ResetHistory();
+        else route.Presented(used != 0, now);
+        Report(used ? "npu" : "gpu", route.GpuOnly() ? route.Reason() : why);
         return {vk::ImageView{opaque_result}, used != 0};
     }
 };
@@ -598,7 +599,7 @@ std::unique_ptr<LitePass> LitePass::Create(const Instance& instance, vk::Extent2
 }
 
 bool LitePass::SpatialFallback() const {
-    return state->route.UseSpatial();
+    return state->route.Bypass();
 }
 
 void LitePass::Submitted() {
@@ -620,7 +621,7 @@ LitePass::Result LitePass::Render(Scheduler& scheduler, vk::CommandBuffer cb, vk
                                   vk::Extent2D input, vk::Extent2D output, bool eligible,
                                   bool srgb, bool swap_rb) {
     auto& s = *state;
-    if (s.route.UseSpatial()) return {};
+    if (s.route.Bypass()) return {};
     ++s.seq;
     // Never resize or destroy resources in flight. Menus, movie transitions and unmatched
     // VideoOut buffers bypass Lite. Returning to the verified pair starts a fresh history.
@@ -642,6 +643,11 @@ LitePass::Result LitePass::Render(Scheduler& scheduler, vk::CommandBuffer cb, vk
     case State::Ready:
         break;
     }
+    // A missed deadline keeps the initialized graph and its in-flight slots.
+    // Invalidate only the image history. Dispatch collects or discards the
+    // old job using the original sequence and ownership rules, without waiting.
+    if (s.route.cooling && s.route.BeginProbe(Clock::now())) Invalidate();
+
     // Stays on the original presentation path during graph preparation. Only the
     // SDK worker builds the graph. Never wait on that worker from the frame loop.
     if (!s.spatial && !s.route.GpuOnly() && !wl_fsr412_lite_prepare_npu(s.ctx) &&
@@ -649,7 +655,7 @@ LitePass::Result LitePass::Render(Scheduler& scheduler, vk::CommandBuffer cb, vk
         s.Report("loading", "graph");
         return {};
     }
-    // Only switch after a terminal failure, never on a single late NPU result.
+    // Terminal failures only. Cooldown never destroys or recreates the graph.
     // Previously submitted images live until normal timeline retirement.
     if (s.route.UseSpatial()) {
         s.Report("off", s.route.reason);
