@@ -474,7 +474,7 @@
     <string name="sync2_ubo">Turnip fragment buffers</string>
     <string name="sync2_ubo_hint">When off, only vertex shaders use the Turnip buffer optimization.</string>
     <string name="sync2_vrs">Variable rate shading (VRS)</string>
-    <string name="sync2_vrs_hint">When off, supported effects use full shading rate.</string>
+    <string name="sync2_vrs_hint">Off by default. Reduces shading work for some effects but may alter surface colours.</string>
     <string name="sync2_defer">Deferred GPU readbacks</string>
     <string name="sync2_defer_hint">Turning this off also stops reusing previous frames for CPU reads. It can cause stutter.</string>
     <string name="renderer_auto">Auto (recommended)</string>
@@ -496,6 +496,7 @@
     <string name="port_audio_default">Original · stereo</string>
     <string name="port_scaling_title">Upscaling and filters</string>
     <string name="port_scaling_hint">Restart with Sync2 to upscale up to 540p to 720p, or 720p and 900p to 1080p. The Korean edition checks 540p, 720p and 900p and uses native resolution if verification fails.</string>
+    <string name="lite_unavailable">FSR 4.1 Lite unavailable · Detected chip %1$s\nRequires Android 13 or newer, Snapdragon 8 Elite (SM8750), the Adreno runtime and a Lite-enabled build.</string>
     <string name="lite_v79_name">FSR 4.1 Lite · NPU test</string>
     <string name="lite_v79_hint">Restart with Auto and 540p, 720p or 900p. Choose 2× or turn off frame generation. Only colour is used. HTP appears in the HUD after a completed NPU result is used.</string>
     <string name="lite_v79_conflict">Lite works with 2× frame generation. At 3× or 4×, Lite is paused. If you started at 3× or 4×, restart at 2× or Off to load Lite.</string>

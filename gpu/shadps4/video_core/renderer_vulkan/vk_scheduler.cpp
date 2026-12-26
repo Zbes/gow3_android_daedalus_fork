@@ -565,7 +565,13 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
 
     static constexpr std::array<vk::PipelineStageFlags, 4> wait_stage_masks = {
         vk::PipelineStageFlagBits::eAllCommands,
+#ifdef __ANDROID__
+        // AHB acquire can precede an LSFG image or real-frame wait in slot 1.
+        // The first consumer in both cases is a transfer, before colour output.
+        vk::PipelineStageFlagBits::eAllCommands,
+#else
         vk::PipelineStageFlagBits::eColorAttachmentOutput,
+#endif
         vk::PipelineStageFlagBits::eAllCommands,
         vk::PipelineStageFlagBits::eAllCommands,
     };

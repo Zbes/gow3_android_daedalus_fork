@@ -208,10 +208,13 @@ final class PerfHudOverlay extends View {
             if (running && owner==samplerHandler) {
                 final int sample=snapFps;
                 final boolean valid=lastSampleNanos>0 && sample>0;
-                String rate=HudFields.selected(mask,HudFields.FPS) ? rateText() : "—";
+                boolean showFps=HudFields.selected(mask,HudFields.FPS);
+                String base=!showFps ? "—" : snapFpsSegment!=null ? snapFpsSegment : String.valueOf(sample);
+                PerfHudMetrics.GpuTime timing=showFps ? gpuTime : null;
+                long now=SystemClock.elapsedRealtime();
+                String shortRate=timing==null ? base : timing.rateLabel(base,now,true);
+                String rate=timing!=null && snapFpsSegment==null ? timing.rateLabel(base,now,false) : shortRate;
                 String cpu=cpuText(), gpu=HudFields.selected(mask,HudFields.GPU) ? gpuText() : "—";
-                int suffix=Math.max(rate.indexOf(" LSFG "),rate.indexOf(" ZeroFG "));
-                String shortRate=suffix>0 ? rate.substring(0,suffix) : rate;
                 String shortGpu=snapGpu!=null ? snapGpu : gpu;
                 String ram=memoryLong,brief=memoryShort,temp=temperature,power=drawPower;
                 uiHandler.post(() -> {
@@ -608,12 +611,6 @@ final class PerfHudOverlay extends View {
         return PerfHudMetrics.gpuLine(renderer,snapGpu==null ? "—" : snapGpu,"—");
     }
     private String cpuText() { return snapCpu!=null ? snapCpu : "—"; }
-    private String rateText() {
-        String rate=snapFpsSegment==null ? String.valueOf(snapFps) : snapFpsSegment;
-        PerfHudMetrics.GpuTime timing=gpuTime;
-        String video=timing==null ? "" : timing.videoText(android.os.SystemClock.elapsedRealtime());
-        return video.isEmpty() ? rate : rate+" · "+video;
-    }
 
     private boolean compact;
     private String value(int i) {

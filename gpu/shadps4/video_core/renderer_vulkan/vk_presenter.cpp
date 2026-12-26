@@ -21,6 +21,7 @@
 #include "video_core/renderer_vulkan/vk_presenter.h"
 #ifdef __ANDROID__
 #include "gow3_lsfg.h"  // zFitness native bloodframe integration
+#include "port_fg_route.h"
 #endif
 #include "video_core/renderer_vulkan/vk_warmup_inbox.h"
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
@@ -145,7 +146,7 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
       draw_scheduler{instance, true}, present_scheduler{instance}, flip_scheduler{instance},
 #ifdef __ANDROID__
       lsfg_requested{Gow3LsfgState::Initial()}, lsfg_watch{lsfg_requested},
-      lsfg{Lsfg::Create(instance, lsfg_requested)},
+      lsfg{lsfg_requested.zero_fg ? Lsfg::Create(instance, lsfg_requested) : nullptr},
       swapchain{instance, window, lsfg ? lsfg->Multiplier() : 0},
 #else
       swapchain{instance, window},
@@ -161,6 +162,9 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
 
     // Create presentation frames.
     present_frames.resize(num_images);
+#ifdef __ANDROID__
+    fg_inputs.resize(num_images);
+#endif
     for (u32 i = 0; i < num_images; i++) {
         Frame& frame = present_frames[i];
         frame.id = i;
@@ -233,9 +237,15 @@ Presenter::~Presenter() {
 #endif
 
     const vk::Device device = instance.GetDevice();
+#ifdef __ANDROID__
+    for (auto& slot : fg_inputs) {
+        if (slot.image_view) device.destroyImageView(slot.image_view);
+        if (slot.image) vmaDestroyImage(instance.GetAllocator(), slot.image, slot.allocation);
+    }
+#endif
     for (auto& frame : present_frames) {
-        vmaDestroyImage(instance.GetAllocator(), frame.image, frame.allocation);
         device.destroyImageView(frame.image_view);
+        vmaDestroyImage(instance.GetAllocator(), frame.image, frame.allocation);
         device.destroyFence(frame.present_done);
     }
 }
@@ -244,13 +254,16 @@ bool Presenter::IsVideoOutSurface(const AmdGpu::ColorBuffer& color_buffer) const
     return std::ranges::find(vo_buffers_addr, color_buffer.Address()) != vo_buffers_addr.cend();
 }
 
-void Presenter::RecreateFrame(Frame* frame, u32 width, u32 height) {
+bool Presenter::RecreateFrame(Frame* frame, u32 width, u32 height, bool optional) {
     const vk::Device device = instance.GetDevice();
     if (frame->image_view) {
         device.destroyImageView(frame->image_view);
+        frame->image_view = nullptr;
     }
     if (frame->image) {
         vmaDestroyImage(instance.GetAllocator(), frame->image, frame->allocation);
+        frame->image = nullptr;
+        frame->allocation = nullptr;
     }
 
     const vk::Format format = swapchain.GetSurfaceFormat().format;
@@ -281,6 +294,7 @@ void Presenter::RecreateFrame(Frame* frame, u32 width, u32 height) {
     VkResult result = vmaCreateImage(instance.GetAllocator(), &unsafe_image_info, &alloc_info,
                                      &unsafe_image, &frame->allocation, nullptr);
     if (result != VK_SUCCESS) [[unlikely]] {
+        if (optional) return false;
         LOG_CRITICAL(Render_Vulkan, "Failed allocating texture with error {}",
                      vk::to_string(vk::Result{result}));
         UNREACHABLE();
@@ -300,12 +314,19 @@ void Presenter::RecreateFrame(Frame* frame, u32 width, u32 height) {
             .layerCount = 1,
         },
     };
-    auto view = Check<"create frame image view">(device.createImageView(view_info));
-    frame->image_view = view;
+    auto view = device.createImageView(view_info);
+    if (optional && view.result != vk::Result::eSuccess) {
+        vmaDestroyImage(instance.GetAllocator(), frame->image, frame->allocation);
+        frame->image = nullptr;
+        frame->allocation = nullptr;
+        return false;
+    }
+    frame->image_view = Check<"create frame image view">(std::move(view));
     frame->width = width;
     frame->height = height;
 
     frame->is_hdr = swapchain.GetHDR();
+    return true;
 }
 
 Frame* Presenter::PrepareLastFrame() {
@@ -587,6 +608,37 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
         }
     }
 #endif
+#ifdef __ANDROID__
+    // Keep the real frame on the original high-quality spatial pass. If the
+    // CPU-side LSFG device is ready, feed it a native-size, colour-correct
+    // frame instead of copying an already upscaled 1080p frame to its queue.
+    const char* route = pp_pass.ActiveScaler(final_input, *frame, final_settings);
+    const bool fg_sdr = !frame->is_hdr && !final_settings.hdr &&
+        attribute.attrib.pixel_format != Libraries::VideoOut::PixelFormat::A2R10G10B10Bt2020Pq;
+    if (!fg_memory_fallback && PortFgRoute::NativeSpatial(instance.UsesPortSync2(), !upscaled,
+            fg_sdr, route, final_input.width, final_input.height, frame->width, frame->height)) {
+        frame->fg_extent = final_input;
+        if (need_fg_input.load(std::memory_order_relaxed)) {
+            Frame& small = fg_inputs[frame->id];
+            small.id = frame->id;
+            const bool fits = small.image && small.width == final_input.width &&
+                              small.height == final_input.height;
+            if (fits || RecreateFrame(&small, final_input.width, final_input.height, true)) {
+                auto begin = pre_barrier;
+                begin.image = small.image;
+                begin.srcStageMask = vk::PipelineStageFlagBits2::eAllCommands;
+                begin.srcAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite;
+                cmdbuf.pipelineBarrier2({.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &begin});
+                pp_pass.Render(cmdbuf, image_view, final_input, small, final_settings);
+                frame->fg_input = &small;
+            } else {
+                fg_memory_fallback = true;
+                frame->fg_extent = vk::Extent2D{};
+                std::fprintf(stderr, "PORT_FG_ROUTE fallback=surface_allocation\n");
+            }
+        }
+    }
+#endif
     pp_pass.Render(cmdbuf, image_view, final_input, *frame, final_settings);
 #ifdef __ANDROID__
     // Only log dimensions from a real frame, including any scaler fallback.
@@ -812,7 +864,17 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
 
 #ifdef __ANDROID__
     if (!is_game_frame || is_reusing_frame) reset_fg_history = true;
-    if (lsfg && is_game_frame && !is_reusing_frame) {
+    const bool real = is_game_frame && !is_reusing_frame;
+    const bool pre_scale = frame->fg_extent.width &&
+        PortFgRoute::BeforeScaling(lsfg_requested.multiplier, lsfg_requested.zero_fg);
+    const auto requested_size = pre_scale ? frame->fg_extent : vk::Extent2D{frame->width, frame->height};
+    if (real && lsfg_startup.Poll(instance, lsfg_requested, requested_size.width,
+                                  requested_size.height, lsfg)) {
+        ApplyLsfgOutputMode();
+    }
+    // During startup or until the draw thread supplies the first native image,
+    // present the original frame immediately.
+    if (lsfg && real && (!pre_scale || frame->fg_input)) {
         const vk::Extent2D extent = swapchain.GetExtent();
         SetExpectedGameSize(s32(extent.width), s32(extent.height));
         // Unlike Bloodborne, the GoW III guest can output a SHA-patched
@@ -822,7 +884,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
         // Bloodframe accepts the real source frame size and SubmitToSwapchain
         // already letterboxes/blits the resulting frames to the AHB surface.
         if (frame->width > 0 && frame->height > 0 &&
-            PresentWithLsfg(frame)) {
+            PresentWithLsfg(frame, pre_scale ? *frame->fg_input : *frame)) {
             free_frame();
             DebugState.IncFlipFrameNum();
             return;
@@ -1000,7 +1062,7 @@ void Presenter::PollLsfgState() {
         WriteLsfgStats();
         return; // 无变化
     }
-    if (next == lsfg_requested && (lsfg || !next.On())) {
+    if (next == lsfg_requested) {
         WriteLsfgStats();
         return; // 状态没变（或引擎该在而不在的请求已应用过）
     }
@@ -1053,27 +1115,30 @@ void Presenter::ApplyLsfgState(const Gow3LsfgState::State& next) {
     // 帧边界：本函数跑在 present 线程两帧之间，没有循环持有的缓冲。引擎的 flow
     // scale/模型/生成帧数在启动时固定——任何“开”态变化都是重建 Lsfg：旧的等最后
     // 一批完成并析构，新的在下一个真实帧建上下文（头几帧只填时域历史）。
+    lsfg_startup.Reset();
     lsfg.reset();
     // Clear a previous engine's HUD sample immediately on a live switch.
     lsfg_stats_cleared = false;
     WriteLsfgStats();
     lsfg_stats_ts = {};
-    if (next.On()) {
+    if (next.On() && next.zero_fg) {
         lsfg = Lsfg::Create(instance, next);
     }
     // Use the active engine's multiplier, including a failed enable or a live change.
     ApplyLsfgOutputMode();
     if (lsfg && lsfg->IsZero()) {
         LOG_INFO(Render_Vulkan, "ZeroFG: now x{}, ZeroPacer {}", next.multiplier, next.zero_pacer);
-    } else if (lsfg) {
-        LOG_INFO(Render_Vulkan, "LSFG: now x{}, flow {:.2f}, performance {}, fp16 {}",
-                 next.multiplier, next.flow, next.performance ? 1 : 0, next.fp16 ? 1 : 0);
+    } else if (next.On() && !next.zero_fg) {
+        LOG_INFO(Render_Vulkan, "LSFG: preparing x{} on next frame", next.multiplier);
     } else {
         LOG_INFO(Render_Vulkan, "LSFG: off");
     }
 }
 
 void Presenter::ApplyLsfgOutputMode() {
+    need_fg_input.store(lsfg && !lsfg->IsZero(), std::memory_order_relaxed);
+    reset_fg_history = true;
+    last_fg_input = vk::Extent2D{};
 #if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
     if (lite_pass) lite_pass->SetFrameGeneration(lsfg_requested.multiplier > 2);
 #endif
@@ -1091,7 +1156,63 @@ void Presenter::ApplyFramesCap() {
     free_cv.notify_all();
 }
 
-bool Presenter::PresentWithLsfg(Frame* frame) {
+// Bloodframe output images are transfer sources, not sampled views. The
+// present queue has consumed the native input before reusing it for scaling.
+// The real frame keeps its own image and its original spatial pass.
+void Presenter::ScaleGenerated(vk::CommandBuffer cmd, vk::Image generated, Frame& scratch,
+                               vk::Extent2D extent) {
+    using Access = vk::AccessFlagBits;
+    using Layout = vk::ImageLayout;
+    const auto transition = [](vk::Image image, Layout from, Layout to,
+                               vk::AccessFlags src, vk::AccessFlags dst,
+                               u32 owner = VK_QUEUE_FAMILY_IGNORED,
+                               u32 next = VK_QUEUE_FAMILY_IGNORED) {
+        return vk::ImageMemoryBarrier{
+            .srcAccessMask = src, .dstAccessMask = dst,
+            .oldLayout = from, .newLayout = to,
+            .srcQueueFamilyIndex = owner, .dstQueueFamilyIndex = next,
+            .image = image, .subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1},
+        };
+    };
+    const auto barrier = [&](const auto& barriers) {
+        PortSync::Barrier(instance.UsesPortSync2(), cmd, vk::PipelineStageFlagBits::eAllCommands,
+                          vk::PipelineStageFlagBits::eAllCommands, {}, {}, {}, barriers);
+    };
+    const auto [acquire_src, acquire_dst] = swapchain.AcquireQueues();
+    const auto [release_src, release_dst] = swapchain.ReleaseQueues();
+    barrier(std::array{
+        transition(generated, Layout::eGeneral, Layout::eTransferSrcOptimal, Access::eNone,
+                   Access::eTransferRead, VK_QUEUE_FAMILY_EXTERNAL, instance.GetGraphicsQueueFamilyIndex()),
+        transition(scratch.image, Layout::eGeneral, Layout::eTransferDstOptimal,
+                   Access::eMemoryRead | Access::eMemoryWrite, Access::eTransferWrite),
+    });
+    cmd.blitImage(generated, Layout::eTransferSrcOptimal, scratch.image, Layout::eTransferDstOptimal,
+                  MakeImageBlitFit(scratch.width, scratch.height, scratch.width, scratch.height),
+                  vk::Filter::eNearest);
+    Frame target{};
+    target.image = swapchain.Image();
+    target.image_view = swapchain.ImageView();
+    target.width = extent.width;
+    target.height = extent.height;
+    barrier(std::array{
+        transition(scratch.image, Layout::eTransferDstOptimal, Layout::eShaderReadOnlyOptimal,
+                   Access::eTransferWrite, Access::eShaderRead),
+        transition(target.image, swapchain.PresentLayout(), Layout::eColorAttachmentOptimal,
+                   Access::eNone, Access::eColorAttachmentWrite, acquire_src, acquire_dst),
+    });
+    // Already SDR-encoded by the original pass. No second user gamma adjustment.
+    HostPasses::PostProcessingPass::Settings settings{};
+    settings.srgb_input = 1;
+    pp_pass.Render(cmd, scratch.image_view, {scratch.width, scratch.height}, target, settings);
+    barrier(std::array{
+        transition(scratch.image, Layout::eShaderReadOnlyOptimal, Layout::eGeneral,
+                   Access::eShaderRead, Access::eNone),
+        transition(target.image, Layout::eGeneral, swapchain.PresentLayout(),
+                   Access::eColorAttachmentWrite, Access::eNone, release_src, release_dst),
+    });
+}
+
+bool Presenter::PresentWithLsfg(Frame* frame, Frame& input) {
     // Keep the present_done fence SIGNALED until we have actually acquired
     // a buffer for the real frame. If Bloodframe fails, or the compositor
     // offers no buffer, GetRenderFrame must not wait forever on an unsignaled
@@ -1101,11 +1222,18 @@ bool Presenter::PresentWithLsfg(Frame* frame) {
     // WaitSubmitted(tick) 守卫（其 recording 线程异步提交才有此需求；gow3 的无参
     // WaitSubmitted 是 GPU 完成等待，会无谓卡流水线——见 vk_presenter 旧注释）。
     const bool local = lsfg->IsZero();
+    const vk::Extent2D input_size{input.width, input.height};
+    if (last_fg_input != input_size) {
+        last_fg_input = input_size;
+        std::fprintf(stderr, "PORT_FG_ROUTE engine=%s stage=%s input=%ux%u output=%ux%u\n",
+                     local ? "zerofg" : "lsfg", &input != frame ? "native" : "surface",
+                     input.width, input.height, frame->width, frame->height);
+    }
     const bool discontinuity = reset_fg_history || fg_generation != swapchain.Generation();
     reset_fg_history = false;
     fg_generation = swapchain.Generation();
     const int generated =
-        lsfg->ProcessFrame(present_scheduler, frame->image, frame->width, frame->height,
+        lsfg->ProcessFrame(present_scheduler, input.image, input.width, input.height,
                            frame->ready_semaphore, frame->ready_tick, 0,
                            local ? swapchain.AvailableImages() : 4u, discontinuity);
     if (generated < 0) {
@@ -1144,52 +1272,56 @@ bool Presenter::PresentWithLsfg(Frame* frame) {
             .baseArrayLayer = 0,
             .layerCount = VK_REMAINING_ARRAY_LAYERS,
         };
-        const auto [acquire_src, acquire_dst] = swapchain.AcquireQueues();
-        // Only destination AHB buffers use FOREIGN ownership.
-        const std::array pre_barriers{
-            vk::ImageMemoryBarrier{
-                .srcAccessMask = vk::AccessFlagBits::eNone,
-                .dstAccessMask = vk::AccessFlagBits::eTransferWrite,
-                .oldLayout = swapchain.PresentLayout(),
-                .newLayout = vk::ImageLayout::eTransferDstOptimal,
-                .srcQueueFamilyIndex = acquire_src,
-                .dstQueueFamilyIndex = acquire_dst,
+        if (&input != frame && extent.width == frame->width && extent.height == frame->height) {
+            ScaleGenerated(cmdbuf, output.image, input, extent);
+        } else {
+            const auto [acquire_src, acquire_dst] = swapchain.AcquireQueues();
+            // Only destination AHB buffers use FOREIGN ownership.
+            const std::array pre_barriers{
+                vk::ImageMemoryBarrier{
+                    .srcAccessMask = vk::AccessFlagBits::eNone,
+                    .dstAccessMask = vk::AccessFlagBits::eTransferWrite,
+                    .oldLayout = swapchain.PresentLayout(),
+                    .newLayout = vk::ImageLayout::eTransferDstOptimal,
+                    .srcQueueFamilyIndex = acquire_src,
+                    .dstQueueFamilyIndex = acquire_dst,
+                    .image = dst,
+                    .subresourceRange = color_range,
+                },
+                vk::ImageMemoryBarrier{
+                    .srcAccessMask = local ? vk::AccessFlagBits::eShaderWrite
+                                           : vk::AccessFlagBits::eColorAttachmentWrite,
+                    .dstAccessMask = vk::AccessFlagBits::eTransferRead,
+                    .oldLayout = vk::ImageLayout::eGeneral,
+                    .newLayout = vk::ImageLayout::eTransferSrcOptimal,
+                    .srcQueueFamilyIndex = local ? VK_QUEUE_FAMILY_IGNORED : VK_QUEUE_FAMILY_EXTERNAL,
+                    .dstQueueFamilyIndex = local ? VK_QUEUE_FAMILY_IGNORED : instance.GetGraphicsQueueFamilyIndex(),
+                    .image = output.image,
+                    .subresourceRange = color_range,
+                },
+            };
+            PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eAllCommands,
+                                   vk::PipelineStageFlagBits::eTransfer,
+                                   vk::DependencyFlagBits::eByRegion, {}, {}, pre_barriers);
+            cmdbuf.blitImage(output.image, vk::ImageLayout::eTransferSrcOptimal, dst,
+                             vk::ImageLayout::eTransferDstOptimal,
+                             MakeImageBlitFit(input.width, input.height, extent.width, extent.height),
+                             vk::Filter::eLinear);
+            const auto [release_src, release_dst] = swapchain.ReleaseQueues();
+            const vk::ImageMemoryBarrier to_present{
+                .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
+                .dstAccessMask = vk::AccessFlagBits::eNone,
+                .oldLayout = vk::ImageLayout::eTransferDstOptimal,
+                .newLayout = swapchain.PresentLayout(),
+                .srcQueueFamilyIndex = release_src,
+                .dstQueueFamilyIndex = release_dst,
                 .image = dst,
                 .subresourceRange = color_range,
-            },
-            vk::ImageMemoryBarrier{
-                .srcAccessMask = local ? vk::AccessFlagBits::eShaderWrite
-                                       : vk::AccessFlagBits::eColorAttachmentWrite,
-                .dstAccessMask = vk::AccessFlagBits::eTransferRead,
-                .oldLayout = vk::ImageLayout::eGeneral,
-                .newLayout = vk::ImageLayout::eTransferSrcOptimal,
-                .srcQueueFamilyIndex = local ? VK_QUEUE_FAMILY_IGNORED : VK_QUEUE_FAMILY_EXTERNAL,
-                .dstQueueFamilyIndex = local ? VK_QUEUE_FAMILY_IGNORED : instance.GetGraphicsQueueFamilyIndex(),
-                .image = output.image,
-                .subresourceRange = color_range,
-            },
-        };
-        PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eAllCommands,
-                               vk::PipelineStageFlagBits::eTransfer,
-                               vk::DependencyFlagBits::eByRegion, {}, {}, pre_barriers);
-        cmdbuf.blitImage(output.image, vk::ImageLayout::eTransferSrcOptimal, dst,
-                         vk::ImageLayout::eTransferDstOptimal,
-                         MakeImageBlitFit(frame->width, frame->height, extent.width, extent.height),
-                         vk::Filter::eLinear);
-        const auto [release_src, release_dst] = swapchain.ReleaseQueues();
-        const vk::ImageMemoryBarrier to_present{
-            .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
-            .dstAccessMask = vk::AccessFlagBits::eNone,
-            .oldLayout = vk::ImageLayout::eTransferDstOptimal,
-            .newLayout = swapchain.PresentLayout(),
-            .srcQueueFamilyIndex = release_src,
-            .dstQueueFamilyIndex = release_dst,
-            .image = dst,
-            .subresourceRange = color_range,
-        };
-        PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eTransfer,
-                               vk::PipelineStageFlagBits::eBottomOfPipe,
-                               vk::DependencyFlagBits::eByRegion, {}, {}, to_present);
+            };
+            PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eTransfer,
+                                   vk::PipelineStageFlagBits::eBottomOfPipe,
+                                   vk::DependencyFlagBits::eByRegion, {}, {}, to_present);
+        }
         // Return the generated image to Bloodframe in GENERAL layout.
         // It was transitioned from GENERAL -> TRANSFER_SRC in pre_barriers.
         // Releasing it with oldLayout=GENERAL was INVALID and could cause
@@ -1427,6 +1559,10 @@ Frame* Presenter::GetRenderFrame() {
         }
     }
 
+#ifdef __ANDROID__
+    frame->fg_extent = vk::Extent2D{};
+    frame->fg_input = nullptr;
+#endif
     if (frame->width != expected_frame_width || frame->height != expected_frame_height ||
         frame->is_hdr != swapchain.GetHDR()) {
         RecreateFrame(frame, expected_frame_width, expected_frame_height);

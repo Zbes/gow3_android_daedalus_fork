@@ -160,7 +160,7 @@ private fun LiteImporter(onReady: () -> Unit) {
             val link = androidx.compose.ui.platform.LocalUriHandler.current
             Text(stringResource(R.string.lite_sources), color = LauncherColors.accent, fontSize = 13.sp,
                 modifier = Modifier.consoleClick {
-                    runCatching { link.openUri("https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.50/docs/FSR41-LITE.md") }
+                    runCatching { link.openUri("https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.51/docs/FSR41-LITE.md") }
                         .onFailure { message = R.string.lite_bad }
                 }.padding(vertical = 6.dp))
         }
@@ -233,6 +233,13 @@ internal fun HomePopup(
                             }
                             Text(stringResource(R.string.port_scaling_hint),
                                 color = LauncherColors.textMuted, fontSize = 12.sp)
+                        }
+                        if (!canImportLite) {
+                            val chip = if (android.os.Build.VERSION.SDK_INT >= 31)
+                                android.os.Build.SOC_MODEL else android.os.Build.HARDWARE
+                            Text(stringResource(R.string.lite_unavailable, chip.orEmpty().ifBlank { "—" }),
+                                color = LauncherColors.textMuted, fontSize = 12.sp,
+                                modifier = Modifier.padding(vertical = 6.dp))
                         }
                         OptionRow(stringResource(R.string.popup_gsr2_on), scaler == "gsr2") { scaler = "gsr2" }
                         if (scaler == "gsr2") {

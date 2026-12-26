@@ -38,13 +38,18 @@ final class UsbAndHudTest {
         assert !timing.videoText(511).contains("HTP");
         timing.liteLine("PORT_LITE npu 2540 0 2 25",550);
         assert timing.videoText(551).equals("720p→1080p HTP 2.5 ms");
+        assert timing.rateLabel("60→120 Z2×",551,true).equals("60→120 Z2× F4H");
+        assert timing.rateLabel("60→120 Z2×",9000,true).equals("60→120 Z2×");
         assert !timing.videoText(9000).contains("HTP");
         timing.liteLine("PORT_LITE gpu 0 3200 2 26",9100);
         assert timing.videoText(9101).endsWith("Lite GPU");
+        assert timing.rateLabel("60",9101,true).equals("60 F4G");
         timing.liteLine("PORT_LITE npu -1 0 not_a_number 27",9200);
         assert !timing.videoText(9201).contains("HTP");
         timing.videoLine("PORT_VIDEO 1280x720 1920x1080 fsr1");
         assert "720p→1080p FSR1".equals(timing.video);
+        assert timing.rateLabel("60",9202,true).equals("60 F1");
+        assert timing.rateLabel("60",9202,false).equals("60 · 720p→1080p FSR1");
         timing.videoLine("PORT_VIDEO 960x540 1280x720 sgsr1");
         assert "540p→720p SGSR1".equals(timing.video);
         timing.videoLine("PORT_VIDEO 1600x900 1920x1080 off");
@@ -156,17 +161,20 @@ final class UsbAndHudTest {
         try {
             java.nio.file.Files.writeString(stats.toPath(),"source_fps=32.9\npresented_fps=65.8\nmultiplier=2\n");
             PerfHudMetrics.FrameRates fg=PerfHudMetrics.FrameRates.read(stats,stats.lastModified()+100);
-            assert fg.hud().equals("33+33→66 LSFG 2x") && fg.generated==fg.source;
+            assert fg.hud().equals("33→66 L2×") && fg.generated==fg.source;
             assert PerfHudMetrics.FrameRates.read(stats,stats.lastModified()+3501)==null;
             assert fg.matches(2,false) && !fg.matches(2,true);
             String fgSample="source_fps=32.9\npresented_fps=65.8\nmultiplier=2\n";
             java.nio.file.Files.writeString(stats.toPath(),fgSample+"engine=zerofg\nzero_pacer=1\n");
             PerfHudMetrics.FrameRates zfg=PerfHudMetrics.FrameRates.read(stats,stats.lastModified());
-            assert zfg.hud().equals("33+33→66 ZeroFG 2x") && zfg.matches(2,true) && !zfg.matches(2,false);
+            assert zfg.hud().equals("33→66 Z2×") && zfg.matches(2,true) && !zfg.matches(2,false);
+            timing.videoLine("PORT_VIDEO 960x540 1280x720 sgsr1");
+            assert timing.rateLabel(zfg.hud(),9500,true).equals("33→66 Z2× G1");
+            assert timing.rateLabel(fg.hud(),9500,true).equals("33→66 L2× G1");
             java.nio.file.Files.writeString(stats.toPath(),fgSample+"engine=unknown\n");
             assert PerfHudMetrics.FrameRates.read(stats,stats.lastModified())==null;
             java.nio.file.Files.writeString(stats.toPath(),"source_fps=30\npresented_fps=48\nmultiplier=4\n");
-            assert PerfHudMetrics.FrameRates.read(stats,stats.lastModified()).hud().equals("30+18→48 LSFG 4x");
+            assert PerfHudMetrics.FrameRates.read(stats,stats.lastModified()).hud().equals("30→48 L4×");
             for (String raw:new String[]{"NaN","Infinity","-1","0","20","131","missing"}) {
                 java.nio.file.Files.writeString(stats.toPath(),"source_fps=30\npresented_fps="+raw+"\nmultiplier=4\n");
                 assert PerfHudMetrics.FrameRates.read(stats,stats.lastModified())==null;

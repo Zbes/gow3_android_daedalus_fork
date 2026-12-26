@@ -434,7 +434,7 @@
     <string name="sync2_ubo">Turnip 프래그먼트 버퍼</string>
     <string name="sync2_ubo_hint">끄면 버텍스 셰이더에만 버퍼 최적화를 적용합니다.</string>
     <string name="sync2_vrs">가변 셰이딩 (VRS)</string>
-    <string name="sync2_vrs_hint">끄면 해당 효과를 전체 셰이딩 비율로 처리합니다.</string>
+    <string name="sync2_vrs_hint">기본값은 꺼짐입니다. 켜면 일부 효과의 셰이딩 부하가 줄지만 표면 색이 달라질 수 있습니다.</string>
     <string name="sync2_defer">GPU 읽기 지연</string>
     <string name="sync2_defer_hint">끄면 CPU가 이전 프레임의 값을 재사용하지 않습니다. 끊김이 늘 수 있습니다.</string>
     <string name="renderer_auto">자동 (권장)</string>
@@ -456,6 +456,7 @@
     <string name="port_audio_default">원본 · 스테레오</string>
     <string name="port_scaling_title">화면 확대 및 필터</string>
     <string name="port_scaling_hint">Sync2에서 게임을 다시 시작하면 540p 이하는 720p로, 720p와 900p는 1080p로 확대합니다. 한국판은 540p·720p·900p를 검증해 적용하며, 검증에 실패하면 원본으로 실행합니다.</string>
+    <string name="lite_unavailable">FSR 4.1 Lite 사용 불가 · 감지된 칩셋 %1$s\nAndroid 13 이상, Snapdragon 8 Elite(SM8750), Adreno 런타임 및 Lite 지원 빌드가 필요합니다.</string>
     <string name="lite_v79_name">FSR 4.1 Lite · NPU 실험</string>
     <string name="lite_v79_hint">자동 렌더러에서 540p, 720p 또는 900p를 선택한 다음 프레임 생성을 2배로 설정하거나 끄고 재시작하세요. 색상만 처리하며 NPU 결과를 사용할 때만 HUD에 HTP가 표시됩니다.</string>
     <string name="lite_v79_conflict">Lite는 프레임 생성 2배와 함께 사용할 수 있습니다. 3배 또는 4배에서는 Lite가 중지됩니다. 3배나 4배로 시작한 경우 Lite를 사용하려면 2배 또는 끄기로 설정하고 재시작하세요.</string>

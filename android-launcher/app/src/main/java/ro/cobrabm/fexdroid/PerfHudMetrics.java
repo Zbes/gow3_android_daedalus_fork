@@ -140,6 +140,21 @@ final class PerfHudMetrics {
             String label=lite;
             return age<0 || age>4500 || label.isEmpty() ? video : video+" "+label;
         }
+        // Keep both measured rates and the active engine visible on a narrow strip.
+        // Only live Lite status can advertise an accelerator. A resolution alone
+        // does not establish that the upscaler produced a frame.
+        String rateLabel(String fps, long now, boolean compact) {
+            String detail=videoText(now).trim();
+            if (detail.isEmpty()) return fps;
+            if (!compact) return fps+" · "+detail;
+            if (detail.endsWith("SGSR1")) return fps+" G1";
+            if (detail.endsWith("FSR1")) return fps+" F1";
+            if (detail.endsWith("Lite GPU")) return fps+" F4G";
+            if (detail.endsWith("Lite …")) return fps+" F4…";
+            if (detail.endsWith("Lite off")) return fps+" F4–";
+            if (detail.contains("HTP")) return fps+" F4H";
+            return fps;
+        }
         private static final java.util.regex.Pattern VIDEO = java.util.regex.Pattern.compile(
             "PORT_VIDEO ([1-9][0-9]{1,3})x([1-9][0-9]{1,3}) ([1-9][0-9]{1,3})x([1-9][0-9]{1,3}) (off|fsr1|sgsr1|fsr41)");
         void videoLine(String line) {
@@ -482,7 +497,7 @@ final class PerfHudMetrics {
     }
     private static String fpsSegment(int sourceFps,int presentedFps,int multiplier,boolean zero) {
         if (multiplier < 2 || presentedFps < sourceFps || sourceFps <= 0) return String.valueOf(sourceFps);
-        return sourceFps + "+" + (presentedFps-sourceFps) + "→" + presentedFps + (zero ? " ZeroFG " : " LSFG ") + multiplier + "x";
+        return sourceFps + "→" + presentedFps + (zero ? " Z" : " L") + multiplier + "×";
     }
 
     /**

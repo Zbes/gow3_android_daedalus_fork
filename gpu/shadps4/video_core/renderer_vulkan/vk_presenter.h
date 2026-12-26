@@ -19,6 +19,7 @@
 #include "video_core/renderer_vulkan/vk_swapchain.h"
 #ifdef __ANDROID__
 #include "gow3_lsfg_state.h"
+#include "gow3_lsfg.h"
 #endif
 #include "video_core/texture_cache/texture_cache.h"
 
@@ -43,6 +44,10 @@ struct Frame {
     u64 ready_tick;
     bool is_hdr{false};
     u8 id{};
+#ifdef __ANDROID__
+    vk::Extent2D fg_extent{};
+    Frame* fg_input{};
+#endif
 
 };
 
@@ -115,14 +120,16 @@ public:
 private:
     Frame* GetRenderFrame();
 
-    void RecreateFrame(Frame* frame, u32 width, u32 height);
+    bool RecreateFrame(Frame* frame, u32 width, u32 height, bool optional = false);
 
 #ifdef __ANDROID__
     void PollLsfgState();
     void ApplyLsfgState(const Gow3LsfgState::State& next);
     void ApplyLsfgOutputMode();
     void ApplyFramesCap();
-    bool PresentWithLsfg(Frame* frame);
+    bool PresentWithLsfg(Frame* frame, Frame& input);
+    void ScaleGenerated(vk::CommandBuffer cmd, vk::Image generated, Frame& scratch,
+                        vk::Extent2D extent);
     void WriteLsfgStats();
 #endif
     void SetExpectedGameSize(s32 width, s32 height);
@@ -150,6 +157,12 @@ private:
     Gow3LsfgState::State lsfg_requested{Gow3LsfgState::Initial()};
     Gow3LsfgState::Watcher lsfg_watch{lsfg_requested};
     std::unique_ptr<Lsfg> lsfg;
+    LsfgStartup lsfg_startup;
+    // Native inputs are owned by their presentation slots, never by the guest.
+    std::vector<Frame> fg_inputs;
+    std::atomic_bool need_fg_input{false};
+    bool fg_memory_fallback{}; // draw thread
+    vk::Extent2D last_fg_input{}; // presentation thread
     std::atomic<u32> frames_cap{0};
     std::chrono::steady_clock::time_point lsfg_stats_ts{};
     bool lsfg_stats_active{false};
