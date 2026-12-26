@@ -166,6 +166,8 @@ jobs:
           sdk() { java -cp "$jar:$RUNNER_TEMP/approval" OfflineApk "$owner/port.pem" "$@"; }
           mkdir -p out/approval
           cp out/aligned.apk out/approval/port.bin
+          unzip -p out/aligned.apk res/raw/upscaler_notices.txt | cmp - gpu/shadps4/video_core/host_shaders/SPATIAL-NOTICES.md
+          echo 'PASS: spatial shader license texts included'
           "$bt/aapt2" link -I "$ANDROID_HOME/platforms/android-36/android.jar" --manifest "$owner/fixture/AndroidManifest.xml" -o out/empty.apk
           "$bt/zipalign" -P 16 -f 4 out/empty.apk out/approval/fixture.bin
           for item in port fixture; do
