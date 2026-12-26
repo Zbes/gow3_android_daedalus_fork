@@ -60,6 +60,21 @@ final class GameSuspension {
         apply();
     }
 
+    /** Inspect the return under the same lock as the PID reader. An app that
+     * came back before a child attached must not suspend its next launch. */
+    synchronized Process pendingConfirmation() {
+        if (stopped && owner != null && owner.isAlive()) return owner;
+        background = false;
+        return null;
+    }
+
+    synchronized boolean confirmResume(Process expected) {
+        if (expected == null || owner != expected || !stopped) return false;
+        setBackground(false);
+        if (stopped) background = true; // Signal failed. Keep the gate and allow another attempt.
+        return !stopped;
+    }
+
     private boolean signal(int sig) {
         if (child <= 1 || owner == null || !owner.isAlive() ||
                 startTime(shell, android.os.Process.myPid()) < 0 || startTime(child, shell) != birth)

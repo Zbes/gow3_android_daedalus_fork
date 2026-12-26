@@ -496,7 +496,7 @@
     <string name="port_scaling_hint">Restart with Sync2 to upscale up to 540p to 720p, or 720p and 900p to 1080p. The Korean edition checks 540p, 720p and 900p and uses native resolution if verification fails.</string>
     <string name="lite_unavailable">FSR 4.1 Lite unavailable · Detected chip %1$s\nRequires Android 13 or newer, Snapdragon 8 Elite (SM8750), the Adreno runtime and a Lite-enabled build.</string>
     <string name="lite_v79_name">FSR 4.1 Lite · NPU test</string>
-    <string name="lite_v79_hint">Restart with Auto and 540p, 720p or 900p. Choose 2× or turn off frame generation. Only colour is used. HTP appears in the HUD after a completed NPU result is used.</string>
+    <string name="lite_v79_hint">Restart with Auto, 540p, 720p or 900p and frame generation off or 2×. Colour only. HTP means an NPU result was used. Lite GPU means GPU processing, which can use more power.</string>
     <string name="lite_v79_conflict">Lite works with 2× frame generation. At 3× or 4×, Lite is paused. If you started at 3× or 4×, restart at 2× or Off to load Lite.</string>
     <string name="zero_hint">ZeroFG uses Vulkan on the Sync2 renderer. No DLL is needed.</string>
     <string name="zero_pacer">ZeroPacer · Frame pacing</string>
@@ -514,4 +514,6 @@
     <string name="lite_thanks">Thanks to AMD, Vela, Winlator-NeuralScale, GameNative, BananaNative, the Asterwake developers and pellaaa93 for bringing FSR 4.1 Lite to Android.</string>
     <string name="lite_ready">Files verified. Select FSR 4.1 Lite and save your settings.</string>
     <string name="lite_bad">Check the QNN 2.52.0 AAR version and free space.</string>
+    <string name="resume_game_hint">Press A on your controller or tap × to resume.</string>
+    <string name="resume_game_button">Resume game</string>
 </resources>

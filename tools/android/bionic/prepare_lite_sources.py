@@ -47,6 +47,54 @@ def nonblocking_dispatch(source):
             + source[last:])
 
 
+def android_qnn(source):
+    """Keep FastRPC optional and report device setup in the exportable child log."""
+    def patch(before, after):
+        nonlocal source
+        if source.count(before) != 1:
+            raise ValueError(f"Unrecognized QNN source near {before[:54]}")
+        source = source.replace(before, after)
+
+    patch("void *lib_cdsp, *lib_sys, *lib_htp, *lib_prep;", r'''void *lib_cdsp, *lib_sys, *lib_htp, *lib_prep, *lib_stub;''')
+    patch("    if (!rt->lib_cdsp) return;", r'''    if (!rt->lib_cdsp) {
+        fprintf(stderr, "PORT_QNN public_cdsprpc=unavailable\n");
+        return;
+    }''')
+    patch("    if (!ctl) return;", r'''    if (!ctl) {
+        fprintf(stderr, "PORT_QNN public_cdsprpc=loaded control=unavailable\n");
+        return;
+    }''')
+    patch("    if (rc != 0) F4_LOGW(\"remote_handle_control", r'''    fprintf(stderr, "PORT_QNN public_cdsprpc=loaded control=%d\n", rc);
+    if (rc != 0) F4_LOGW("remote_handle_control''')
+    patch("    F4_LOGE(\"QNN[%u]: %s\", level, msg);", r'''    // Capture a bounded set of SDK warnings. Omit paths and control chars.
+    static unsigned reports;
+    if (__atomic_fetch_add(&reports, 1u, __ATOMIC_RELAXED) < 16u) {
+        for (char *p = msg; *p; ++p) {
+            if (*p == '/' || *p == '\\') { *p = 0; break; }
+            if ((unsigned char)*p < 32) *p = ' ';
+        }
+        fprintf(stderr, "PORT_QNN sdk=%u %.240s\n", level, msg);
+    }
+    F4_LOGE("QNN[%u]: %s", level, msg);''')
+    patch("    if (rt->lib_htp) dlclose(rt->lib_htp);", r'''    if (rt->lib_htp) dlclose(rt->lib_htp);
+    if (rt->lib_stub) dlclose(rt->lib_stub);''')
+    patch("    QnnHtpDevice_CustomConfig_t pd_cfg;", r'''    // Resolve the staged V79 host stub in the same linker namespace as QNN.
+    // Allow QNN's own resolver to continue if the optional preload failed.
+    g_rt.lib_stub = dlopen_qnn_lib_flags(fsr4_dir, "libQnnHtpV79Stub.so", RTLD_NOW | RTLD_LOCAL);
+    char skel[640];
+    snprintf(skel, sizeof skel, "%s/adsp/libQnnHtpV79Skel.so", fsr4_dir);
+    fprintf(stderr, "PORT_QNN v79_stub=%d skel_readable=%d\n",
+            g_rt.lib_stub != NULL, access(skel, R_OK) == 0);
+    QnnHtpDevice_CustomConfig_t pd_cfg;''')
+    patch("    Qnn_ErrorHandle_t de = g_rt.Q->deviceCreate(g_rt.logger, dev_cfgs, &g_rt.device);", r'''    Qnn_ErrorHandle_t de = g_rt.Q->deviceCreate(g_rt.logger, dev_cfgs, &g_rt.device);
+    fprintf(stderr, "PORT_QNN device_profile=v79 rc=0x%llx handle=%d\n",
+            (unsigned long long)de, g_rt.device != NULL);''')
+    patch("        de = g_rt.Q->deviceCreate(g_rt.logger, NULL, &g_rt.device);", r'''        de = g_rt.Q->deviceCreate(g_rt.logger, NULL, &g_rt.device);
+        fprintf(stderr, "PORT_QNN device_profile=default rc=0x%llx handle=%d\n",
+                (unsigned long long)de, g_rt.device != NULL);''')
+    return source
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkout", type=Path)
@@ -54,6 +102,7 @@ def main():
     files = {name: pinned_file(checkout, "fsr4npu/" + name) for name in FILES}
     files["vka_ndsr_fsr4in.h"] = pinned_file(checkout, "vka_ndsr_fsr4in.h")
     files["fsr412_lite.c"] = nonblocking_dispatch(files["fsr412_lite.c"])
+    files["fsr4_qnn.c"] = android_qnn(files["fsr4_qnn.c"])
     shader = files["vka_ndsr_fsr4in.h"]
     if "uint32_t vka_ndsr_fsr4in[]" not in shader or "0x07230203" not in shader:
         raise ValueError("Missing conversion shader")

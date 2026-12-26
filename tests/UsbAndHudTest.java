@@ -41,6 +41,9 @@ final class UsbAndHudTest {
         assert timing.rateLabel("60→120 Z2×",551,true).equals("60→120 Z2× F4H");
         assert timing.rateLabel("60→120 Z2×",9000,true).equals("60→120 Z2×");
         assert !timing.videoText(9000).contains("HTP");
+        timing.liteLine("PORT_LITE gpu 0 8200 0 263 qnn_dev_0x36b1",9050);
+        assert timing.videoText(9051).equals("720p→1080p Lite GPU");
+        assert timing.rateLabel("60",9051,true).equals("60 F4G");
         timing.liteLine("PORT_LITE gpu 0 3200 2 26",9100);
         assert timing.videoText(9101).endsWith("Lite GPU");
         assert timing.rateLabel("60",9101,true).equals("60 F4G");

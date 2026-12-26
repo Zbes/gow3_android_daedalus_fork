@@ -58,11 +58,20 @@ expect 'late attachment'
 "$adb" -e shell input keyevent KEYCODE_HOME
 expect 'stopped 1'
 "$adb" -e shell am start -W -n "$pause"
-expect 'resumed 1'
+expect 'awaiting confirmation 1'
+"$adb" -e shell input keyevent KEYCODE_BUTTON_B
+expect 'B ignored 1'
+"$adb" -e shell input keyevent KEYCODE_BUTTON_A
+expect 'resumed 1 via A'
 "$adb" -e shell input keyevent KEYCODE_SLEEP
 expect 'stopped 2'
 "$adb" -e shell input keyevent KEYCODE_WAKEUP
 "$adb" -e shell wm dismiss-keyguard
-expect 'resumed 2'
+expect 'awaiting confirmation 2'
+"$adb" -e shell input keyevent KEYCODE_BUTTON_B
+expect 'B ignored 2'
+# The fixture's full-window × target accepts a tap regardless of display rotation.
+"$adb" -e shell input tap 160 240
+expect 'resumed 2 via tap'
 expect 'stopped child cleaned up'
 cat "$work/check.log"

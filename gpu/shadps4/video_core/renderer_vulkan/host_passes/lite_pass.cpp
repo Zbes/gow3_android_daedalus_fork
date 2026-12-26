@@ -6,6 +6,7 @@
 #error Lite requires Android ARM64 API 30 or later
 #endif
 #include "video_core/renderer_vulkan/host_passes/lite_pass.h"
+#include "video_core/renderer_vulkan/host_passes/lite_route.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include <vk_mem_alloc.h>
@@ -219,7 +220,8 @@ struct LitePass::State {
     bool started{}, initialized{}, last_srgb{}, last_swap{};
     Clock::time_point last_frame{}, last_log{};
     uint64_t seq{}, dispatched{}, consumed{};
-    uint32_t gpu_us{}, htp_us{}, missed_in_a_row{};
+    uint32_t gpu_us{}, htp_us{};
+    LiteRoute route;
     const char* last_status = "";
     const char* failure = "initialization";
     char init_error[112]{};
@@ -427,32 +429,21 @@ struct LitePass::State {
             ctx, cb, &frame, linear.image, fp16, input.width, input.height,
             depth.image, depth.format, motion.image, motion.format, VK_NULL_HANDLE,
             VK_FORMAT_UNDEFINED, result.image, fp16, output_usage, output.width, output.height,
-            1, 0.0f, &used, &gpu_us, &htp_us, &dispatched, &why);
+            route.GpuOnly() ? 0 : 1, 0.0f, &used, &gpu_us, &htp_us, &dispatched, &why);
         recording = nullptr;
         scheduler.InvalidateGraphicsBindings();
-        if (!wl_fsr412_lite_is_npu_ready(ctx)) {
-            failure = wl_fsr412_lite_npu_state(ctx);
-            phase.store(Failed);
-            Report("error", failure);
-            return {};
-        }
+        // The first Vulkan/HTP binding can fail inside dispatch. Upstream
+        // then runs its INT8 GPU passes in the same command buffer.
+        if (!route.GpuOnly() && !wl_fsr412_lite_is_npu_ready(ctx))
+            route.Fallback(wl_fsr412_lite_npu_state(ctx));
         if (rc != 2 || discontinuity.load() || suspended.load()) {
             discontinuity.store(true);
             Report("off", why);
             return {};
         }
-        if (used) {
-            ++consumed;
-            missed_in_a_row = 0;
-        } else if (++missed_in_a_row >= 120) {
-            // Stop spending both GPU and HTP time if no results arrive in time.
-            // This command buffer owns the resources until the draw timeline retires.
-            failure = "no_timely_htp_results";
-            phase.store(Failed);
-            Report("error", failure);
-            return {};
-        }
-        Report(used ? "npu" : "gpu", why);
+        if (used) ++consumed;
+        route.Presented(used != 0);
+        Report(used ? "npu" : "gpu", route.GpuOnly() ? route.reason : why);
         return {vk::ImageView{opaque_result}, used != 0};
     }
 };
@@ -524,18 +515,9 @@ LitePass::Result LitePass::Render(Scheduler& scheduler, vk::CommandBuffer cb, vk
     }
     // Stays on the original presentation path during graph preparation. Only the
     // SDK worker builds the graph. Never wait on that worker from the frame loop.
-    if (!wl_fsr412_lite_prepare_npu(s.ctx)) {
-        const char* status = wl_fsr412_lite_npu_state(s.ctx);
-        if (!std::strcmp(status, "compiling") || !std::strcmp(status, "ready")) {
-            s.Report("loading", "graph");
-        } else {
-            if (!s.initialized) s.FailPreparation(status);
-            else {
-                s.failure = status;
-                s.phase.store(State::Failed);
-            }
-            s.Report("error", s.failure);
-        }
+    if (!s.route.GpuOnly() && !wl_fsr412_lite_prepare_npu(s.ctx) &&
+        s.route.WaitForGraph(wl_fsr412_lite_npu_state(s.ctx))) {
+        s.Report("loading", "graph");
         return {};
     }
     return s.Dispatch(scheduler, cb, source, srgb, swap_rb);

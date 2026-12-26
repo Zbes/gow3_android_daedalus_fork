@@ -165,6 +165,7 @@ public final class PadRumble implements InputManager.InputDeviceListener {
                 return;
             }
             if (!other) { cancel(); preferred=-1; }
+            if (pad!=null) pad.wiredOpening();
             xbox=new UsbXbox(manager,port,pad==null ? null : state -> {
                 pad.wired(state);
                 if (pad.source()==PadBridge.WIRED && preferred>=0) {

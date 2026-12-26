@@ -84,7 +84,7 @@ public final class GameActivity extends Activity {
     private final Runnable hudConfigPoll = new Runnable() {
         @Override public void run() {
             if (destroyed) return;
-            if (resumed && BASE!=null) {
+            if (resumed && !waitingForReturn && BASE!=null) {
                 long stamp=new File(BASE,"gow3.ini").lastModified();
                 if (stamp!=hudStamp || ++hudTicks>=20) {
                     syncHudConfig();
@@ -96,7 +96,7 @@ public final class GameActivity extends Activity {
         }
     };
     private void syncHudConfig() {
-        if (!bionicRuntime() || perfHud == null) return;
+        if (waitingForReturn || !bionicRuntime() || perfHud == null) return;
         HudConfig cfg = HudConfig.load(new File(BASE, "gow3.ini"));
         targetFps=cfg.targetFps;
         perfHud.setConfiguration(cfg);
@@ -122,13 +122,17 @@ public final class GameActivity extends Activity {
     private boolean resumed;
     private void updateRumble() {
         if (rumble==null) return;
-        if (resumed && hasWindowFocus() && !drawerOpen && !imeOpen && !destroyed) rumble.start();
+        if (resumed && hasWindowFocus() && !destroyed &&
+                (waitingForReturn ? returnPrompt!=null : !drawerOpen && !imeOpen)) rumble.start();
         else rumble.stop();
     }
     private AudioBridge audio;
     private volatile Process xvfb, game;
     private final GameSuspension suspension = new GameSuspension();
     private boolean presenterReady, waitingForReturn;
+    private Process returnOwner;
+    private View returnPrompt;
+    private boolean returnGesture, discardReturnTouch;
     private final android.content.BroadcastReceiver screenOff = new android.content.BroadcastReceiver() {
         @Override public void onReceive(android.content.Context context, Intent intent) {
             if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) pauseGameplay();
@@ -229,7 +233,7 @@ public final class GameActivity extends Activity {
             String result=Gow3Present.start(holder,BASE+"/present.sock","1".equals(setting("android_fullscreen")));
             if (!result.startsWith("bridge running:")) throw new java.io.IOException(result);
             presenterReady=true;
-            resumeGameplayIfReady();
+            prepareGameReturn();
             if (!displayOnly && game==null && !startingX) {
                 startingX=true;
                 worker.execute(() -> {
@@ -701,7 +705,7 @@ public final class GameActivity extends Activity {
     }
 
     private void openDrawer() {
-        if (drawerOpen || (saveList!=null && saveList.visible())) return;
+        if (waitingForReturn || drawerOpen || (saveList!=null && saveList.visible())) return;
         drawerOpen=true; menuAxis=0; updateRumble(); controllerOverlay.release(); pad.reset(); if (!bionicRuntime()) XInput.button(1,false);
         refreshDrawer();
         controllerOverlay.setVisibility(View.GONE);
@@ -750,15 +754,34 @@ public final class GameActivity extends Activity {
     }
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
-        if (!focus && rumble!=null) rumble.stop(); else updateRumble();
-        if (focus) { immersive(); resumeGameplayIfReady(); } else if (pad!=null) pad.reset();
+        if (focus) {
+            immersive();
+            prepareGameReturn();
+            updateRumble();
+        } else {
+            returnGesture=false;
+            if (rumble!=null) rumble.stop();
+            if (pad!=null) pad.reset();
+        }
     }
     @Override public void onBackPressed() {
+        if (waitingForReturn) return;
         if(saveList!=null && saveList.visible()) { saveList.cancel(); return; }
         if (drawerOpen) closeDrawer(); else openDrawer();
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        int action=e.getActionMasked();
+        if (waitingForReturn) {
+            if (action==MotionEvent.ACTION_DOWN) returnGesture=returnPrompt!=null;
+            if (returnGesture) super.dispatchTouchEvent(e);
+            if (action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL) returnGesture=false;
+            return true;
+        }
+        if (discardReturnTouch) {
+            if (action!=MotionEvent.ACTION_DOWN) return true;
+            discardReturnTouch=false;
+        }
         if (saveList!=null && saveList.visible()) {
             edgeGesture=false; swipeConsumed=false;
             return super.dispatchTouchEvent(e);
@@ -788,6 +811,13 @@ public final class GameActivity extends Activity {
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (pad!=null && pad.consumeResumeKey(e)) return true;
+        if (waitingForReturn) {
+            int key=e.getKeyCode();
+            if (key==KeyEvent.KEYCODE_VOLUME_UP || key==KeyEvent.KEYCODE_VOLUME_DOWN ||
+                    key==KeyEvent.KEYCODE_VOLUME_MUTE) return super.dispatchKeyEvent(e);
+            return true;
+        }
         if(saveList!=null && saveList.key(e)) return true;
         int code=PadBridge.buttonCode(e);
         if (code==KeyEvent.KEYCODE_BACK || code==KeyEvent.KEYCODE_BUTTON_MODE) {
@@ -823,6 +853,8 @@ public final class GameActivity extends Activity {
     }
     private int menuAxis;
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        if (pad!=null && pad.consumeResumeMotion(e)) return true;
+        if (waitingForReturn) return true;
         if (drawerOpen && e.isFromSource(android.view.InputDevice.SOURCE_JOYSTICK)) {
             float y=e.getAxisValue(MotionEvent.AXIS_HAT_Y);
             if (y==0) y=e.getAxisValue(MotionEvent.AXIS_Y);
@@ -849,17 +881,113 @@ public final class GameActivity extends Activity {
         return power == null || power.isInteractive();
     }
     private void pauseGameplay() {
-        if (destroyed || displayOnly) return;
-        waitingForReturn=true;
+        // Only the Bionic shell supplies the validated PID marker. A transient
+        // focus loss (permission dialog, notification shade) is not a stop.
+        if (destroyed || displayOnly || !bionicRuntime()) return;
+        if (!waitingForReturn) {
+            waitingForReturn=true;
+            pad.setResumeGate(this::confirmReturn);
+            controllerOverlay.release();
+            frameWatch.reset();
+            publishPairRate(0);
+            perfHud.setActive(false);
+            audio.pause();
+        }
+        clearReturnPrompt();
+        updateRumble();
         suspension.setBackground(true);
     }
-    private void resumeGameplayIfReady() {
-        if (!waitingForReturn || !resumed || destroyed || !presenterReady ||
-                !surface.getHolder().getSurface().isValid() || !screenInteractive()) return;
-        android.app.KeyguardManager lock = getSystemService(android.app.KeyguardManager.class);
-        if (lock != null && lock.isKeyguardLocked()) return;
+
+    private boolean inForeground() {
+        if (!resumed || destroyed || isFinishing() || !hasWindowFocus() || !screenInteractive()) return false;
+        android.app.KeyguardManager lock=getSystemService(android.app.KeyguardManager.class);
+        return lock==null || !lock.isKeyguardLocked();
+    }
+
+    private boolean presenterAvailable() {
+        return presenterReady && surface.getHolder().getSurface().isValid();
+    }
+
+    private void prepareGameReturn() {
+        if (!waitingForReturn || !inForeground()) return;
+        Process owner=suspension.pendingConfirmation();
+        if (owner==null) {
+            // Nothing was stopped (setup, failed start or a child that exited).
+            pad.setResumeGate(null);
+            finishGameReturn();
+            return;
+        }
+        if (owner!=game || owner==returnOwner || !presenterAvailable()) return;
+        clearReturnPrompt();
+        returnOwner=owner;
+        returnPrompt=buildReturnPrompt();
+        screen.addView(returnPrompt,frame(-1,-1,Gravity.FILL));
+        updateRumble(); // USB input must be available even over the drawer.
+    }
+
+    private View buildReturnPrompt() {
+        LinearLayout cover=new LinearLayout(this);
+        cover.setOrientation(LinearLayout.VERTICAL);
+        cover.setGravity(Gravity.CENTER);
+        cover.setElevation(dp(24));
+        cover.setBackgroundColor(0xd5061531);
+        cover.setPadding(dp(24),dp(12),dp(24),dp(12));
+        cover.setClickable(true);
+        TextView hint=text(getString(R.string.resume_game_hint),20,ConsoleUi.WHITE);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0,0,0,dp(18));
+        cover.addView(hint,new LinearLayout.LayoutParams(-1,-2));
+        TextView cross=text("×",40,ConsoleUi.WHITE);
+        cross.setGravity(Gravity.CENTER);
+        cross.setIncludeFontPadding(false);
+        cross.setContentDescription(getString(R.string.resume_game_button));
+        GradientDrawable disc=new GradientDrawable();
+        disc.setShape(GradientDrawable.OVAL);
+        disc.setColor(0xff075fc5);
+        disc.setStroke(dp(2),ConsoleUi.ICE);
+        cross.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x66ffffff),disc,null));
+        cross.setOnClickListener(v -> { if (returnPrompt==cover) confirmReturn(); });
+        cover.addView(cross,new LinearLayout.LayoutParams(dp(76),dp(76)));
+        return cover;
+    }
+
+    private void confirmReturn() {
+        if (!waitingForReturn || returnPrompt==null || returnOwner!=game ||
+                !inForeground() || !presenterAvailable()) return;
+        // Neutralize the pad while the child is still stopped. The input
+        // bridge consumes the release of the button used to confirm.
+        pad.setResumeGate(null);
+        if (!suspension.confirmResume(returnOwner)) {
+            pad.setResumeGate(this::confirmReturn);
+            return;
+        }
+        finishGameReturn();
+    }
+
+    private void clearReturnPrompt() {
+        if (returnPrompt!=null) screen.removeView(returnPrompt);
+        returnPrompt=null;
+        returnOwner=null;
+        returnGesture=false;
+        edgeGesture=false;
+        swipeConsumed=false;
+        discardReturnTouch=true; // Wait for a fresh DOWN before dispatching to the game.
+    }
+
+    private void finishGameReturn() {
+        clearReturnPrompt();
         waitingForReturn=false;
-        suspension.setBackground(false);
+        restoreGameOutputs();
+        updateRumble();
+    }
+
+    private void restoreGameOutputs() {
+        if (perfHud!=null) {
+            if (bionicRuntime()) syncHudConfig();
+            else perfHud.setActive(getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("performance_hud",false));
+        }
+        if (audio!=null) audio.resume();
     }
     @Override protected void onStop() {
         pauseGameplay();
@@ -876,13 +1004,10 @@ public final class GameActivity extends Activity {
         super.onPause();
     }
     @Override protected void onResume() {
-        super.onResume(); resumed=true; hudStamp=Long.MIN_VALUE; updateRumble();
-        if (perfHud!=null) {
-            if (bionicRuntime()) syncHudConfig();
-            else perfHud.setActive(getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("performance_hud",false));
-        }
-        if (audio!=null) audio.resume();
-        resumeGameplayIfReady();
+        super.onResume(); resumed=true; hudStamp=Long.MIN_VALUE;
+        if (waitingForReturn) prepareGameReturn();
+        else restoreGameOutputs();
+        updateRumble();
     }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -1149,7 +1274,7 @@ public final class GameActivity extends Activity {
         android.view.Display display=getWindowManager().getDefaultDisplay();
         int refresh=Math.max(1,Math.round(display.getRefreshRate()));
         // Signal only 60 x 2. Never infer the active mode from maxDisplayHz().
-        publishPairRate(resumed && source==60 && fgRequested==2 && refresh>=120 &&
+        publishPairRate(resumed && !waitingForReturn && source==60 && fgRequested==2 && refresh>=120 &&
                 GpuDriverManager.isUb2(this) ? refresh : 0);
         // Never drop interpolated output based on an assumed multiplier.
         Gow3Present.updateFramePacing(Math.max(source,Math.min(target,refresh)),refresh);
@@ -1244,9 +1369,9 @@ public final class GameActivity extends Activity {
 
     private void pollFrames() {
         if (destroyed) return;
-        if (resumed) {
+        if (waitingForReturn) prepareGameReturn();
+        if (resumed && !waitingForReturn) {
             boolean nativeGame=bionicRuntime();
-            if (waitingForReturn) resumeGameplayIfReady();
             if (nativeGame) { updatePresentationRate(); logFrameGeneration(); }
             long frames=nativeGame ? Gow3Present.framesIfLoaded() : DisplayBridge.directFrames();
             if (!hadError && status.getVisibility()!=View.GONE && frames>0) status.setVisibility(View.GONE);
@@ -1265,6 +1390,10 @@ public final class GameActivity extends Activity {
      *  touch keyboard. The request holds the maximum length, the title and the current text. */
     private void pollIme() {
         if (destroyed) return;
+        if (waitingForReturn) {
+            main.postDelayed(this::pollIme,250);
+            return;
+        }
         if (saveList!=null) saveList.poll();
         File request=new File(BASE,"ime.request");
         if (!imeOpen && request.isFile()) {
@@ -1635,7 +1764,10 @@ public final class GameActivity extends Activity {
         unregisterReceiver(screenOff);
         if(saveList!=null)saveList.release();
         destroyed=true; main.removeCallbacks(framePoll); main.removeCallbacks(hudConfigPoll); updateRumble(); if (perfHud!=null) perfHud.release();
-        if (pad!=null) pad.reset();
+        if (pad!=null) {
+            if (waitingForReturn) pad.setResumeGate(null);
+            pad.reset();
+        }
         if (audio!=null) audio.stop();
         main.removeCallbacksAndMessages(null);
         if (bionicRuntime()) Gow3Present.stop(); else DisplayBridge.stop();

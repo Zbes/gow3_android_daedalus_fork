@@ -644,7 +644,7 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     // Only log dimensions from a real frame, including any scaler fallback.
     const char* scaler = pp_pass.ActiveScaler(final_input, *frame, final_settings);
 #if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
-    if (lite.used_npu) scaler = "fsr41";
+    if (lite.view) scaler = "fsr41";
 #endif
     static thread_local unsigned last_w{}, last_h{}, last_out_w{}, last_out_h{};
     static thread_local const char* last_scaler{};

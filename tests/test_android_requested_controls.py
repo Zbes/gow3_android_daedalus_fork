@@ -31,6 +31,7 @@ int main(void) {
         production=(ROOT/'android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PadBridge.java').read_text()
         constants=lambda cls: ','.join(f'{name}={index}' for index,name in enumerate(sorted(set(re.findall(cls+r'\.([A-Z][A-Z_0-9]+)',production))),1))
         sources={
+            'android/os/SystemClock.java':'package android.os; public class SystemClock { public static long now=1; public static long uptimeMillis(){return now;} }',
             'android/os/Looper.java':'package android.os; public class Looper { public static Looper getMainLooper(){return null;} }',
             'android/os/Handler.java':'package android.os; public class Handler { public Handler(Looper l){} public void postDelayed(Runnable r,int n){} }',
             'android/util/Log.java':'package android.util; public class Log { public static int e(String a,String b,Throwable c){return 0;} }',
@@ -74,8 +75,35 @@ int main(void) {
             }''',
             'ro/cobrabm/fexdroid/PadProfiles.java':(ROOT/'android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PadProfiles.java').read_text(),
             'ro/cobrabm/fexdroid/PadLayout.java':(ROOT/'android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PadLayout.java').read_text(),
-            'android/view/MotionEvent.java':'package android.view; public class MotionEvent {public static final int '+constants('MotionEvent')+'; public boolean isFromSource(int s){return true;} public int getDeviceId(){return 77;} public float getAxisValue(int a){return 0;}}',
-            'android/view/KeyEvent.java':'package android.view; public class KeyEvent {public static final int '+constants('KeyEvent')+'; int scan,key,action; boolean gamepad=true; public KeyEvent(int s,int k){this(s,k,ACTION_DOWN);} public KeyEvent(int s,int k,int a){scan=s;key=k;action=a;} public boolean isFromSource(int src){return gamepad;} public KeyEvent keyboard(){gamepad=false;return this;} public int getScanCode(){return scan;} public int getKeyCode(){return key;} public int getAction(){return action;} public int getDeviceId(){return 23;}}',
+            'android/view/MotionEvent.java':'''package android.view; public class MotionEvent {
+                public static final int '''+constants('MotionEvent')+''';
+                float y;
+                public MotionEvent(){}
+                public MotionEvent(float axis){y=axis;}
+                public boolean isFromSource(int s){return true;}
+                public int getDeviceId(){return 77;}
+                public float getAxisValue(int a){return a==AXIS_Y?y:0;}
+            }''',
+            'android/view/KeyEvent.java':'''package android.view; public class KeyEvent {
+                public static final int '''+constants('KeyEvent')+''';
+                int scan,key,action,repeats;
+                boolean gamepad=true,canceled;
+                long time=android.os.SystemClock.now;
+                public KeyEvent(int s,int k){this(s,k,ACTION_DOWN);}
+                public KeyEvent(int s,int k,int a){scan=s;key=k;action=a;}
+                public KeyEvent at(long start){time=start;return this;}
+                public long getDownTime(){return time;}
+                public KeyEvent repeat(){repeats++;return this;}
+                public int getRepeatCount(){return repeats;}
+                public KeyEvent cancel(){canceled=true;return this;}
+                public boolean isCanceled(){return canceled;}
+                public boolean isFromSource(int src){return gamepad;}
+                public KeyEvent keyboard(){gamepad=false;return this;}
+                public int getScanCode(){return scan;}
+                public int getKeyCode(){return key;}
+                public int getAction(){return action;}
+                public int getDeviceId(){return 23;}
+            }''',
             'ro/cobrabm/fexdroid/PadBridge.java':production,
             'ro/cobrabm/fexdroid/PadPage.java':(ROOT/'android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PadPage.java').read_text(),
             'ro/cobrabm/fexdroid/Harness.java':'''package ro.cobrabm.fexdroid;
@@ -101,6 +129,82 @@ class Harness { public static void main(String[] args) throws Exception {
   pad.wired(new int[]{0x1000<<i,128,128,128,128,0,0});
   assert Files.readString(state.toPath()).startsWith(pos[i]+" ");
  }
+ // Models main-thread HID dispatch and decoded USB XInput snapshots while
+ // suspended, including a synchronous resume before the confirming UP.
+ File gatedFile=new File(args[0],"resume.state");
+ PadBridge gated=new PadBridge(gatedFile);
+ int[] resumed={0};
+ Runnable confirm=()->{ ++resumed[0]; gated.setResumeGate(null); };
+ int[] neutral={0,128,128,128,128,0,0}, south={0x1000,128,128,128,128,0,0};
+ String released=Files.readString(gatedFile.toPath());
+ assert gated.key(new KeyEvent(304,codes[0]));
+ gated.virtual(Set.of("down"),0,0,128,128,true,false,0,0);
+ android.os.SystemClock.now=100;
+ gated.setResumeGate(confirm);
+ assert Files.readString(gatedFile.toPath()).equals(released);
+ gated.reset();
+ gated.virtual(Set.of("cross"),128,128,128,128,false,false,0,0);
+ assert gated.consumeResumeKey(new KeyEvent(304,codes[0]).at(99));
+ android.os.SystemClock.now=110;
+ assert gated.key(new KeyEvent(304,codes[0]).repeat());
+ assert gated.key(new KeyEvent(304,codes[0]).cancel());
+ assert gated.key(new KeyEvent(305,codes[1]));
+ assert !gated.consumeResumeKey(new KeyEvent(304,KeyEvent.KEYCODE_UNKNOWN).keyboard());
+ assert gated.motion(new android.view.MotionEvent(1f));
+ assert resumed[0]==0 && gated.saveButtons()==0 && gated.source()==-1;
+ assert gated.consumeResumeKey(new KeyEvent(304,KeyEvent.KEYCODE_UNKNOWN));
+ assert resumed[0]==1 && gated.source()==-1;
+ android.os.SystemClock.now=120;
+ assert gated.consumeResumeKey(new KeyEvent(304,codes[0]).repeat().at(110));
+ assert gated.consumeResumeKey(new KeyEvent(304,codes[0],KeyEvent.ACTION_UP).at(110));
+ assert gated.consumeResumeKey(new KeyEvent(305,codes[1],KeyEvent.ACTION_UP)); // timestamp reset
+ assert gated.consumeResumeMotion(new android.view.MotionEvent(1f));
+ assert gated.consumeResumeMotion(new android.view.MotionEvent());
+ assert !gated.consumeResumeMotion(new android.view.MotionEvent(1f));
+ assert Files.readString(gatedFile.toPath()).equals(released);
+ assert gated.key(new KeyEvent(304,codes[0]));
+ assert gated.saveButtons()==4;
+ assert gated.key(new KeyEvent(304,codes[0],KeyEvent.ACTION_UP));
+ assert gated.saveButtons()==0;
+
+ // Neither reset nor a newly attached picker should turn a held press
+ // into a confirmation. The release must not reach the picker either.
+ gated.wired(south);
+ gated.reset();
+ gated.setResumeGate(confirm);
+ var saveEvents=new java.util.ArrayList<Integer>();
+ gated.setSavePicker(saveEvents::add);
+ gated.wired(south);
+ gated.wired(neutral);
+ gated.wired(new int[]{0x2000,128,0,128,128,0,0});
+ assert resumed[0]==1 && saveEvents.isEmpty();
+ gated.wired(south);
+ assert resumed[0]==2 && saveEvents.isEmpty();
+ gated.wired(new int[]{0x1000,128,0,128,128,0,0});
+ gated.wired(new int[]{0,128,0,128,128,0,0});
+ gated.wired(neutral);
+ assert saveEvents.isEmpty() && gated.source()==-1;
+ gated.wired(south);
+ gated.wired(neutral);
+ assert saveEvents.equals(java.util.List.of(4,0)) : saveEvents;
+ gated.setSavePicker(null);
+ gated.setResumeGate(confirm);
+ gated.wiredOpening();
+ gated.wired(south); // initial snapshot from a freshly reopened USB connection
+ gated.wired(south);
+ assert resumed[0]==2;
+ gated.wired(neutral);
+ gated.wired(south);
+ gated.wired(neutral);
+ assert resumed[0]==3 && Files.readString(gatedFile.toPath()).equals(released);
+ gated.setResumeGate(confirm);
+ gated.wired(new int[]{0x2000,128,128,128,128,0,0});
+ gated.setResumeGate(null); // on-screen confirmation while a USB button is held
+ gated.wired(new int[]{0x2000,128,128,128,128,0,0});
+ gated.wired(neutral);
+ assert resumed[0]==3 && gated.source()==-1;
+ assert Files.readString(gatedFile.toPath()).equals(released);
+ System.out.println("PASS: resume requires a fresh press, consumes key-up and USB holds, isolates save picker");
  PadBridge profiles=new PadBridge(new File(args[0],"profiles"));
  profiles.setProfileReader(id -> id==23);
  assert profiles.key(new KeyEvent(308,KeyEvent.KEYCODE_BUTTON_X));
@@ -138,6 +242,23 @@ class Harness { public static void main(String[] args) throws Exception {
  UsbXbox.pid=11;
  mapped.wired(new int[]{0x1000,128,128,128,128,0,0});
  assert mapped.saveButtons()==1;
+ // The physical South button stays usable with custom mappings, as
+ // does the user's new logical Cross binding for each transport.
+ gated.useProfiles(context);
+ gated.setResumeGate(confirm);
+ gated.wired(new int[]{1,128,128,128,128,0,0});
+ gated.wired(neutral);
+ assert resumed[0]==4;
+ gated.setResumeGate(confirm);
+ gated.wired(south);
+ gated.wired(neutral);
+ assert resumed[0]==5;
+ PadProfiles.find(context,23).save(context.prefs,PadLayout.DEFAULT.assign(0,2));
+ gated.setResumeGate(confirm);
+ android.os.SystemClock.now=130;
+ assert gated.key(new KeyEvent(307,codes[2]));
+ assert resumed[0]==6 && gated.source()==-1;
+ assert Files.readString(gatedFile.toPath()).equals(released);
  PadProfiles.find(context,23).save(context.prefs,PadLayout.DEFAULT);
  assert mapped.key(new KeyEvent(308,KeyEvent.KEYCODE_BUTTON_X));
  assert Files.readString(remapFile.toPath()).startsWith("square ");

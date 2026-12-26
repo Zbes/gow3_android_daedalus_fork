@@ -86,6 +86,11 @@ final class PadBridge {
         lx=ly=rx=ry=128; l2=r2=hatX=hatY=0;
     }
     void disconnected(int id) {
+        if (id==WIRED) { lastUsbButtons=0; drainUsb=false; }
+        else {
+            drainJoysticks.remove(id);
+            drainKeys.removeIf(key -> (int)(key>>32)==id);
+        }
         if (source==id) { releasePhysical(); write(); }
         if (profileId==id) { profileId=-1; swapFaceButtons=false; layout=PadLayout.DEFAULT; }
     }
@@ -151,7 +156,104 @@ final class PadBridge {
         }
     }
 
+    // Key and motion dispatch and UsbXbox.InputQueue all run on the main looper.
+    // Keep the resume barrier independent of pad resets, including those caused
+    // by a USB reopen or save picker changes. Never publish the wake-up press.
+    private Runnable resumeGate;
+    private long resumeCutoff=-1;
+    private int lastUsbButtons;
+    private boolean drainUsb;
+    private final Set<Long> drainKeys=new LinkedHashSet<>();
+    private final Set<Integer> drainJoysticks=new LinkedHashSet<>();
+
+    void setResumeGate(Runnable onCross) {
+        if (resumeGate==null && onCross==null) return;
+        resumeGate=onCross;
+        resumeCutoff=android.os.SystemClock.uptimeMillis();
+        if (onCross!=null) {
+            if (lastUsbButtons!=0) drainUsb=true;
+            reset();
+        }
+    }
+
+    // Dispatch here before the drawer or save picker. downTime rejects an old
+    // press even if its DOWN was queued before suspension. Also match releases
+    // by device/button for controllers that reset timestamps on UP.
+    boolean consumeResumeKey(KeyEvent e) {
+        long time=e.getDownTime();
+        boolean old=time>0 && time<=resumeCutoff;
+        if (resumeGate==null && !old && drainKeys.isEmpty()) return false;
+        int code=buttonCode(e);
+        if (defaultName(code)==null && code!=KeyEvent.KEYCODE_BUTTON_MODE &&
+                code!=KeyEvent.KEYCODE_BACK && !e.isFromSource(InputDevice.SOURCE_GAMEPAD) &&
+                !e.isFromSource(InputDevice.SOURCE_JOYSTICK)) return false;
+        long key=((long)e.getDeviceId()<<32) | (code & 0xffffffffL);
+        if (e.getAction()==KeyEvent.ACTION_UP)
+            return drainKeys.remove(key) || resumeGate!=null || old;
+        boolean fresh=e.getAction()==KeyEvent.ACTION_DOWN && e.getRepeatCount()==0 && !old;
+        if (resumeGate==null && !old) {
+            if (fresh) drainKeys.remove(key); // UP may have been lost while unfocused
+            return drainKeys.contains(key);
+        }
+        if (e.getAction()==KeyEvent.ACTION_DOWN) drainKeys.add(key);
+        if (resumeGate!=null && fresh && !e.isCanceled()) {
+            selectProfile(e.getDeviceId());
+            if (code==KeyEvent.KEYCODE_BUTTON_A || "cross".equals(name(code))) resumeGate.run();
+        }
+        return true;
+    }
+
+    boolean consumeResumeMotion(MotionEvent e) {
+        if (resumeGate==null && drainJoysticks.isEmpty()) return false;
+        if (!e.isFromSource(InputDevice.SOURCE_JOYSTICK)) return false;
+        int id=e.getDeviceId();
+        boolean held=drainJoysticks.contains(id);
+        if (resumeGate==null && !held) return false;
+        int x=Math.round(e.getAxisValue(MotionEvent.AXIS_HAT_X));
+        int y=Math.round(e.getAxisValue(MotionEvent.AXIS_HAT_Y));
+        if (x==0 && y==0 && Math.abs(e.getAxisValue(MotionEvent.AXIS_X))<0.18f &&
+                Math.abs(e.getAxisValue(MotionEvent.AXIS_Y))<0.18f &&
+                Math.abs(e.getAxisValue(MotionEvent.AXIS_Z))<0.18f &&
+                Math.abs(e.getAxisValue(MotionEvent.AXIS_RZ))<0.18f &&
+                e.getAxisValue(MotionEvent.AXIS_LTRIGGER)<0.12f &&
+                e.getAxisValue(MotionEvent.AXIS_RTRIGGER)<0.12f &&
+                e.getAxisValue(MotionEvent.AXIS_BRAKE)<0.12f &&
+                e.getAxisValue(MotionEvent.AXIS_GAS)<0.12f) drainJoysticks.remove(id);
+        else drainJoysticks.add(id);
+        if (!held && resumeGate!=null && (x!=0 || y!=0)) {
+            selectProfile(id);
+            if ((x!=0 && "cross".equals(layout.map(x<0 ? "left" : "right"))) ||
+                (y!=0 && "cross".equals(layout.map(y<0 ? "up" : "down")))) resumeGate.run();
+        }
+        return true;
+    }
+
+    // A newly claimed link may report buttons held while Android was asleep.
+    // Its first snapshot establishes a baseline without confirming the prompt.
+    void wiredOpening() {
+        if (resumeGate!=null) {
+            lastUsbButtons=-1;
+            drainUsb=true;
+            if (profileId==WIRED) profileId=-1;
+        }
+    }
+
+    // Normalized XInput masks in PadLayout.BUTTONS order.
+    private static final int[] USB_MASKS={0x1000,0x2000,0x4000,0x8000,
+        0x100,0x200,0x40,0x80,0x10,0x20,1,2,4,8};
+
+    private boolean wiredCross(int pressed) {
+        if ((pressed&0x1000)!=0) return true;
+        for (int i=0;i<USB_MASKS.length;i++) {
+            if ((pressed&USB_MASKS[i])==0) continue;
+            int slot=swapFaceButtons && (i==PadLayout.WEST || i==PadLayout.NORTH) ? i^1 : i;
+            if (layout.target(slot)==0) return true;
+        }
+        return false;
+    }
+
     boolean key(KeyEvent e) {
+        if (consumeResumeKey(e)) return true;
         int code=buttonCode(e);
         if (defaultName(code)==null) return false;
         if (e.getAction()==KeyEvent.ACTION_DOWN) {
@@ -167,6 +269,7 @@ final class PadBridge {
     }
 
     boolean motion(MotionEvent e) {
+        if (consumeResumeMotion(e)) return true;
         if (!e.isFromSource(InputDevice.SOURCE_JOYSTICK)) return false;
         int x=stick(e.getAxisValue(MotionEvent.AXIS_X)), y=stick(e.getAxisValue(MotionEvent.AXIS_Y));
         int z=stick(e.getAxisValue(MotionEvent.AXIS_Z)), rz=stick(e.getAxisValue(MotionEvent.AXIS_RZ));
@@ -198,6 +301,17 @@ final class PadBridge {
     // This method and Android key/motion events run on the main looper.
     void wired(int[] s) {
         int b=s[0];
+        int pressed=b & ~lastUsbButtons;
+        lastUsbButtons=b;
+        if (resumeGate!=null || drainUsb) {
+            drainUsb=b!=0 || Math.abs(s[1]-128)>22 || Math.abs(s[2]-128)>22 ||
+                Math.abs(s[3]-128)>22 || Math.abs(s[4]-128)>22 || s[5]>30 || s[6]>30;
+            if (resumeGate!=null && pressed!=0) {
+                selectProfile(WIRED);
+                if (wiredCross(pressed)) resumeGate.run();
+            }
+            return;
+        }
         if (source!=WIRED && b==0 && s[1]==128 && s[2]==128 && s[3]==128 &&
                 s[4]==128 && s[5]<=8 && s[6]<=8) return;
         switchTo(WIRED);
@@ -224,6 +338,7 @@ final class PadBridge {
 
     void virtual(Set<String> buttons, int leftX, int leftY, int rightX, int rightY,
                  boolean leftActive, boolean rightActive, int leftTrigger, int rightTrigger) {
+        if (resumeGate!=null) return;
         if (!virtualKeys.equals(buttons)) {
             virtualKeys.clear(); virtualKeys.addAll(buttons);
             if (page!=null) virtualMask=PadPage.mask(virtualKeys);

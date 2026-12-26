@@ -17,6 +17,14 @@ with ZipFile(BASE) as apk:
         script = select_renderer(tar.extractfile(START).read()).decode()
 subprocess.run(["sh", "-n"], text=True, input=script, check=True)
 block = script.split("# BEGIN PORT OUTPUT", 1)[1].split("# END PORT OUTPUT", 1)[0]
+block += """
+if [ "${GOW3_PORT_SCALER:-}" = fsr41 ]; then
+    [ "${ADSP_LIBRARY_PATH%%;*}" = "$GOW3_PORT_LITE_DIR/adsp" ] || exit 22
+    if [ "$GOW3_PORT_LITE_DIR" != "$runtime/fsr4" ]; then
+        [ "${LD_LIBRARY_PATH%%:*}" = "$lite_root/lib" ] || exit 23
+    fi
+fi
+"""
 block += '\nprintf "%s|%s|%s|%s\\n" "$GOW3_PORT_SCALER" "$GOW3_SCREEN_W" "$GOW3_SCREEN_H" "${GOW3_PORT_LITE_DIR:-}"\n'
 with TemporaryDirectory() as tmp:
     base = Path(tmp)

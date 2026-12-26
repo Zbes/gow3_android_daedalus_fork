@@ -314,8 +314,10 @@ if [ "${GOW3_PORT_SCALER:-off}" = fsr41 ]; then
        [ -s "$lite_root/fsr4/adsp/libQnnHtpV79Skel.so" ] &&
        [ -s "$lite_root/lib/libQnnHtpV79Stub.so" ]; then
         export GOW3_PORT_LITE_DIR="$lite_root/fsr4"
+        # FastRPC can cache this path on first use, before the graph worker starts.
+        export ADSP_LIBRARY_PATH="$lite_root/fsr4/adsp;${ADSP_LIBRARY_PATH:-/vendor/dsp/cdsp;/vendor/lib/rfsa/adsp;/system/lib/rfsa/adsp}"
         if [ "$lite_root" != "$runtime" ]; then
-            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-$runtime/lib}:$lite_root/lib"
+            export LD_LIBRARY_PATH="$lite_root/lib:${LD_LIBRARY_PATH:-$runtime/lib}"
         fi
         echo "PORT_LITE loading 0 0 0 0 sm8750-v79"
     else
