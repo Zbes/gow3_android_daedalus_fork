@@ -160,8 +160,8 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-          python3 -u tools/android/release/verify_update.py
           bash tests/android/drawer/run.sh
+          python3 -u tools/android/release/verify_update.py
 
       - uses: actions/upload-artifact@v4
         with:

@@ -226,12 +226,6 @@ assert not any('skip' in l.lower() for l in labels)
 print('PASS: retired preset absent, individual graphics controls remain')
 press('HOME')
 time.sleep(1)
-adb('shell','wm','user-rotation','lock','0')
-time.sleep(3)
-labels=screen()
-print('Portrait',list(labels)[:22])
-adb('shell','wm','user-rotation','lock','1')
-time.sleep(3)
 press('SETTINGS')
 labels,key=locate('한국어')
 assert 'English' in labels
@@ -242,7 +236,7 @@ if '홈' in labels: tap(labels,'홈')
 labels,key=locate('게임 파일')
 print('Korean',list(labels))
 assert '화면' in labels and '설정' in labels
-print('PASS: Android 14 English, Korean, ARM64 menu, patch list, wide and portrait')
+print('PASS: Android 14 English, Korean, ARM64 menu, patch list, wide layout')
 press('그래픽')
 saved,_=locate('✓ 자동 (권장)')
 assert '기존' in saved, list(saved)
@@ -287,6 +281,15 @@ for page in range(15):
     time.sleep(0.35)
 else:
     raise AssertionError('Missing Steam guidance '+repr(list(labels)[:20]))
+# Finish in portrait. Switching the emulator back a second time crashes
+# its host color-buffer backend on the current hosted image.
+press('홈')
+time.sleep(1)
+adb('shell','wm','user-rotation','lock','0')
+time.sleep(3)
+labels,key=locate('게임 파일')
+assert '화면' in labels and '설정' in labels, list(labels)
+print('PASS: portrait home after landscape, Korean labels visible')
 assert art_passed
 assert adb('shell','pidof',pkg)
 assert 'FATAL EXCEPTION' not in adb('logcat','-d','-s','AndroidRuntime:E')
