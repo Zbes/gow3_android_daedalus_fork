@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package ro.cobrabm.fexdroid;
+
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
+import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
+import static java.nio.file.StandardOpenOption.CREATE_NEW;
+
+/** Offline SM8750 import. The host supplies a private directory and a manifest
+ * from the signed launcher. Neither archive is installed or loaded as code. */
+public final class PortLitePack {
+    private PortLitePack() {}
+
+    // Same inputs and output digests as tools/android/bionic/stage_lite.py.
+    private static final String MODEL = "85d43fd29b74858023ba9391edc9242235b97c7ef220498aaf0577079b17c96d";
+    private static final String QNN = "02fb79bc70368e86a27c4d26f54cb030f51575f18ee1cc9bd5f2fdf195b30f6c";
+    private static final String FULL = "8b5a74ef6d12cc28a7607e79c9302e5655e70cb1bfd846c863d0eac7eed09a7b";
+    private static final String SMALL = "bbc15e3da4f53acb467e13469447fdc75a57eef220149caf40fc6430eb797485";
+    private static final String TIER = "fsr4/fsr412_lite/";
+    private static final byte[] MARKER = (MODEL + "\n" + QNN + "\n").getBytes(StandardCharsets.US_ASCII);
+    private static final int MAX_FILE = 128 << 20;
+    private static final int MAX_TOTAL = 512 << 20;
+    private static final int BLOCK = 65536;
+
+    // Only these constants may select a destination or source, never a ZIP path
+    // or an arbitrary manifest name. Open the original again for the small tier.
+    private static Map<String,String> entries() {
+        Map<String,String> map = new TreeMap<>();
+        for (String prefix : new String[]{"", "720_"}) {
+            for (int n = 0; n <= 13; n++) {
+                if (n == 11 || n == 12) continue;
+                String name = String.format(Locale.ROOT, "%04d.spv", n);
+                map.put(TIER + prefix + name, "assets/" + TIER + name);
+            }
+            for (String name : new String[]{"fsr412_lite_zc_i8.wpack", "fsr412_lite_zc_s8.wpack"})
+                map.put(TIER + prefix + name, "assets/" + TIER + name);
+        }
+        map.put(TIER + "weights.bin", "assets/" + TIER + "weights.bin");
+        for (String name : new String[]{"libQnnHtp.so", "libQnnSystem.so", "libQnnHtpPrepare.so",
+                                         "libQnnHtpV79Stub.so", "libQnnHtpV79Skel.so"}) {
+            map.put((name.endsWith("Skel.so") ? "fsr4/adsp/" : "lib/") + name, "jni/arm64-v8a/" + name);
+        }
+        for (String name : new String[]{"LICENSE.pdf", "NOTICE.txt"})
+            map.put("fsr4/notices/qnn/" + name, name);
+        return map;
+    }
+    private static final Map<String,String> ENTRIES = entries();
+
+    private static void require(boolean ok, String reason) throws IOException {
+        if (!ok) throw new IOException(reason);
+    }
+
+    private static MessageDigest sha() {
+        try { return MessageDigest.getInstance("SHA-256"); }
+        catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+    }
+
+    private static String hex(MessageDigest sha) {
+        StringBuilder s = new StringBuilder(64);
+        for (byte b : sha.digest()) {
+            s.append(Character.forDigit((b >>> 4) & 15, 16));
+            s.append(Character.forDigit(b & 15, 16));
+        }
+        return s.toString();
+    }
+
+    private static String copy(InputStream in, OutputStream out, long limit) throws IOException {
+        MessageDigest hash = sha();
+        byte[] buf = new byte[BLOCK];
+        long total = 0;
+        int n;
+        while ((n = in.read(buf)) != -1) {
+            total += n;
+            require(n > 0 && total <= limit, "Invalid Lite input size");
+            hash.update(buf, 0, n);
+            if (out != null) out.write(buf, 0, n);
+        }
+        require(total > 0, "Empty Lite input");
+        return hex(hash);
+    }
+
+    private static final class Member {
+        final String digest;
+        final int size;
+        final TreeMap<Integer,Integer> changes = new TreeMap<>();
+
+        Member(String[] fields) throws IOException {
+            digest = fields[1];
+            size = Integer.parseInt(fields[2]);
+            require(digest.matches("[a-f0-9]{64}") && size > 0 && size <= MAX_FILE, "Invalid Lite entry");
+            if (!fields[3].equals("-")) {
+                require(fields[0].startsWith(TIER + "720_"), "Unexpected patch target");
+                for (String pair : fields[3].split(",", -1)) {
+                    String[] parts = pair.split(":", -1);
+                    require(parts.length == 2, "Invalid Lite patch");
+                    int pos = Integer.parseInt(parts[0]);
+                    long word = Long.parseLong(parts[1]);
+                    require(pos >= 0 && (pos & 3) == 0 && pos <= size - 4 &&
+                            word >= 0 && word <= 0xffff_ffffL && changes.put(pos, (int)word) == null,
+                            "Invalid Lite word");
+                }
+            }
+        }
+    }
+
+    private static Map<String,Member> parse(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        copy(in, out, 256 << 10);
+        Map<String,Member> files = new HashMap<>();
+        long total = 0;
+        try {
+            for (String line : out.toString("US-ASCII").split("\n")) {
+                if (line.trim().isEmpty()) continue;
+                String[] f = line.trim().split("\\s+");
+                require(f.length == 4 && ENTRIES.containsKey(f[0]) && !files.containsKey(f[0]),
+                        "Invalid Lite manifest");
+                Member member = new Member(f);
+                total += member.size;
+                require(total <= MAX_TOTAL, "Lite pack too large");
+                files.put(f[0], member);
+            }
+        } catch (NumberFormatException bad) {
+            throw new IOException("Invalid Lite manifest number", bad);
+        }
+        require(files.size() == 36 && files.keySet().equals(ENTRIES.keySet()), "Incomplete Lite manifest");
+        return files;
+    }
+
+    private static void extract(ZipFile archive, String name, Path path, Member member,
+                                MessageDigest tier) throws IOException {
+        ZipEntry entry = archive.getEntry(name);
+        require(entry != null && !entry.isDirectory() && entry.getSize() == member.size,
+                "Missing or unexpected Lite member");
+        Files.createDirectories(path.getParent());
+        MessageDigest hash = sha();
+        byte[] block = new byte[BLOCK];
+        ByteBuffer words = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
+        try (DataInputStream in = new DataInputStream(archive.getInputStream(entry));
+             OutputStream out = Files.newOutputStream(path, CREATE_NEW)) {
+            // Keep only this writer's open descriptor. The promoted libraries
+            // must never be writable, even on first load.
+            require(path.toFile().setReadOnly(), "Cannot protect Lite member");
+            for (int offset = 0; offset < member.size; offset += BLOCK) {
+                int n = Math.min(BLOCK, member.size - offset);
+                in.readFully(block, 0, n);
+                for (Map.Entry<Integer,Integer> m : member.changes.subMap(offset, offset + n).entrySet())
+                    words.putInt(m.getKey() - offset, m.getValue());
+                hash.update(block, 0, n);
+                if (tier != null) tier.update(block, 0, n);
+                out.write(block, 0, n);
+            }
+            require(in.read() == -1 && hex(hash).equals(member.digest), "Lite member checksum mismatch");
+        }
+    }
+
+    private static void unpack(Path model, Path runtime, Path stage,
+                               Map<String,Member> files) throws IOException {
+        MessageDigest full = sha(), small = sha();
+        try (ZipFile apk = new ZipFile(model.toFile()); ZipFile aar = new ZipFile(runtime.toFile())) {
+            for (Map.Entry<String,String> item : ENTRIES.entrySet()) {
+                String dest = item.getKey();
+                boolean asset = dest.startsWith(TIER);
+                MessageDigest tier = !asset ? null : dest.startsWith(TIER + "720_") ? small : full;
+                extract(asset ? apk : aar, item.getValue(), stage.resolve(dest), files.get(dest), tier);
+            }
+        }
+        require(hex(full).equals(FULL) && hex(small).equals(SMALL), "Unexpected Lite tiers");
+        Files.write(stage.resolve("complete"), MARKER, CREATE_NEW);
+    }
+
+    /** Quick availability check. Archives are hashed on import, not on the UI thread. */
+    public static boolean ready(File root) {
+        Path dir = root.toPath().resolve("ready");
+        try {
+            if (!Files.isDirectory(root.toPath(), NOFOLLOW_LINKS) ||
+                !Files.isDirectory(dir, NOFOLLOW_LINKS)) return false;
+            Path marker = dir.resolve("complete");
+            if (!Files.isRegularFile(marker, NOFOLLOW_LINKS) || Files.size(marker) != MARKER.length ||
+                !Arrays.equals(Files.readAllBytes(marker), MARKER)) return false;
+            for (String folder : new String[]{"lib","fsr4","fsr4/fsr412_lite","fsr4/adsp",
+                                               "fsr4/notices","fsr4/notices/qnn"})
+                if (!Files.isDirectory(dir.resolve(folder), NOFOLLOW_LINKS)) return false;
+            // Do not add a directory with extra shared libraries to the loader search path.
+            for (String folder : new String[]{"lib","fsr4/adsp"}) {
+                String[] members = dir.resolve(folder).toFile().list();
+                if (members == null) return false;
+                for (String name : members)
+                    if (!ENTRIES.containsKey(folder + "/" + name)) return false;
+            }
+            for (String name : ENTRIES.keySet()) {
+                Path p = dir.resolve(name);
+                if (!Files.isRegularFile(p, NOFOLLOW_LINKS) || Files.size(p) == 0) return false;
+            }
+            return true;
+        } catch (IOException | SecurityException inaccessible) {
+            return false;
+        }
+    }
+
+    private static void removeStage(Path stage) throws IOException {
+        Files.walkFileTree(stage, new SimpleFileVisitor<Path>() {
+            @Override public FileVisitResult visitFile(Path path, BasicFileAttributes attrs)
+                    throws IOException {
+                Files.delete(path);
+                return FileVisitResult.CONTINUE;
+            }
+            @Override public FileVisitResult postVisitDirectory(Path dir, IOException error)
+                    throws IOException {
+                if (error != null) throw error;
+                Files.delete(dir);
+                return FileVisitResult.CONTINUE;
+            }
+        });
+    }
+
+    /** Call from an I/O worker. Caller owns both streams. Returns 1 for missing
+     * model APK, 2 for missing QNN AAR, 0 after the atomic promotion. */
+    public static synchronized int accept(File root, InputStream input, InputStream manifest)
+            throws IOException {
+        Path dir = root.toPath();
+        Files.createDirectories(dir);
+        require(Files.isDirectory(dir, NOFOLLOW_LINKS), "Unsafe Lite directory");
+        Map<String,Member> files = parse(manifest);
+        Path live = dir.resolve("ready");
+        Path incoming = Files.createTempFile(dir, "lite-", ".part");
+        try {
+            String digest;
+            try (OutputStream out = Files.newOutputStream(incoming)) {
+                require(incoming.toFile().setReadOnly(), "Cannot protect local archive");
+                digest = copy(input, out, 1L << 30);
+            }
+            boolean model = MODEL.equals(digest);
+            require(model || QNN.equals(digest), "Unknown Lite file SHA-256");
+            if (ready(root)) return 0;
+            require(!Files.exists(live, NOFOLLOW_LINKS), "Incomplete or unsafe Lite installation");
+            Path pending = dir.resolve(model ? "qnn.pending" : "model.pending");
+            if (!Files.exists(pending, NOFOLLOW_LINKS)) {
+                // Re-selecting the same input can replace only its private
+                // pending archive. No files in a promoted pack change here.
+                Files.move(incoming, dir.resolve(model ? "model.pending" : "qnn.pending"), ATOMIC_MOVE);
+                return model ? 2 : 1;
+            }
+            require(Files.isRegularFile(pending, NOFOLLOW_LINKS), "Unsafe pending archive");
+            // Revalidate the earlier selection before either ZIP is opened.
+            try (InputStream saved = Files.newInputStream(pending)) {
+                if (!copy(saved, null, 1L << 30).equals(model ? QNN : MODEL)) {
+                    Files.delete(pending);
+                    throw new IOException("Pending Lite archive checksum mismatch");
+                }
+            }
+            Path stage = Files.createTempDirectory(dir, "install-");
+            try {
+                unpack(model ? incoming : pending, model ? pending : incoming, stage, files);
+                Files.move(stage, live, ATOMIC_MOVE);
+            } finally {
+                if (Files.exists(stage, NOFOLLOW_LINKS)) removeStage(stage);
+            }
+            Files.deleteIfExists(pending);
+            return 0;
+        } finally {
+            Files.deleteIfExists(incoming);
+        }
+    }
+}

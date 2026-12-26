@@ -13,31 +13,29 @@ import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
-import java.io.BufferedReader;
+import com.gow3.android.R;
+import com.gow3.android.data.FrameGenStorage;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.FileReader;
-import java.nio.charset.StandardCharsets;
 import java.util.Locale;
-import java.util.Properties;
 
-/**
- * Adapted directly from ducvd89/Bloodborne-Android's FrameGenDialog.
- * Uses the SAME Bloodframe state contract: multiplier, flow, performance, fp16.
- * Applies live via the Vulkan presenter's native Gow3LsfgState::Watcher.
- */
+/** In-game controls adapted from ducvd89/Bloodborne-Android. */
 final class FrameGenDialog {
-    private static final String[] VALUES={"0","2","3","4"};
+    private static final int[] VALUES={0,2,3,4};
     private static final String[] NAMES={"Off","2× frames","3× frames","4× frames"};
     private final Activity activity;
     private final File base;
     private final SharedPreferences prefs;
+    private final FrameGenStorage storage;
+    private final boolean canZero,lite;
     private final Runnable applied;
-    FrameGenDialog(Activity activity,File base,Runnable applied) {
+
+    FrameGenDialog(Activity activity, File base, boolean canZero, boolean lite, Runnable applied) {
         this.activity=activity; this.base=base; this.applied=applied;
+        this.canZero=canZero; this.lite=lite;
         prefs=activity.getSharedPreferences("gow3",Activity.MODE_PRIVATE);
+        storage=new FrameGenStorage(activity);
     }
+
     private int dp(float n) {
         return Math.round(n*activity.getResources().getDisplayMetrics().density);
     }
@@ -51,75 +49,59 @@ final class FrameGenDialog {
             if(((RadioButton)buttons.getChildAt(i)).isChecked()) return i;
         return 0;
     }
-    private Properties read(File file) {
-        Properties props=new Properties();
-        if(!file.isFile()) return props;
-        try(FileInputStream input=new FileInputStream(file)) { props.load(input); }
-        catch(Exception ignored) {}
-        return props;
+
+    private void addChoice(RadioGroup group,String name,boolean checked) {
+        RadioButton button=new RadioButton(activity);
+        button.setId(View.generateViewId());
+        button.setText(UiText.get(activity,name)); button.setTextSize(15);
+        button.setMinHeight(dp(42)); group.addView(button);
+        if (checked) group.check(button.getId());
     }
+
     private String engineStatus() {
+        int requested=storage.enabledMultiplier();
+        if (requested<2) return UiText.get(activity,"Off");
+        boolean zero=storage.zeroFg();
+        if (zero && !canZero) return activity.getString(R.string.zero_unavailable);
         PerfHudMetrics.FrameRates rates=PerfHudMetrics.FrameRates.read(
             new File(base,"framegen.stats"),System.currentTimeMillis());
-        int requested=prefs.getInt("framegen_multiplier",0);
-        if (rates!=null && rates.multiplier==requested) {
-            int hz=Math.round(activity.getWindowManager().getDefaultDisplay().getRefreshRate());
-            return activity.getString(com.gow3.android.R.string.fg_rates,
-                rates.source,rates.generated,rates.output)+" · "+hz+" Hz";
-        }
-        if (requested<2) return UiText.get(activity,"Off");
-        File log=new File(base,"logs/android-game.log");
-        if(log.isFile()) {
-            // Logs can be large. Read only the tail, not the whole file on the
-            // Android UI thread when opening this in-game dialog.
-            try(java.io.RandomAccessFile input=new java.io.RandomAccessFile(log,"r")) {
-                long length=input.length();
-                int count=(int)Math.min(length,96*1024L);
-                byte[] tail=new byte[count];
-                input.seek(length-count);
-                input.readFully(tail);
-                String text=new String(tail,StandardCharsets.UTF_8);
-                int at=text.lastIndexOf("LSFG: off (");
-                if(at>=0) {
-                    int end=text.indexOf('\n',at);
-                    return text.substring(at,end>=0?end:text.length()).trim();
-                }
-            } catch(Exception ignored) {}
-        }
-        return activity.getString(com.gow3.android.R.string.fg_wait);
+        if (rates==null || !rates.matches(requested,zero)) return activity.getString(R.string.fg_wait);
+        int hz=Math.round(activity.getWindowManager().getDefaultDisplay().getRefreshRate());
+        String engine=zero ? "ZeroFG" : "LSFG";
+        if (rates.zeroPacer) engine+=" + ZeroPacer";
+        return engine+" · "+activity.getString(R.string.fg_rates,
+            rates.source,rates.generated,rates.output)+" · "+hz+" Hz";
     }
-    void show() {
-        final boolean model4=prefs.getBoolean("port_lsfg4",false);
-        Properties state=read(new File(base,"framegen.state"));
-        int requested=prefs.getInt("framegen_multiplier",0);
-        try { requested=Integer.parseInt(state.getProperty("multiplier",String.valueOf(requested))); }
-        catch(Exception ignored) {}
-        String storedFlow=state.getProperty("flow",
-                             prefs.getString("framegen_flow","0.75"));
-        float flowStart=0.75f;
-        try { flowStart=Float.parseFloat(storedFlow); } catch(Exception ignored) {}
-        boolean fast="1".equals(state.getProperty("performance",
-                                prefs.getBoolean("framegen_performance",true)?"1":"0"));
-        boolean fp16="1".equals(state.getProperty("fp16",
-                                prefs.getBoolean("framegen_fp16",true)?"1":"0"));
 
+    void show() {
+        // LSFG model selection is fixed by the process environment at launch.
+        // The presenter can switch between that model and ZeroFG while playing.
+        final boolean model4=storage.model4(), zero=canZero && storage.zeroFg();
+        final String lsfgName=model4 ? "LSFG 4.0" : "LSFG 3.1";
+        final int requested=storage.zeroFg() && !canZero ? 0 : storage.enabledMultiplier();
+        float flowStart=0.75f;
+        try { flowStart=Float.parseFloat(prefs.getString("framegen_flow","0.75")); }
+        catch (RuntimeException ignored) {}
         LinearLayout box=new LinearLayout(activity); box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(22),dp(8),dp(22),dp(10));
-        if(model4) note(box,activity.getString(com.gow3.android.R.string.model4_hint),0.85f);
-        else note(box,"Native Bloodframe · directly adapted from Bloodborne Android. "
-           +"Generated frames are inserted between real game frames, using shaders in your own Lossless.dll.",0.85f);
-        TextView hdr=note(box,"Frame generation",1f);
+        TextView rates=note(box,engineStatus(),1f); rates.setTextColor(ConsoleUi.ICE);
+        RadioGroup engine=new RadioGroup(activity);
+        addChoice(engine,lsfgName,!zero);
+        if (canZero) addChoice(engine,"ZeroFG 1.3",zero);
+        box.addView(engine);
+        TextView help=note(box,"",0.86f);
+        TextView hdr=note(box,activity.getString(R.string.fg_multiplier),1f);
         hdr.setTextColor(ConsoleUi.ICE); hdr.setTypeface(Typeface.DEFAULT,Typeface.BOLD); hdr.setTextSize(16);
         RadioGroup mult=new RadioGroup(activity);
-        int which=0;
-        for(int i=0;i<VALUES.length;i++) if(VALUES[i].equals(String.valueOf(requested))) which=i;
-        for(int i=0;i<NAMES.length;i++) {
-            RadioButton b=new RadioButton(activity); b.setId(View.generateViewId());
-            b.setText(UiText.get(activity,NAMES[i])); b.setTextSize(15); b.setMinHeight(dp(42)); mult.addView(b);
-            if(i==which) mult.check(b.getId());
-        }
+        for(int i=0;i<VALUES.length;i++) addChoice(mult,NAMES[i],VALUES[i]==requested);
         box.addView(mult);
-        TextView flowLabel=note(box,"",0.9f);
+        if(lite) note(box,activity.getString(R.string.lite_v79_conflict),0.90f);
+        Switch pacer=new Switch(activity);
+        pacer.setText(R.string.zero_pacer); pacer.setChecked(storage.zeroPacer());
+        pacer.setMinHeight(dp(48)); box.addView(pacer);
+        LinearLayout lsfgOptions=new LinearLayout(activity);
+        lsfgOptions.setOrientation(LinearLayout.VERTICAL); box.addView(lsfgOptions);
+        TextView flowLabel=note(lsfgOptions,"",0.9f);
         SeekBar flow=new SeekBar(activity); flow.setMax(15);
         flow.setProgress(Math.round((Math.max(0.25f,Math.min(1f,flowStart))-0.25f)/0.05f));
         flow.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -132,77 +114,65 @@ final class FrameGenDialog {
         });
         flowLabel.setText(String.format(Locale.ROOT,UiText.get(activity,"Motion flow: %.2f (lower = faster)"),
                             0.25f+flow.getProgress()*0.05f));
-        box.addView(flow);
+        lsfgOptions.addView(flow);
         Switch performance=new Switch(activity);
-        performance.setText(UiText.get(activity,"Performance model (recommended)"));performance.setChecked(fast);
-        performance.setPadding(0,dp(5),0,dp(5));if(!model4) box.addView(performance);
+        performance.setText(UiText.get(activity,"Performance model (recommended)"));
+        performance.setChecked(prefs.getBoolean("framegen_performance",true));
+        performance.setMinHeight(dp(48)); if(!model4) lsfgOptions.addView(performance);
         Switch half=new Switch(activity);
-        half.setText(UiText.get(activity,"FP16 shaders · Adreno 830 (recommended)"));half.setChecked(fp16);
-        half.setPadding(0,dp(5),0,dp(5));box.addView(half);
-        if(!model4) note(box,"The Bloodborne fix uses the original FP16 / FP32 SPIR-V shaders from Lossless.dll. "
+        half.setText(UiText.get(activity,"FP16 shaders · Adreno 830 (recommended)"));
+        half.setChecked(prefs.getBoolean("framegen_fp16",true)); half.setMinHeight(dp(48));
+        lsfgOptions.addView(half);
+        if (!model4) note(lsfgOptions,"The Bloodborne fix uses the original FP16 / FP32 SPIR-V shaders from Lossless.dll. "
             +"Old DXBC translations may cause ghosting on Adreno 8xx.",0.7f);
-        File dll=new File(base,"Lossless.dll");
-        note(box,dll.isFile() && dll.length()>0 ? "Lossless.dll found" :
-            "Lossless.dll missing: import it in Settings → General. The engine cannot start without it.",1f);
-        TextView rates=note(box,engineStatus(),1f);
-        rates.setTextColor(ConsoleUi.ICE);
-        note(box,activity.getString(com.gow3.android.R.string.fg_target_hint),0.86f);
+        if (model4) note(lsfgOptions,activity.getString(R.string.model4_hint),0.85f);
+        note(box,activity.getString(R.string.fg_target_hint),0.86f);
         final Runnable enabled=() -> {
-            boolean on=selected(mult)>0; flow.setEnabled(on);
-            performance.setEnabled(on);half.setEnabled(on);
+            boolean useZero=selected(engine)==1;
+            boolean on=selected(mult)>0;
+            boolean available=useZero || storage.hasDll();
+            help.setText(useZero ? activity.getString(R.string.zero_hint) :
+                available ? UiText.get(activity,"Lossless.dll found") : activity.getString(R.string.framegen_missing_hint));
+            lsfgOptions.setVisibility(useZero ? View.GONE : View.VISIBLE);
+            pacer.setVisibility(useZero ? View.VISIBLE : View.GONE);
+            for (int i=1;i<VALUES.length;i++) mult.getChildAt(i).setEnabled(available);
+            flow.setEnabled(on && available); performance.setEnabled(on && available);
+            half.setEnabled(on && available);
         };
-        mult.setOnCheckedChangeListener((g,id)->enabled.run());enabled.run();
-        ScrollView scroll=new ScrollView(activity);scroll.addView(box);
-        AlertDialog shown=ConsoleUi.dialog(activity).setTitle(model4?activity.getString(com.gow3.android.R.string.model4_title):UiText.get(activity,"Bloodframe · Native frame generation"))
-          .setView(scroll).setNegativeButton(UiText.get(activity,"Cancel"),null)
-          .setPositiveButton(UiText.get(activity,"Apply live"),(dialog,ignored)->{
-            int value=Integer.parseInt(VALUES[selected(mult)]);
-            String flowString=String.format(Locale.ROOT,"%.2f",0.25f+flow.getProgress()*0.05f);
-            boolean okay=saveState(value,flowString,performance.isChecked(),half.isChecked());
-            if(okay) {
-                prefs.edit().putInt("framegen_multiplier",value)
-                    .putInt("framegen_preferred_multiplier",value>=2 ? value : 
-                              prefs.getInt("framegen_preferred_multiplier",2))
-                    .putString("framegen_flow",flowString)
-                    .putBoolean("framegen_performance",performance.isChecked())
-                    .putBoolean("framegen_fp16",half.isChecked()).apply();
-                if(applied!=null)applied.run();
+        mult.setOnCheckedChangeListener((g,id)->enabled.run());
+        engine.setOnCheckedChangeListener((g,id)->enabled.run()); enabled.run();
+        ScrollView scroll=new ScrollView(activity); scroll.addView(box);
+        AlertDialog shown=ConsoleUi.dialog(activity).setTitle(UiText.get(activity,"Frame generation"))
+            .setView(scroll).setNegativeButton(UiText.get(activity,"Cancel"),null)
+            .setPositiveButton(UiText.get(activity,"Apply live"),null).show();
+        shown.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            int value=VALUES[selected(mult)];
+            boolean useZero=selected(engine)==1;
+            if (!useZero && value>0 && !storage.hasDll()) {
+                Toast.makeText(activity,R.string.framegen_import_first,Toast.LENGTH_LONG).show();
+                return;
             }
-            Toast.makeText(activity,!okay?"Frame generation state could not be written":
-                value>0 && (!dll.isFile()||dll.length()==0)?
-                "Imported Lossless.dll required; engine remains off":
-                value>0?(model4?"LSFG 4.0 ":"Bloodframe ")+value+"× requested; verify FPS and status in this menu":
-                (model4?"LSFG 4.0 off":"Bloodframe disabled"),Toast.LENGTH_LONG).show();
-          }).show();
+            String flowString=String.format(Locale.ROOT,"%.2f",0.25f+flow.getProgress()*0.05f);
+            if (!storage.configure(value,useZero,pacer.isChecked(),model4,flowString,
+                    performance.isChecked(),half.isChecked())) {
+                Toast.makeText(activity,R.string.settings_save_failed,Toast.LENGTH_LONG).show();
+                return;
+            }
+            shown.dismiss();
+            if(applied!=null) applied.run();
+            String status=value==0 ? activity.getString(R.string.framegen_status_off) :
+                activity.getString(R.string.fg_request,useZero ? "ZeroFG" : lsfgName,value);
+            if (lite && value>2) status+="\n"+activity.getString(R.string.lite_v79_conflict);
+            Toast.makeText(activity,status,Toast.LENGTH_LONG).show();
+        });
         Runnable refresh=new Runnable() {
             public void run() {
                 if (!shown.isShowing()) return;
-                // Avoid repeatedly scanning a log on the UI thread while waiting.
-                PerfHudMetrics.FrameRates fresh=PerfHudMetrics.FrameRates.read(
-                    new File(base,"framegen.stats"),System.currentTimeMillis());
-                int requestedNow=prefs.getInt("framegen_multiplier",0);
-                if (fresh!=null && fresh.multiplier==requestedNow) {
-                    int hz=Math.round(activity.getWindowManager().getDefaultDisplay().getRefreshRate());
-                    rates.setText(activity.getString(com.gow3.android.R.string.fg_rates,
-                        fresh.source,fresh.generated,fresh.output)+" · "+hz+" Hz");
-                } else if (requestedNow>=2 && !rates.getText().toString().startsWith("LSFG: off")) {
-                    rates.setText(com.gow3.android.R.string.fg_wait);
-                }
+                rates.setText(engineStatus());
                 rates.postDelayed(this,1000);
             }
         };
         shown.setOnDismissListener(dialog -> rates.removeCallbacks(refresh));
         rates.postDelayed(refresh,1000);
-    }
-    private boolean saveState(int multiplier,String flow,boolean performance,boolean fp16) {
-        File state=new File(base,"framegen.state"),tmp=new File(base,"framegen.state.tmp");
-        if(!base.isDirectory()&&!base.mkdirs())return false;
-        try(FileOutputStream stream=new FileOutputStream(tmp)) {
-            String text="multiplier="+multiplier+"\nflow="+flow+
-                        "\nperformance="+(performance?1:0)+"\nfp16="+(fp16?1:0)+"\n";
-            stream.write(text.getBytes(StandardCharsets.US_ASCII));
-            stream.getFD().sync();
-        }catch(Exception exception){tmp.delete();return false;}
-        return tmp.renameTo(state);
     }
 }

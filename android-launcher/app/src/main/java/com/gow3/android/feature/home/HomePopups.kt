@@ -106,6 +106,68 @@ private fun PopupAction(label: String, primary: Boolean = false, modifier: Modif
 }
 
 @Composable
+private fun LiteImporter(onReady: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf(R.string.lite_info) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selection ->
+        if (selection.isEmpty() || busy) return@rememberLauncherForActivityResult
+        if (selection.size > 2) {
+            message = R.string.lite_bad
+            return@rememberLauncherForActivityResult
+        }
+        busy = true
+        scope.launch {
+            try {
+                val remaining = withContext(Dispatchers.IO) {
+                    val root = File(ctx.filesDir, "port-lite-v79")
+                    var result = -1
+                    for (uri in selection) {
+                        if (uri.scheme != "content") throw java.io.IOException("Invalid URI")
+                        result = ctx.contentResolver.openInputStream(uri)!!.use { input ->
+                            ctx.assets.open("lite_manifest.txt").use { manifest ->
+                                ro.cobrabm.fexdroid.PortLitePack.accept(root, input, manifest)
+                            }
+                        }
+                        if (result == 0) break
+                    }
+                    result
+                }
+                message = when (remaining) {
+                    0 -> {
+                        Toast.makeText(ctx, R.string.lite_ready, Toast.LENGTH_LONG).show()
+                        onReady()
+                        R.string.lite_ready
+                    }
+                    1 -> R.string.lite_need_model
+                    2 -> R.string.lite_need_qnn
+                    else -> R.string.lite_bad
+                }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                message = R.string.lite_bad
+            } finally {
+                busy = false
+            }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+        Text(stringResource(if (busy) R.string.lite_busy else message), color = LauncherColors.textMuted, fontSize = 13.sp)
+        if (!busy) {
+            PopupAction(stringResource(R.string.lite_import)) { picker.launch(arrayOf("*/*")) }
+            val link = androidx.compose.ui.platform.LocalUriHandler.current
+            Text(stringResource(R.string.lite_sources), color = LauncherColors.accent, fontSize = 13.sp,
+                modifier = Modifier.consoleClick {
+                    runCatching { link.openUri("https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.50/docs/FSR41-LITE.md") }
+                        .onFailure { message = R.string.lite_bad }
+                }.padding(vertical = 6.dp))
+        }
+    }
+}
+
+@Composable
 internal fun HomePopup(
     kind: HomePopupKind,
     ini: Map<String, String>,
@@ -123,7 +185,12 @@ internal fun HomePopup(
     val hasSpatial = isBionic && ro.cobrabm.fexdroid.GpuDriverManager.isUb2(LocalContext.current) &&
         !ro.cobrabm.fexdroid.GpuDriverManager.useMaliRuntime(LocalContext.current)
     val liteContext = LocalContext.current
-    val offerLite = remember(liteContext) { hasSpatial && ro.cobrabm.fexdroid.GpuDriverManager.hasLitePack(liteContext) }
+    val canImportLite = remember(liteContext, hasSpatial) {
+        hasSpatial && ro.cobrabm.fexdroid.GpuDriverManager.supportsLiteImport(liteContext)
+    }
+    var offerLite by remember(liteContext, hasSpatial) {
+        mutableStateOf(canImportLite && ro.cobrabm.fexdroid.GpuDriverManager.hasLitePack(liteContext))
+    }
     var scaler by remember(kind) { mutableStateOf(if (ini["upscaler"] == "gsr2") "gsr2"
         else ini["port_scaler"]?.takeIf { (hasSpatial && it in listOf("fsr1", "sgsr1")) || (offerLite && it == "fsr41") } ?: "off") }
     var gsrPreset by remember(kind) {
@@ -158,6 +225,7 @@ internal fun HomePopup(
                         if (hasSpatial) {
                             OptionRow("FSR 1 · EASU", scaler == "fsr1") { scaler = "fsr1" }
                             OptionRow("Snapdragon GSR 1", scaler == "sgsr1") { scaler = "sgsr1" }
+                            if (canImportLite && !offerLite) LiteImporter { offerLite = true }
                             if (offerLite) {
                                 OptionRow(stringResource(R.string.lite_v79_name), scaler == "fsr41") { scaler = "fsr41" }
                                 if (scaler == "fsr41") Text(stringResource(R.string.lite_v79_hint),

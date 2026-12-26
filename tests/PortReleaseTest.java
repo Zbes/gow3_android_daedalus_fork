@@ -12,6 +12,10 @@ public final class PortReleaseTest {
         assert PortRelease.fileName("v0.1").equals("gow3-android-port-0.1.apk");
         assert PortRelease.newer("0.10","0.9");
         assert PortRelease.newer("0.46","0.40") && !PortRelease.newer("0.40","0.46");
+        PortRelease zero = new PortRelease("0.50",url.replace("0.2","0.50"),456,sha);
+        assert zero.accepts(PortRelease.PACKAGE,"0.50",50,"0.46",46,true);
+        assert !zero.accepts(PortRelease.PACKAGE,"0.50",50,"0.46",46,false);
+        assert !PortRelease.newer("0.5","0.46");
         PortRelease update = new PortRelease("0.23",url.replace("0.2","0.23"),456,sha);
         assert update.accepts(PortRelease.PACKAGE,"0.23",23,"0.2",2,true);
         assert !update.accepts(PortRelease.PACKAGE,"0.23",23,"0.2",2,false);

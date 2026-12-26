@@ -106,11 +106,18 @@ internal fun AboutScreen(
         }
     }
     if (showNotices) {
-        val notices = remember { runCatching {
-            context.assets.open("release-notices/index.txt").bufferedReader().useLines { lines ->
-                lines.filter { it.isNotBlank() }.toList()
+        val notices = remember(context) {
+            val bundled = runCatching {
+                context.assets.open("release-notices/index.txt").bufferedReader().useLines { lines ->
+                    lines.filter { it.isNotBlank() }.toList()
+                }
+            }.getOrDefault(emptyList())
+            val optional = listOf("upscaler_notices.txt", "zerofg_notice.txt",
+                "port_lite_notice.txt", "port_lite_license.txt").filter { name ->
+                runCatching { context.assets.open(name).use { it.read() != -1 } }.getOrDefault(false)
             }
-        }.getOrDefault(emptyList()) }
+            (bundled + optional).distinct()
+        }
         val entry = selectedNotice
         if (entry == null) {
             AlertDialog(onDismissRequest = { showNotices = false },

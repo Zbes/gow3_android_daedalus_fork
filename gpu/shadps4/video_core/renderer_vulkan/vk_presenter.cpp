@@ -1077,7 +1077,12 @@ void Presenter::ApplyLsfgOutputMode() {
 #if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
     if (lite_pass) lite_pass->SetFrameGeneration(lsfg_requested.multiplier > 2);
 #endif
-    swapchain.SetFrameGeneration(lsfg ? lsfg->Multiplier() : 0, lsfg && lsfg->Paced());
+    // A live multiplier change can rebuild the AHB pool and call vkDeviceWaitIdle.
+    // Serialize it with draw submissions as required by Vulkan queue ownership.
+    {
+        std::scoped_lock submit_lock{Scheduler::submit_mutex};
+        swapchain.SetFrameGeneration(lsfg ? lsfg->Multiplier() : 0, lsfg && lsfg->Paced());
+    }
     ApplyFramesCap();
 }
 

@@ -1,4 +1,4 @@
-name: Test ZeroFG Vulkan interpolation and Lite 2x startup on packaged launcher
+name: Build and verify Android 0.50 for offline release signing
 on:
   push:
     branches:
@@ -49,6 +49,8 @@ jobs:
           curl -fLsS --retry 3 --max-time 240 'https://repo.maven.apache.org/maven2/com/qualcomm/qti/qnn-runtime/2.52.0/qnn-runtime-2.52.0.aar' -o "$RUNNER_TEMP/qnn.aar"
           python3 tools/android/bionic/stage_lite.py --private "$RUNNER_TEMP/model.apk" "$RUNNER_TEMP/qnn.aar" out/port-lite --generator "$src/dm/gfx/tools/fsr4_lite_720.py"
           python3 tools/android/bionic/lite_manifest.py out/port-lite out/lite_manifest.txt
+          javac --release 11 -d /tmp/lite-import android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortLitePack.java tests/PortLitePackTest.java
+          java -ea -cp /tmp/lite-import ro.cobrabm.fexdroid.PortLitePackTest "$RUNNER_TEMP/model.apk" "$RUNNER_TEMP/qnn.aar" out/lite_manifest.txt
           clang="$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang"
           for f in fsr412_lite fsr4_qnn; do
             "$clang" -std=gnu11 -DVK_USE_PLATFORM_ANDROID_KHR=1 -fsyntax-only "gpu/third_party/port_lite/$f.c"
@@ -142,3 +144,132 @@ jobs:
           export VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
           /tmp/test-sync2 2>&1 | tee /tmp/sync-test.log
           if grep -Eq 'VUID-|Validation Error|SYNC-HAZARD|ERROR / SPEC' /tmp/sync-test.log; then exit 1; fi
+      - name: Check regional AOT, cache validation and Android controls
+        run: |
+          set -euo pipefail
+          for t in graphics_options ub2_aot_local ub2_regional_patches ub2_native_only ub2_aot_launcher_gate gow3_dual_release gow3_release_ui android_requested_controls android_game_language gow3_fps_policy; do
+            python3 -m unittest discover -s tests -p "test_${t}.py"
+          done
+          cc -std=c11 -O2 -I. -Isrc -pthread tests/test_pad_bionic.c -o /tmp/test-pad
+          /tmp/test-pad
+          cc -std=c11 -O2 -Wall -Wextra -Werror -Isrc tests/test_save_picker.c -o /tmp/test-save
+          /tmp/test-save
+          cc -std=c11 -O2 -I. -Isrc -pthread tests/test_audio_blocks.c -o /tmp/test-blocks
+          /tmp/test-blocks
+          cc -std=c11 -O1 -I. -Isrc -pthread -fsanitize=address,undefined -fno-omit-frame-pointer tests/test_audio_blocks.c -o /tmp/test-blocks-safe
+          /tmp/test-blocks-safe --quick
+          cc -std=c11 -O2 -Itools/android/bionic/present tests/test_gow3_present_pacing.c -o /tmp/test-pacing
+          /tmp/test-pacing
+          javac -d /tmp/rumble-tests android-launcher/app/src/main/java/ro/cobrabm/fexdroid/KishiFrame.java tests/KishiFrameTest.java
+          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.KishiFrameTest
+          drv=android-launcher/app/src/main/java/ro/cobrabm/fexdroid
+          javac -d /tmp/rumble-tests "$drv"/{WiredXbox,PerfHudMetrics,FpsSelection,GameExitLog,FrameWatch}.java tests/UsbAndHudTest.java
+          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.UsbAndHudTest
+          javac -d /tmp/rumble-tests "$drv/StereoGain.java" tests/StereoGainTest.java
+          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.StereoGainTest
+          javac -d /tmp/rumble-tests "$drv/PadLayout.java" tests/PadLayoutTest.java
+          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.PadLayoutTest
+          python3 tests/check_usb_pressure.py
+          PYTHONPATH=scripts:tests python3 tests/verify_korean_resolutions.py
+          javac -d /tmp/rumble-tests "$drv/WiredXbox.java" tests/UsbQueueTest.java
+          timeout 25 java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.UsbQueueTest
+          javac -d /tmp/rumble-tests android-launcher/app/src/main/java/com/gow3/android/data/PortRelease.java tests/PortReleaseTest.java
+          java -ea -cp /tmp/rumble-tests PortReleaseTest
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: ci/environment.yml
+          cache-environment: true
+          init-shell: bash
+      - name: Host headers and native tools
+        shell: bash -el {0}
+        run: |
+          bash ci/setup-deps.sh "$CONDA_PREFIX"
+          echo "GOW3_BIONIC_HEADERS=$CONDA_PREFIX" >> "$GITHUB_ENV"
+          echo "GOW3_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        id: deps
+        with:
+          path: .local-deps/android/bionic-prefix
+          key: arm64-r29-26-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
+      - name: Build Bionic static dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        shell: bash -el {0}
+        run: bash tools/android/bionic/build_deps.sh
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: renderer-r29-26-${{ github.sha }}
+          restore-keys: renderer-r29-26-
+      - name: Build ARM64 renderer from source
+        shell: bash -el {0}
+        run: |
+          set -euo pipefail
+          export CMAKE_CXX_COMPILER_LAUNCHER=ccache CMAKE_C_COMPILER_LAUNCHER=ccache
+          export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=1400M
+          bash tools/android/bionic/build_gpu.sh
+          ccache -s
+          llvm="$GOW3_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$llvm/llvm-strip" --strip-unneeded out/bionic/lib/libgow3gpu.so
+          readelf -dW out/bionic/lib/libgow3gpu.so | grep -E 'SONAME|NEEDED|RPATH'
+          du -h out/bionic/lib/libgow3gpu.so
+          python3 - <<'PY'
+          from pathlib import Path
+          lib = Path('out/bionic/lib/libgow3gpu.so').read_bytes()
+          for s in (b'PORT_LITE ', b'GOW3_PORT_LITE_DIR', b'libQnnHtp.so',b'PORT_ZEROFG ',b'zero_pacer',b'zero_fg'):
+              assert s in lib, s
+          print("PASS: built Android renderer contains the Lite bridge and QNN loader")
+          PY
+      - name: Cache completed native builds before packaging
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .local-deps/android/bionic-prefix
+          key: arm64-r29-26-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
+      - uses: actions/cache/save@v4
+        if: always() && !cancelled()
+        with:
+          path: ~/.cache/ccache
+          key: renderer-r29-26-${{ github.sha }}
+      - name: Verify renderer ABI, driver commands and frame generation
+        run: |
+          set -euo pipefail
+          python3 tools/android/bionic/verify_renderer.py /tmp/prev.apk out/bionic/lib/libgow3gpu.so
+      - name: Build and test the APK
+        run: bash tools/android/bionic/build_rumble.sh
+
+      # Keep the disposable test APK on this runner only.
+      - name: Generate Android SDK v3 requests for the release and an empty upgrade fixture
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          jar="$bt/lib/apksigner.jar"
+          echo '3716d9311e55d2b0918a2fd9d54ba9e406c5f6abeea700b287f11259bc163dec  '"$jar" | sha256sum -c -
+          owner=tools/android/release
+          pin=3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574
+          test "$(openssl x509 -in "$owner/port.pem" -outform DER | sha256sum | cut -d' ' -f1)" = "$pin"
+          mkdir -p "$RUNNER_TEMP/approval"
+          javac -cp "$jar" -d "$RUNNER_TEMP/approval" "$owner/OfflineApk.java"
+          sdk() { java -cp "$jar:$RUNNER_TEMP/approval" OfflineApk "$owner/port.pem" "$@"; }
+          mkdir -p out/approval
+          cp out/aligned.apk out/approval/port.bin
+          unzip -p out/aligned.apk assets/upscaler_notices.txt | cmp - gpu/shadps4/video_core/host_shaders/SPATIAL-NOTICES.md
+          echo 'PASS: spatial shader license texts included'
+          "$bt/aapt2" link -I "$ANDROID_HOME/platforms/android-36/android.jar" --manifest "$owner/fixture/AndroidManifest.xml" -o out/empty.apk
+          "$bt/zipalign" -P 16 -f 4 out/empty.apk out/approval/fixture.bin
+          for item in port fixture; do
+            file="out/approval/$item.bin"
+            "$bt/zipalign" -P 16 -c 4 "$file"
+            "$bt/aapt" dump badging "$file" | head -n 1 > "out/approval/$item.id" || test -s "out/approval/$item.id"
+            cat "out/approval/$item.id"
+            echo "REQUEST_ITEM=$item"
+            sdk "$file" "out/$item.work.apk"
+          done
+          grep -F "package: name='com.gow3.android.port' versionCode='50' versionName='0.50'" out/approval/port.id
+          grep -F "package: name='com.gow3.android.port' versionCode='1' versionName='upgrade-check'" out/approval/fixture.id
+          unzip -Z1 out/approval/fixture.bin
+          test "$(unzip -Z1 out/approval/fixture.bin | grep -vE '^(AndroidManifest.xml|resources.arsc)$' | wc -l)" -eq 0
+          sha256sum out/approval/port.bin out/approval/fixture.bin
+      - uses: actions/cache/save@v4
+        with:
+          path: out/approval
+          key: android-port-offline-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}

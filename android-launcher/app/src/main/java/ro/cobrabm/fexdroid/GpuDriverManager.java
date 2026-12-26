@@ -240,13 +240,25 @@ public final class GpuDriverManager {
         }
     }
 
+    // A package marker is installed only when the Sync2 renderer includes ZeroFG.
+    public static boolean hasZeroFg(Context context) {
+        if (!isUb2(context) || useMaliRuntime(context)) return false;
+        try (java.io.InputStream notice=context.getAssets().open("zerofg_notice.txt")) {
+            return notice.read()!=-1;
+        } catch (java.io.IOException absent) { return false; }
+    }
+
     // The private test pack only contains an SM8750/V79 stub and DSP skeleton.
     // SoC matching permits an attempt; the driver and inference results are authoritative.
     public static boolean hasLitePack(Context context) {
+        return supportsLiteImport(context) &&
+            PortLitePack.ready(new java.io.File(context.getFilesDir(), "port-lite-v79"));
+    }
+    public static boolean supportsLiteImport(Context context) {
         if (Build.VERSION.SDK_INT < 33 || !isUb2(context) || useMaliRuntime(context)) return false;
         String soc=Build.SOC_MODEL;
         if (soc==null || !soc.trim().matches("(?i)SM8750(?:[-_ ][A-Z0-9]+)*")) return false;
-        try (java.io.InputStream notice=context.getAssets().open("port_lite_notice.txt")) {
+        try (java.io.InputStream notice=context.getAssets().open("lite_manifest.txt")) {
             return notice.read()!=-1;
         } catch (java.io.IOException absent) { return false; }
     }

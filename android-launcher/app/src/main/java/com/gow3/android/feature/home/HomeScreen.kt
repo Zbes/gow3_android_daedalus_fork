@@ -148,7 +148,9 @@ internal fun HomeScreen(
                             if (supportsAot && !GpuDriverManager.useMaliRuntime(context)) {
                                 EffectSettings(iniValues, ::save)
                             }
-                            if (isBionic) FrameGenerationCard(enabled = enabled)
+                            if (isBionic) FrameGenerationCard(enabled = enabled,
+                                automatic = iniValues["renderer_policy"] != "classic",
+                                liteSelected = iniValues["port_scaler"] == "fsr41" && GpuDriverManager.hasLitePack(context))
                         }
                         Panel.EXTRAS -> {
                             HomeAction(R.string.home_mods_action,R.drawable.ic_tune) { act { popup = HomePopupKind.MODS } }

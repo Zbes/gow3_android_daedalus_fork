@@ -2,6 +2,7 @@ package ro.cobrabm.fexdroid;
 
 import android.app.Activity;
 import com.gow3.android.R;
+import com.gow3.android.data.FrameGenStorage;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
@@ -169,6 +170,9 @@ public final class GameActivity extends Activity {
         if (bionicRuntime()) main.post(hudConfigPoll);
     }
 
+    private boolean zeroFg() {
+        return getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("port_zerofg",false);
+    }
     private boolean lsfg4() {
         return getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("port_lsfg4",false);
     }
@@ -386,8 +390,7 @@ public final class GameActivity extends Activity {
         });
 
         if (bionicRuntime()) {
-            frameGenItem=menuItem("ic_frames",lsfg4()?getString(R.string.model4_title):"Frame generation (Bloodframe)",
-                "Off · 2x/3x/4x; changes apply live", this::chooseFrameGeneration);
+            frameGenItem=menuItem("ic_frames","Frame generation","Off",this::chooseFrameGeneration);
         }
         perfHudItem=menuItem("dash_speed","Performance HUD","",() -> {
             if (bionicRuntime()) {
@@ -626,16 +629,12 @@ public final class GameActivity extends Activity {
         row.setFocusable(on);
         row.setAlpha(on ? 1.0f : 0.4f);
     }
-    /** The rows' second lines: the current settings, read when the drawer opens. */
-    /** Upstream bloodframe: state file watched by the Bionic presenter every ~250ms.
-     * The imported DLL is user-provided; no DLL is bundled into this APK. */
-    private volatile boolean liteSession;
     private void chooseFrameGeneration() {
-        if (liteSession) {
-            android.widget.Toast.makeText(this,R.string.lite_v79_conflict,android.widget.Toast.LENGTH_LONG).show();
-            return;
-        }
-        new FrameGenDialog(this,new File(BASE),this::refreshDrawer).show();
+        boolean sync2=rendererLabel==R.string.renderer_enhanced;
+        boolean zeroAvailable=sync2 && GpuDriverManager.hasZeroFg(this);
+        boolean liteSelected=sync2 && "fsr41".equals(setting("port_scaler")) &&
+            GpuDriverManager.hasLitePack(this);
+        new FrameGenDialog(this,new File(BASE),zeroAvailable,liteSelected,this::refreshDrawer).show();
     }
 
     private String swapKey(int id) { return PadProfiles.swapKey(this,id); }
@@ -674,7 +673,11 @@ public final class GameActivity extends Activity {
         if (frameGenItem!=null) {
             int multiplier=getSharedPreferences("gow3",MODE_PRIVATE)
                     .getInt("framegen_multiplier",0);
-            setDetail(frameGenItem,multiplier>=2 ? multiplier+(lsfg4()?"× · LSFG 4.0":"x (native)") : "Off");
+            boolean zero=zeroFg();
+            String engine=zero ? "ZeroFG 1.3" : lsfg4() ? "LSFG 4.0" : "LSFG 3.1";
+            setDetail(frameGenItem,multiplier<2 ? "Off" :
+                zero && rendererLabel==R.string.renderer_classic ? getString(R.string.zero_unavailable) :
+                getString(R.string.fg_request,engine,multiplier));
         }
         setDetail(swapFaceItem,pad.swapped() ? "On" : "Off");
     }
@@ -860,10 +863,22 @@ public final class GameActivity extends Activity {
         if (updateDir!=null) env.put("GOW3_PATCH_DIR",updateDir);
         if (bionicRuntime()) {
             GpuDriverManager.configureEnvironment(this,env);
-            if (args.length>=3 && "game".equals(args[args.length-1]) &&
-                    "fsr41".equals(setting("port_scaler")) && GpuDriverManager.hasLitePack(this) &&
-                    getSharedPreferences("gow3",MODE_PRIVATE).getInt("framegen_multiplier",0)<2) {
-                env.put("GOW3_PORT_LITE_ELIGIBLE","1");
+            if (args.length>=3 && "game".equals(args[args.length-1])) {
+                FrameGenStorage storage=new FrameGenStorage(this);
+                boolean automatic=!"classic".equals(setting("renderer_policy"));
+                boolean canZero=automatic && GpuDriverManager.hasZeroFg(this);
+                if (!storage.prepareLaunch(canZero)) {
+                    // A stale multiplier must never activate a different engine.
+                    File state=new File(BASE,"framegen.state");
+                    if (state.exists() && !state.delete()) throw new IOException(getString(R.string.settings_save_failed));
+                }
+                if (automatic && "fsr41".equals(setting("port_scaler")) && GpuDriverManager.hasLitePack(this)) {
+                    if (storage.enabledMultiplier()<=2) env.put("GOW3_PORT_LITE_ELIGIBLE","1");
+                    else runOnUiThread(() -> {
+                        if (!destroyed) android.widget.Toast.makeText(this,R.string.lite_v79_conflict,
+                            android.widget.Toast.LENGTH_LONG).show();
+                    });
+                }
             }
             if (GpuDriverManager.isUb2(this)) {
                 env.put("GOW3_CPU_AOT","1");
@@ -891,8 +906,8 @@ public final class GameActivity extends Activity {
                 int source=HudConfig.load(new File(BASE,"gow3.ini")).targetFps;
                 int depth=FpsSelection.queuedFrames(source,multiplier,maxDisplayHz(),true);
                 env.put("GOW3_LSFG_FRAMES",String.valueOf(depth));
-                env.put("GOW3_LSFG_STATS","1");
             }
+            env.put("GOW3_LSFG_STATS","1");
             env.put("GOW3_DISPLAY_HZ",String.valueOf(Math.round(getWindowManager().getDefaultDisplay().getRefreshRate())));
             return b.start();
         }
@@ -1087,6 +1102,7 @@ public final class GameActivity extends Activity {
         // Engine FPS and interpolation are independent. Only hint the Android surface.
         int source=targetFps>0 ? targetFps : 60;
         fgRequested=getSharedPreferences("gow3",MODE_PRIVATE).getInt("framegen_multiplier",0);
+        if (zeroFg() && rendererLabel==R.string.renderer_classic) fgRequested=0;
         int target=FpsSelection.outputTarget(source,fgRequested);
         android.view.Display display=getWindowManager().getDefaultDisplay();
         int refresh=Math.max(1,Math.round(display.getRefreshRate()));
@@ -1131,6 +1147,7 @@ public final class GameActivity extends Activity {
         if (fgRequested<2 || game==null || now<nextFgReport || !reportingFg.compareAndSet(false,true)) return;
         nextFgReport=now+5000;
         int source=targetFps, requested=fgRequested;
+        boolean zero=zeroFg();
         float hz=getWindowManager().getDefaultDisplay().getRefreshRate();
         Process owner=game;
         worker.execute(() -> {
@@ -1141,7 +1158,7 @@ public final class GameActivity extends Activity {
                 File log=new File(BASE,"logs/framegen-rates.log");
                 try (PrintWriter out=new PrintWriter(new java.io.FileOutputStream(log,log.length()<16384))) {
                     out.println("timeMs="+time+" engineTarget="+source+" displayHz="+hz+" requested="+requested+" "+
-                        (rates!=null && rates.multiplier==requested ? rates.diagnostic() : "waiting"));
+                        (rates!=null && rates.matches(requested,zero) ? rates.diagnostic() : "waiting"));
                 }
             } catch (java.io.IOException | RuntimeException ignored) {
             } finally { reportingFg.set(false); }
@@ -1441,7 +1458,6 @@ public final class GameActivity extends Activity {
     private void startGame() {
         if (destroyed) return;
         hadError=false;
-        liteSession=false;
         new File(BASE,"framegen.stats").delete(); // no previous-session FG readings
         new File(BASE,"save-list.ui").delete();
         new File(BASE,"save-list.ui.reply").delete();
@@ -1479,8 +1495,6 @@ public final class GameActivity extends Activity {
                         if (line.startsWith("PORT_VIDEO ")) gpuTime.videoLine(line);
                         if (game==launched && line.startsWith("PORT_LITE ")) {
                             gpuTime.liteLine(line,android.os.SystemClock.elapsedRealtime());
-                            // Never enable a second asynchronous producer mid-session.
-                            if (line.startsWith("PORT_LITE loading ")) liteSession=true;
                         }
                         if (line.startsWith("UB2_COST_SUMMARY ")) {
                             gpuTime.accept(line, android.os.SystemClock.elapsedRealtime());

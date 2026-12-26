@@ -186,7 +186,8 @@ final class PerfHudOverlay extends View {
                 final int sample=snapFps;
                 final boolean valid=lastSampleNanos>0 && sample>0;
                 String rate=rateText(), cpu=cpuText(), gpu=gpuText();
-                String shortRate=rate.contains(" LSFG ") ? rate.substring(0,rate.indexOf(" LSFG ")) : rate;
+                int suffix=Math.max(rate.indexOf(" LSFG "),rate.indexOf(" ZeroFG "));
+                String shortRate=suffix>0 ? rate.substring(0,suffix) : rate;
                 String shortGpu=snapGpu!=null ? snapGpu : gpu;
                 String ram=memoryLong,brief=memoryShort,temp=temperature,power=drawPower;
                 uiHandler.post(() -> {
@@ -321,11 +322,11 @@ final class PerfHudOverlay extends View {
         int delta=PerfHudMetrics.diffFrames(lastFrames, now);
         snapFps=elapsed>0 && lastFrames>=0 ? (int)Math.round(delta*1e9/elapsed) : 0;
         lastFrames=now;
-        int requested=context.getSharedPreferences("gow3",android.content.Context.MODE_PRIVATE)
-                             .getInt("framegen_multiplier",0);
+        android.content.SharedPreferences prefs=context.getSharedPreferences("gow3",android.content.Context.MODE_PRIVATE);
+        int requested=prefs.getInt("framegen_multiplier",0);
         PerfHudMetrics.FrameRates fg=PerfHudMetrics.FrameRates.read(
             new File(context.getFilesDir(),"gow3port/framegen.stats"),System.currentTimeMillis());
-        if (fg!=null && fg.multiplier==requested) {
+        if (fg!=null && fg.matches(requested,prefs.getBoolean("port_zerofg",false))) {
             snapFps=Math.round(fg.output);
             snapFpsSegment=fg.hud();
         } else {

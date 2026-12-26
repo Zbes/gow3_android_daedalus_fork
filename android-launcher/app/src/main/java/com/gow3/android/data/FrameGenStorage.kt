@@ -7,11 +7,11 @@ import java.io.File
 import java.nio.charset.StandardCharsets
 
 /**
- * Single source of truth for the upstream in-process Bloodframe integration.
+ * One atomic state handoff shared by ZeroFG and both Bloodframe models.
  * The native presenter watches <files>/gow3port/framegen.state while the
  * launcher stores user preference in the existing "gow3" SharedPreferences.
  */
-internal class FrameGenStorage(private val context: Context) {
+class FrameGenStorage(private val context: Context) {
     private val prefs = context.getSharedPreferences("gow3", Context.MODE_PRIVATE)
     private val base = File(context.filesDir, "gow3port")
     private val state = File(base, "framegen.state")
@@ -21,33 +21,66 @@ internal class FrameGenStorage(private val context: Context) {
     fun preferredMultiplier(): Int = prefs.getInt("framegen_preferred_multiplier", 2).coerceIn(2, 4)
     fun hasDll(): Boolean = dll.isFile && dll.length() > 0
 
+    fun zeroFg(): Boolean = prefs.getBoolean("port_zerofg", false)
+    fun zeroPacer(): Boolean = prefs.getBoolean("port_zero_pacer", true)
+    fun model4(): Boolean = prefs.getBoolean("port_lsfg4", false)
+
+    // Recreate the active state even after an interrupted upgrade. Preserve the saved
+    // ZeroFG choice when running on a legacy renderer that only understands LSFG.
+    fun prepareLaunch(allowZero: Boolean): Boolean {
+        val zero = zeroFg()
+        val available = if (zero) allowZero else hasDll()
+        val active = if (available) enabledMultiplier() else 0
+        return writeState(active, zero, zeroPacer(), flowSetting(),
+            prefs.getBoolean("framegen_performance", true), prefs.getBoolean("framegen_fp16", true))
+    }
+
+    private fun flowSetting() = prefs.getString("framegen_flow", "0.75") ?: "0.75"
+
+    fun configure(requested: Int, zero: Boolean, pacer: Boolean, lsfg4: Boolean,
+                  flow: String = flowSetting(),
+                  performance: Boolean = prefs.getBoolean("framegen_performance", true),
+                  fp16: Boolean = prefs.getBoolean("framegen_fp16", true)): Boolean {
+        if (requested != 0 && requested !in 2..4) return false
+        if (requested != 0 && !zero && !hasDll()) return false
+        if (!writeState(requested, zero, pacer, flow, performance, fp16)) return false
+        prefs.edit().apply {
+            putInt("framegen_multiplier", requested)
+            if (requested >= 2) putInt("framegen_preferred_multiplier", requested)
+            putBoolean("port_zerofg", zero)
+            putBoolean("port_zero_pacer", pacer)
+            putBoolean("port_lsfg4", lsfg4)
+            putString("framegen_flow", flow)
+            putBoolean("framegen_performance", performance)
+            putBoolean("framegen_fp16", fp16)
+        }.apply()
+        File(base, "framegen.stats").delete()
+        return true
+    }
+
     /** Atomic file hand-off, parsed by Gow3LsfgState::Watcher every 250 ms. */
-    fun setMultiplier(requested: Int): Boolean {
-        val multiplier = if (requested in 2..4) requested else 0
-        if (multiplier > 0 && !hasDll()) return false
+    private fun writeState(multiplier: Int, zero: Boolean, pacer: Boolean,
+                           flow: String, performance: Boolean, fp16: Boolean): Boolean {
         if (!base.isDirectory && !base.mkdirs()) return false
         val temp = File(base, "framegen.state.tmp")
         return try {
             val text = buildString {
                 appendLine("multiplier=$multiplier")
-                // Preserve the precise Bloodborne controls selected in-game.
-                // Home toggling framegen must not silently reset flow or FP16.
-                appendLine("flow=${prefs.getString("framegen_flow", "0.75")}")
-                appendLine("performance=${if (prefs.getBoolean("framegen_performance", true)) 1 else 0}")
-                appendLine("fp16=${if (prefs.getBoolean("framegen_fp16", true)) 1 else 0}")
+                appendLine("flow=${flow.toFloatOrNull()?.takeIf { it in 0.25f..1f } ?: 0.75f}")
+                appendLine("performance=${if (performance) 1 else 0}")
+                appendLine("fp16=${if (fp16) 1 else 0}")
+                appendLine("zero_fg=${if (zero) 1 else 0}")
+                appendLine("zero_pacer=${if (pacer) 1 else 0}")
             }
+            if (state.isFile && state.length() <= 1024 && state.readText() == text) return true
             temp.outputStream().use { out ->
                 out.write(text.toByteArray(StandardCharsets.US_ASCII))
-                out.flush()
-                (out as java.io.FileOutputStream).fd.sync()
+                out.fd.sync()
             }
             if (!temp.renameTo(state)) {
                 temp.delete()
                 return false
             }
-            prefs.edit().putInt("framegen_multiplier", multiplier).apply()
-            if (multiplier >= 2)
-                prefs.edit().putInt("framegen_preferred_multiplier", multiplier).apply()
             true
         } catch (_: Exception) {
             temp.delete()

@@ -440,8 +440,13 @@ final class PerfHudMetrics {
     static final class FrameRates {
         final float source,generated,output;
         final int multiplier;
-        private FrameRates(float src,float out,int mult) {
+        final boolean zeroFg,zeroPacer;
+        private FrameRates(float src,float out,int mult,boolean zero,boolean pacer) {
             source=src; output=out; generated=out-src; multiplier=mult;
+            zeroFg=zero; zeroPacer=zero && pacer;
+        }
+        boolean matches(int requested,boolean zero) {
+            return multiplier==requested && zeroFg==zero;
         }
         static FrameRates read(File file,long now) {
             long age=now-file.lastModified();
@@ -453,21 +458,31 @@ final class PerfHudMetrics {
                 float out=Float.parseFloat(p.getProperty("presented_fps","0"));
                 int mult=Integer.parseInt(p.getProperty("multiplier","0"));
                 if (mult<2 || mult>4 || !(src>0 && out>=src && out<=src*mult+0.3f && out<=1200)) return null;
-                return new FrameRates(src,out,mult);
+                // Older Bloodframe runtimes never supplied an engine tag.
+                String engine=p.getProperty("engine","lsfg");
+                if (!"zerofg".equals(engine) && !"lsfg".equals(engine)) return null;
+                String pace=p.getProperty("zero_pacer","0");
+                if (!"1".equals(pace) && !"0".equals(pace)) return null;
+                return new FrameRates(src,out,mult,"zerofg".equals(engine),"1".equals(pace));
             } catch (java.io.IOException | RuntimeException ignored) { return null; }
         }
         String hud() {
-            return fpsSegment(Math.round(source),Math.round(output),multiplier);
+            int real=Math.round(source), shown=Math.round(output);
+            if (shown<=real) return real+" FG +0";
+            return fpsSegment(real,shown,multiplier,zeroFg);
         }
         String diagnostic() {
-            return String.format(Locale.ROOT,"source=%.1f generated=%.1f output=%.1f multiplier=%d",
-                                 source,generated,output,multiplier);
+            return String.format(Locale.ROOT,"source=%.1f generated=%.1f output=%.1f multiplier=%d engine=%s zero_pacer=%d",
+                source,generated,output,multiplier,zeroFg?"zerofg":"lsfg",zeroPacer?1:0);
         }
     }
 
     static String fpsSegment(int sourceFps, int presentedFps, int multiplier) {
+        return fpsSegment(sourceFps,presentedFps,multiplier,false);
+    }
+    private static String fpsSegment(int sourceFps,int presentedFps,int multiplier,boolean zero) {
         if (multiplier < 2 || presentedFps < sourceFps || sourceFps <= 0) return String.valueOf(sourceFps);
-        return sourceFps + "+" + (presentedFps-sourceFps) + "→" + presentedFps + " LSFG " + multiplier + "x";
+        return sourceFps + "+" + (presentedFps-sourceFps) + "→" + presentedFps + (zero ? " ZeroFG " : " LSFG ") + multiplier + "x";
     }
 
     /**

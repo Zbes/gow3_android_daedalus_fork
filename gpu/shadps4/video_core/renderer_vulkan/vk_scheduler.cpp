@@ -595,7 +595,9 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
         ? PortSync::Submit(instance.GetGraphicsQueue(), current_cmdbuf, info)
         : instance.GetGraphicsQueue().submit(submit_info, info.fence);
     phase(6);
-    ASSERT_MSG(submit_result != vk::Result::eErrorDeviceLost, "Device lost during submit");
+    // A failed submit cannot signal the frame or resource-retirement fences.
+    ASSERT_MSG(submit_result == vk::Result::eSuccess, "Vulkan queue submit failed: {}",
+               vk::to_string(submit_result));
 
     // On Android, completion is cached and advanced by the bounded wait
     // above, explicit guest readback waits, or the deferred-ops poller (which
