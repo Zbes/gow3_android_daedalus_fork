@@ -1,8 +1,8 @@
-name: Build and verify Android 0.57 for offline release signing
+name: Build and verify Android 0.58 for offline release signing
 on:
   push:
     branches:
-      - 'build-port-0.57'
+      - 'build-port-0.58'
   workflow_dispatch:
 permissions:
   contents: read
@@ -242,7 +242,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           lib = Path('out/bionic/lib/libgow3gpu.so').read_bytes()
-          for s in (b'PORT_LITE ', b'PORT_LITE_FALLBACK %s %s', b'GOW3_PORT_LITE_FALLBACK', b'no_timely_htp_results', b'sgsr1', b'PORT_QNN v79_stub=', b'PORT_SR ready', b'@port_spatial', b'PORT_QNN probe=', b'GOW3_PORT_LITE_DIR', b'libQnnHtp.so',b'PORT_ZEROFG starting 1.3.0 x%u zero_pacer=%d',b'engine=%s\nzero_pacer=%d',b'PORT_ZEROFG interpolate_failed=%d'):
+          for s in (b'PORT_LITE ', b'PORT_LITE_FALLBACK %s %s', b'GOW3_PORT_LITE_FALLBACK', b'no_timely_htp_results', b'sgsr1', b'PORT_QNN v79_stub=', b'/vendor/lib64/libcdsprpc.so', b'PORT_SR ready', b'@port_spatial', b'PORT_QNN probe=', b'GOW3_PORT_LITE_DIR', b'libQnnHtp.so',b'PORT_ZEROFG starting 1.3.0 x%u zero_pacer=%d',b'engine=%s\nzero_pacer=%d',b'PORT_ZEROFG interpolate_failed=%d'):
               assert s in lib, s
           print("PASS: built Android renderer contains the Lite bridge and QNN loader")
           PY
@@ -285,7 +285,7 @@ jobs:
             echo "REQUEST_ITEM=$item"
             sdk "$file" "out/$item.work.apk"
           done
-          grep -F "package: name='com.gow3.android.port' versionCode='57' versionName='0.57'" out/approval/port.id
+          grep -F "package: name='com.gow3.android.port' versionCode='58' versionName='0.58'" out/approval/port.id
           grep -F "package: name='com.gow3.android.port' versionCode='1' versionName='upgrade-check'" out/approval/fixture.id
           unzip -Z1 out/approval/fixture.bin
           test "$(unzip -Z1 out/approval/fixture.bin | grep -vE '^(AndroidManifest.xml|resources.arsc)$' | wc -l)" -eq 0

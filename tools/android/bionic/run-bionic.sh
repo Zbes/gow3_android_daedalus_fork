@@ -314,17 +314,6 @@ if [ "${GOW3_PORT_SCALER:-off}" = fsr41 ]; then
        [ -s "$lite_root/fsr4/adsp/libQnnHtpV79Skel.so" ] &&
        [ -s "$lite_root/lib/libQnnHtpV79Stub.so" ]; then
         export GOW3_PORT_LITE_DIR="$lite_root/fsr4"
-        # FastRPC can cache this path on first use, before the graph worker starts.
-        export ADSP_LIBRARY_PATH="$lite_root/fsr4/adsp;${ADSP_LIBRARY_PATH:-/vendor/dsp/cdsp;/vendor/lib/rfsa/adsp;/system/lib/rfsa/adsp}"
-        if [ "$lite_root" != "$runtime" ]; then
-            export LD_LIBRARY_PATH="$lite_root/lib:${LD_LIBRARY_PATH:-$runtime/lib}"
-        fi
-        # The child starts via exec, outside the app's Java native loader.
-        # Keep private runtime, renderer and custom GPU driver precedence.
-        case ":${LD_LIBRARY_PATH:-}:" in
-            *:/vendor/lib64:*) ;;
-            *) export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-$runtime/lib}:/vendor/lib64" ;;
-        esac
         if [ -r /vendor/lib64/libcdsprpc.so ]; then rpc=1; else rpc=0; fi
         echo "PORT_QNN vendor_cdsprpc_readable=$rpc fallback=${GOW3_PORT_LITE_FALLBACK:-gpu}"
         if [ "${GOW3_PORT_NPU_SPATIAL:-0}" = 1 ]; then
@@ -360,6 +349,7 @@ aot=$(exec "$python" "$base/scripts/aot_local.py" --android --game "$game" \
     --boot "$out/boot-linked.bin" --patches "$out/patches.bin" \
     --out "$files/gow3-aot" --compiler "$compiler" --bundle "$runtime/aot/bundle" $cache_only) || {
     result=$?
+    echo "PORT_AOT phase=${cache_only:-compile} rc=$result" >&2
     if [ "$result" = 7 ]; then exit 7; fi
     exit 5
 }
@@ -374,5 +364,19 @@ export GOW3_UB2_MATRIX="${GOW3_UB2_MATRIX:-1}"
 set -- "$aot/boot-native.bin"
 echo "Bionic: driver=$turnip chip=$chip; starting God of War III"
 # Foreground exec preserves the child PID and the parent shell's EXIT cleanup.
-/system/bin/sh -c 'echo "PORT_GAME_PID $$ $0"; exec "$@"' "$$" "$probe" "$@" --content-profile "$out/content.bin" \
+# Never expose vendor or pack libraries to the Python cache check or cleanup.
+# FastRPC needs its DSP path before the first call in the game process.
+/system/bin/sh -c '
+if [ -n "${GOW3_PORT_LITE_DIR:-}" ]; then
+    lite_root=${GOW3_PORT_LITE_DIR%/fsr4}
+    export ADSP_LIBRARY_PATH="$lite_root/fsr4/adsp;${ADSP_LIBRARY_PATH:-/vendor/dsp/cdsp;/vendor/lib/rfsa/adsp;/system/lib/rfsa/adsp}"
+    case ":$LD_LIBRARY_PATH:" in
+        *":$lite_root/lib:"*) ;;
+        *) export LD_LIBRARY_PATH="$lite_root/lib:$LD_LIBRARY_PATH" ;;
+    esac
+    echo "PORT_QNN scope=game"
+fi
+echo "PORT_GAME_PID $$ $0"
+exec "$@"
+' "$$" "$probe" "$@" --content-profile "$out/content.bin" \
     --app0 "$game" --user "$base/user" --timeout "${GOW3_TIMEOUT:-0}"

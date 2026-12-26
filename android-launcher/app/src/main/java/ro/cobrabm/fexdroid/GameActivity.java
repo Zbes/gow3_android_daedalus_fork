@@ -1720,8 +1720,8 @@ public final class GameActivity extends Activity {
                             // A deliberate stop clears game before destroying the child.
                             try (PrintWriter previous=new PrintWriter(new File(BASE,"logs/last-game-exit.log"))) {
                                 previous.println(exitRecord);
+                                diagnostic.dump(previous);
                                 if (code==23) {
-                                    diagnostic.dump(previous);
                                     try (PrintWriter saved=new PrintWriter(new File(BASE,"logs/last-exit-23.log"))) {
                                         saved.println(exitRecord);
                                         diagnostic.dump(saved);
@@ -1753,6 +1753,8 @@ public final class GameActivity extends Activity {
                         else if (code==7 && GpuDriverManager.isUb2(this))
                             main.post(this::returnToArm64Launcher);
                         else if (code==6) error("ARM64 AOT requires a compatible ARMv8.2 CPU.");
+                        else if (code==5 && diagnostic.aotLinkerFailed())
+                            error("The Android linker could not load a required library for ARM64 startup. See logs/last-game-exit.log.");
                         else if (code==5) error("Local ARM64 compilation failed. See logs/android-game.log.");
                         else if (code==23) error(getString(diagnostic.cause()==GameExitLog.DEBUG ?
                             R.string.stopped_debug : diagnostic.cause()==GameExitLog.UNWIND ?

@@ -69,6 +69,13 @@ def android_qnn(source):
     if (!lib) fprintf(stderr, "PORT_QNN load_failed=%s\n", soname);
     return lib;''')
 
+    # Resolve only the optional RPC library. Adding the full vendor directory
+    # to LD_LIBRARY_PATH can replace the system C++ runtime used by liblog.
+    patch('    return dlopen("libcdsprpc.so", RTLD_NOW | RTLD_GLOBAL);',
+          r'''    void *rpc = dlopen("libcdsprpc.so", RTLD_NOW | RTLD_GLOBAL);
+    if (!rpc) rpc = dlopen("/vendor/lib64/libcdsprpc.so", RTLD_NOW | RTLD_GLOBAL);
+    return rpc;''')
+
     # FastRPC request IDs are scoped to the API. Ask the optional public
     # session API before any buffer allocation can open a cDSP session.
     patch("typedef int (*pfn_remote_handle_control)(uint32_t req, void *data, uint32_t len);", "")

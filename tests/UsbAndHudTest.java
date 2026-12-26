@@ -243,6 +243,23 @@ final class UsbAndHudTest {
         assert w.toString().contains("line-127");
         d.add("STOP: guest C++ exception unwinding (sigreturn/__Ux86_64_setcontext) is not supported");
         assert d.cause()==GameExitLog.UNWIND;
+        GameExitLog startup=new GameExitLog();
+        startup.add("CANNOT LINK EXECUTABLE \"vkprobe\": unrelated probe failure");
+        startup.add("AOT: Android compiler unavailable");
+        assert !startup.aotLinkerFailed();
+        String linker="CANNOT LINK EXECUTABLE \"/runtime/python/bin/python3.13\": cannot locate symbol \"test\" referenced by \"/system/lib64/liblog.so\"";
+        startup.add(linker);
+        assert startup.aotLinkerFailed() && startup.cause()==GameExitLog.UNKNOWN;
+        StringWriter early=new StringWriter();
+        startup.dump(new PrintWriter(early));
+        assert early.toString().indexOf(linker)==early.toString().lastIndexOf(linker) && early.toString().contains(linker);
+        for(int i=0;i<80;i++) startup.add("startup-line-"+i);
+        startup.add("PORT_AOT phase=validate rc=1");
+        StringWriter late=new StringWriter();
+        startup.dump(new PrintWriter(late));
+        assert late.toString().contains(linker) && late.toString().contains("PORT_AOT phase=validate rc=1");
+        assert !late.toString().contains("startup-line-16") && !new GameExitLog().aotLinkerFailed();
+        System.out.println("PASS: AOT linker failure survives startup tail rollover");
         System.out.println("PASS: stop 23 debug/unwind/unknown, bounded log and preserved first failure");
     }
 }

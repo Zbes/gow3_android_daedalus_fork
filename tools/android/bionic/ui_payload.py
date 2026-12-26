@@ -41,7 +41,13 @@ fi"""
     before = b'cd "$base"\ncompiler='
     if start.count(before) != 1: raise ValueError("Unsupported handoff to local compiler")
     launch = b'"$probe" "$@" --content-profile'
-    wrapper = b"/system/bin/sh -c 'echo \"PORT_GAME_PID $$ $0\"; exec \"$@\"' \"$$\" "
+    gate = b'    if [ "$result" = 7 ]; then exit 7; fi'
+    if start.count(gate) != 1 or script.count(gate) != 1:
+        raise ValueError('Unsupported AOT failure handler')
+    diagnostic = script[script.index(b'    echo "PORT_AOT phase='):script.index(gate)]
+    start = start.replace(gate, diagnostic + gate)
+    handoff = script.index(b'# Foreground exec')
+    wrapper = script[script.index(b"/system/bin/sh -c '", handoff):script.index(launch, handoff)]
     if start.count(launch) != 1 or script.count(wrapper + launch) != 1:
         raise ValueError('Unsupported game process handoff')
     start = start.replace(launch, wrapper + launch)

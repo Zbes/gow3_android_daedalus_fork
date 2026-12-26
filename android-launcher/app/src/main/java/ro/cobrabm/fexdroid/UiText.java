@@ -77,6 +77,7 @@ final class UiText {
         KO.put("Compiling ARM64 on this device…", "이 기기에서 ARM64 컴파일 중…");
         KO.put("Local ARM64 compilation complete. Return and start the game.", "ARM64 컴파일을 마쳤습니다. 돌아가서 게임을 시작하세요.");
         KO.put("ARM64 AOT requires a compatible ARMv8.2 CPU.", "ARM64 AOT에는 ARMv8.2 호환 CPU가 필요합니다.");
+        KO.put("The Android linker could not load a required library for ARM64 startup. See logs/last-game-exit.log.", "Android 링커가 ARM64 실행에 필요한 라이브러리를 불러오지 못했습니다. logs/last-game-exit.log를 확인하세요.");
         KO.put("Local ARM64 compilation failed. See logs/android-game.log.", "ARM64 컴파일에 실패했습니다. logs/android-game.log를 확인하세요.");
         KO.put("Optional quality reductions. Restart required.", "화질을 낮춰 부하를 줄입니다. 재시작이 필요합니다.");
         KO.put("Exit", "종료");
