@@ -1,77 +1,94 @@
-name: Check spatial Vulkan pixels and Android 14 game sessions
+name: Publish verified Android Port 0.57
 on:
   push:
     branches: [verify-port-0.57]
-permissions:
-  contents: read
+    paths: ['.github/workflows/verify-android-port.yml']
+permissions: {}
 jobs:
-  check:
+  publish:
+    if: github.repository == 'Zbes/gow3_android_daedalus_fork' && github.actor == 'Zbes'
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          persist-credentials: false
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: 'platforms;android-36 build-tools;36.0.0'
-      - name: Run the actual 720p and 1080p shaders with the reference HTP calculation
+          name: verified-port-0.57
+          github-token: ${{ github.token }}
+          run-id: 51931411731
+          path: delivery
+      - name: Verify the approved Android 0.57 binary and pinned signing identity
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers glslang-tools spirv-tools
-          XDG_RUNTIME_DIR="$RUNNER_TEMP" bash tests/spatial_gpu/run.sh
-      - name: Exercise notification, Home, screen sleep, confirmation and shutdown
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-          test -c /dev/kvm
-          if ! test -w /dev/kvm; then sudo -n setfacl -m "u:$USER:rw" /dev/kvm; fi
-          image="system-images;android-34;google_apis;x86_64"
-          sdkmanager --install "emulator" "platform-tools" "$image" > /tmp/avd-install.log
-          export ANDROID_USER_HOME="$HOME/.android"
-          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
-          mkdir -p "$ANDROID_AVD_HOME"
-          echo no | avdmanager create avd --name test --package "$image" --device pixel_6
-          avdmanager list avd
-          if ! test -s "$ANDROID_AVD_HOME/test.ini"; then
-            ini=$(find "$HOME" "$RUNNER_TEMP" -name test.ini -print -quit)
-            test -s "$ini"
-            export ANDROID_AVD_HOME="$(dirname "$ini")"
+          apk=delivery/gow3-android-port-0.57.apk
+          echo '2b124648e62eea92be64b49d0a9563ae8a49e88264ef834ee03efc4d5a8f7396  delivery/gow3-android-port-0.57.apk' | sha256sum -c -
+          (cd delivery && sha256sum -c SHA256SUMS)
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          if ! test -x "$bt/apksigner"; then
+            bt="$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)")"
           fi
-          emulator -list-avds
-          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -feature -Vulkan -no-metrics -memory 3584 > /tmp/avd.log 2>&1 &
-          trap 'tail -25 /tmp/avd.log; adb emu kill || true' EXIT
-          emupid=$!
-          for i in {1..90}; do
-            kill -0 "$emupid"
-            if adb devices | grep -q '^emulator-'; then break; fi
-            sleep 2
-          done
-          timeout 20 adb wait-for-device
-          for i in {1..100}; do
-            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
-            sleep 2
-          done
-          adb shell settings put system screen_off_timeout 1800000
-          adb shell input keyevent 82
-          adb shell settings put global window_animation_scale 0
-          adb shell settings put global transition_animation_scale 0
-          adb shell settings put global animator_duration_scale 0
-          adb shell settings put secure immersive_mode_confirmations confirmed
-          # Let Android finish provisioning its home screen. A fresh
-          # emulator can report boot_completed before the launcher is ready.
-          adb shell input keyevent KEYCODE_HOME
-          sleep 12
-          if adb shell dumpsys window | grep 'mCurrentFocus=.*Application Not Responding: com.google.android.apps.nexuslauncher' >/dev/null; then
-            adb shell am force-stop com.google.android.apps.nexuslauncher
-            adb shell input keyevent KEYCODE_HOME
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee /tmp/certs
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574' /tmp/certs
+          "$bt/aapt" dump badging "$apk" > /tmp/id
+          grep -F "package: name='com.gow3.android.port' versionCode='57' versionName='0.57'" /tmp/id
+      - name: Publish exactly one new APK without changing an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Zbes/gow3_android_daedalus_fork
+        run: |
+          set -euo pipefail
+          base="repos/$GH_REPO"
+          test "$(gh api "$base/git/ref/heads/android-port-0.57" --jq .object.sha)" = '1fbbcfc83b7e4c464737c423c2031ba60bd9f3b3'
+          test "$(gh api "$base/actions/runs/51931411731" --jq .conclusion)" = success
+          test "$(gh api "$base/actions/runs/51931411731" --jq .head_sha)" = '52807d236b76b9fa6cab78e6bee732f1e5060bb8'
+          test "$(gh api "$base/actions/artifacts/17905987103" --jq .digest)" = 'sha256:afc6072c237bdf2310790dfdd9ab57b2783ee40ee1c28d0ec167e0542f3d9f4f'
+          test "$(gh api "$base/releases/latest" --jq .tag_name)" = 0.56
+          if gh release view 0.57 >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
+          gh api "$base/tags?per_page=100" | jq -e 'all(.[]; .name != "0.57")'
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## 0.57 · 게임 세션 유지와 NPU 1.5×
+          
+          **[APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.57/gow3-android-port-0.57.apk)** · [한국어 안내](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.57/README.md) · [NPU 설정과 로그](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.57/docs/FSR41-LITE.md)
+          
+          0.56에서 **정보 → 업데이트 확인 → 다운로드 및 설치**로 업데이트하세요. 기존 앱은 삭제하지 마세요.
+          
+          - 게임을 시작하면 세션 유지 서비스가 켜집니다. 알림을 허용하면 알림에서 게임으로 돌아갈 수 있습니다. 화면을 끄거나 홈으로 이동하면 게임은 일시정지되고 **재개**를 눌러야 계속됩니다.
+          - **홈 → 화면 → NPU 1.5× → 적용** 후 게임을 다시 시작하세요. 내부 해상도는 720p, 출력은 1080p입니다. Android 13 이상, Snapdragon 8 Elite, 자동 렌더러와 QNN 2.52.0이 필요합니다. 처음에는 프레임 생성을 끄고 확인하세요. 2배도 지원합니다.
+          - 새 필터는 HTP에서 고정 계수로 보간합니다. HUD의 **N15**는 새 필터 결과 사용, **G1**은 GSR 1입니다. 기존 FSR 4.1 Lite는 **F4H**가 NPU 결과 사용, **F4G**가 GPU 처리입니다. QNN 초기화와 두 버퍼의 실행 검사도 개선했습니다.
+          
+          [Android 14 가상 기기 검사](https://github.com/Zbes/gow3_android_daedalus_fork/actions/runs/51930704626)에서 테스트용 프로세스가 2분간 강제 Doze와 다크 모드 변경 후 정상적으로 재개되었습니다. 소프트웨어 Vulkan에서는 CPU 참조 계산으로 색상 변환과 출력을 검사했습니다.
+          
+          기존 플레이 테스트는 **Lenovo Y700 4세대**에서만 진행했으며 엔딩까지 검증하지 않았습니다. 0.57의 NPU 동작, 전력과 장시간 절전 복귀는 실기 확인이 필요합니다. Android가 게임을 종료할 수 있으므로 장시간 절전 전에는 저장하세요.
+          
+          ## 0.57 · Game session and NPU 1.5×
+          
+          [Download APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.57/gow3-android-port-0.57.apk) · [English guide](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.57/README.en.md)
+          
+          Install over 0.56. The foreground service follows the game session. Allow notifications to return to the paused game and choose **Resume**. Save before long breaks because Android can still terminate the process.
+          
+          Select **Home → Video → NPU 1.5× → Apply** and restart. This experimental fixed filter scales 720p to 1080p on Snapdragon 8 Elite with Android 13+, Auto, QNN 2.52.0 and frame generation off or 2×. **N15** means an HTP result was used. **G1** indicates GSR 1. The separate FSR 4.1 Lite mode retains **F4H** for HTP and **F4G** for GPU processing.
+          
+          Earlier gameplay testing was limited to the Lenovo Y700 Gen 4 and did not reach the ending. The new HTP path, power draw and long sleep periods still need device testing.
+          
+          SHA-256 `2b124648e62eea92be64b49d0a9563ae8a49e88264ef834ee03efc4d5a8f7396`
+          NOTES
+          gh release create 0.57 delivery/gow3-android-port-0.57.apk --target 1fbbcfc83b7e4c464737c423c2031ba60bd9f3b3 --title 'God of War III - Android 0.57' --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release view 0.57 --json tagName,url,isDraft,isPrerelease
+      - name: Verify the public update feed and full anonymous APK download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          endpoint='https://api.github.com/repos/Zbes/gow3_android_daedalus_fork/releases/latest'
+          url='https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.57/gow3-android-port-0.57.apk'
+          ok=false
+          for n in {1..12}; do
+            if gh api "$endpoint" > /tmp/latest.json && jq -e --arg url "$url" --arg hash 'sha256:2b124648e62eea92be64b49d0a9563ae8a49e88264ef834ee03efc4d5a8f7396' '.tag_name=="0.57" and (.prerelease|not) and (.draft|not) and (.assets|length==1) and .assets[0].browser_download_url==$url and .assets[0].digest==$hash and .assets[0].state=="uploaded"' /tmp/latest.json; then ok=true; break; fi
             sleep 5
-          fi
-          adb shell dumpsys window | grep 'mCurrentFocus' || true
-          bash tests/android/drawer/run.sh
+          done
+          test "$ok" = true
+          curl -fLsS --retry 4 --retry-all-errors --max-time 240 "$url" -o /tmp/published.apk
+          echo '2b124648e62eea92be64b49d0a9563ae8a49e88264ef834ee03efc4d5a8f7396  /tmp/published.apk' | sha256sum -c -
+          echo 'PASS: Public update metadata and anonymous GitHub APK download match the verified build'
