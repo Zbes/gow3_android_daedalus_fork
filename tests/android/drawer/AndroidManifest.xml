@@ -9,7 +9,7 @@
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name="ro.cobrabm.fexdroid.DrawerProbe" android:exported="true" />
         <activity android:name="ro.cobrabm.fexdroid.PauseProbe" android:exported="true"
-            android:launchMode="singleTask" android:excludeFromRecents="true" />
+            android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|density" />
         <service
             android:name="ro.cobrabm.fexdroid.GameKeepAlive"
             android:exported="false"
