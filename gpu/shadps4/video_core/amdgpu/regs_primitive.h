@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "video_core/amdgpu/port_msaa.h"
+
 #include "common/types.h"
 
 namespace AmdGpu {
@@ -230,7 +232,7 @@ struct AaConfig {
     u32 detail_to_exposed_mode : 2;
 
     u32 NumSamples() const {
-        return 1 << msaa_num_samples;
+        return PortMsaa::HostSamples(1u << msaa_num_samples);
     }
 };
 

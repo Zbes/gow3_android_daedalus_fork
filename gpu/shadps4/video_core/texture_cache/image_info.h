@@ -71,7 +71,9 @@ struct ImageInfo {
     SubresourceExtent resources;
     Extent3D size{1, 1, 1};
     u32 num_bits{};
-    u32 num_samples = 1;
+    u32 num_samples = 1; // Vulkan attachment and shader view
+    u32 guest_samples = 1; // original slice stride, tile geometry and alias identity
+    bool ReducedSamples() const { return guest_samples > 1 && num_samples == 1; }
     u32 pitch{};
     AmdGpu::TileMode tile_mode = AmdGpu::TileMode::DisplayLinearAligned;
     AmdGpu::ArrayMode array_mode = AmdGpu::ArrayMode::ArrayLinearAligned;

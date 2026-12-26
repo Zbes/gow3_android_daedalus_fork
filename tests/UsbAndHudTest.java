@@ -30,6 +30,14 @@ final class UsbAndHudTest {
         assert PerfHudMetrics.EngineTime.read(new java.io.BufferedReader(
             new java.io.StringReader("pos: 0\nkgsl-memory: 1024\n")))==null;
         var timing = new PerfHudMetrics.GpuTime();
+        timing.videoLine("PORT_VIDEO 1280x720 1920x1080 fsr1");
+        assert "720p→1080p FSR1".equals(timing.video);
+        timing.videoLine("PORT_VIDEO 960x540 1280x720 sgsr1");
+        assert "540p→720p SGSR1".equals(timing.video);
+        timing.videoLine("PORT_VIDEO 1600x900 1920x1080 off");
+        assert "900p".equals(timing.video);
+        timing.videoLine("PORT_VIDEO 0x0 0x0 ???");
+        assert timing.video.isEmpty();
         String sample = "UB2_COST_SUMMARY color1_ms=6.0 color2_ms=6.0 depth1_ms=1.0 depth2_ms=1.0 gap_ms=4.0 other_ms=1.4 skipped=0 failed=0 saturated=0";
         assert timing.reading(5)==null;
         timing.accept(sample,1000);

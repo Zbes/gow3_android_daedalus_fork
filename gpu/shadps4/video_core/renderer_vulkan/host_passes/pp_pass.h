@@ -18,15 +18,24 @@ public:
         float gamma = 1.0f;
         u32 hdr = 0;
         u32 srgb_input = 0;
+        u32 output_width = 0;
+        u32 output_height = 0;
     };
 
     void Create(vk::Device device, vk::Format surface_format);
+
+    const char* ActiveScaler(vk::Extent2D input_size, const Frame& frame,
+                             const Settings& settings) const;
 
     void Render(vk::CommandBuffer cmdbuf, vk::ImageView input, vk::Extent2D input_size,
                 Frame& output, Settings settings);
 
 private:
+    bool UseSpatial(vk::Extent2D input_size, const Frame& frame, const Settings& settings) const;
+
     vk::UniquePipeline pipeline{};
+    vk::UniquePipeline spatial_pipeline{};
+    const char* spatial_name = "off";
     vk::UniquePipelineLayout pipeline_layout{};
     vk::UniqueDescriptorSetLayout desc_set_layout{};
     vk::UniqueSampler sampler{};

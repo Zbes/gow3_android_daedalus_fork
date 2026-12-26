@@ -56,6 +56,7 @@ u32 Swapchain::MaxImageCount() { return BufferCount(); }
 Swapchain::Swapchain(const Instance& instance_, const Frontend::WindowSDL& window_,
                      u32 framegen_multiplier)
     : instance{instance_}, window{window_} {
+    if (const auto* path = std::getenv("GOW3_PORT_PAIR_HZ")) pair_path = path;
     image_count = BufferCount(framegen_multiplier);
     const vk::PhysicalDeviceExternalSemaphoreInfo semaphore_info{
         .handleType = vk::ExternalSemaphoreHandleTypeFlagBits::eSyncFd,
@@ -68,7 +69,7 @@ Swapchain::Swapchain(const Instance& instance_, const Frontend::WindowSDL& windo
         "swapchain cannot synchronize with the app");
     if (Gow3Present::Client::Configured()) {
         if (!client.Connect(window.GetWidth(), window.GetHeight(), AhbFormat, image_count,
-                            Gow3Settings::Get().vsync.load() || framegen_multiplier >= 2)) {
+                            Gow3Settings::Get().vsync.load())) {
             std::printf("Present: no connection to the app: frames are rendered but not shown\n");
         }
     } else {
@@ -78,8 +79,27 @@ Swapchain::Swapchain(const Instance& instance_, const Frontend::WindowSDL& windo
 }
 
 void Swapchain::UpdateVsync() {
-    const bool fifo = Gow3Settings::Get().vsync;
-    if (client.Connected()) client.SetFifo(fifo);
+    if (!client.Connected()) return;
+    const bool vsync = Gow3Settings::Get().vsync.load();
+    bool ordered = false;
+    if (!pair_path.empty() && !vsync) {
+        const auto now = LsfgPairPacing::Clock::now();
+        if (pair_pacing.PollDue(now)) {
+            unsigned hz = 0;
+            if (auto* signal = std::fopen(pair_path.c_str(), "r")) {
+                char end = 0;
+                if (std::fscanf(signal, "%4u%c", &hz, &end) != 2 || end != '\n') hz = 0;
+                std::fclose(signal);
+            }
+            pair_pacing.Display(hz);
+        }
+        ordered = pair_pacing.Ordered(now);
+    }
+    if (ordered != auto_fifo) {
+        auto_fifo = ordered;
+        std::printf("LSFG_PAIR ordered=%d vsync=%d\n", int(ordered), int(vsync));
+    }
+    if (!client.SetFifo(vsync || ordered)) PeerGone();
 }
 
 Swapchain::~Swapchain() {
@@ -253,9 +273,9 @@ void Swapchain::CreateBuffer(u32 index) {
     SetObjectName(device, view, "AHB swapchain view {}", index);
 }
 
-void Swapchain::SetFrameGeneration(u32 multiplier) {
-    const bool fifo = Gow3Settings::Get().vsync.load() || multiplier >= 2;
-    if (client.Connected() && !client.SetFifo(fifo)) PeerGone();
+void Swapchain::SetFrameGeneration(u32 multiplier, bool paced) {
+    pair_pacing.Configure(multiplier, paced);
+    UpdateVsync();
     const u32 target_count = BufferCount(multiplier);
     if (target_count == image_count) return;
     image_count = target_count;
@@ -342,9 +362,13 @@ bool Swapchain::AcquireNextImage() {
     const auto wait_start = std::chrono::steady_clock::now();
     bool warned = false;
     while (free_queue.empty()) {
-        const int got = client.WaitRelease(release, 1000);
+        const int got = client.WaitRelease(release, auto_fifo ? 45 : 1000);
         if (got < 0) {
             PeerGone();
+        }
+        if (!got && auto_fifo && pair_pacing.BackOff(wait_start, LsfgPairPacing::Clock::now())) {
+            // Let the app return any unseen queued buffers with their fences.
+            UpdateVsync();
         }
         if (got > 0) {
             HandleRelease(release);
@@ -352,6 +376,9 @@ bool Swapchain::AcquireNextImage() {
             warned = true;
             LOG_WARNING(Render_Vulkan, "AHB swapchain: no buffer released by the app for 5 s");
         }
+    }
+    if (auto_fifo && pair_pacing.BackOff(wait_start, LsfgPairPacing::Clock::now())) {
+        UpdateVsync();
     }
     image_index = free_queue.front();
     free_queue.pop_front();

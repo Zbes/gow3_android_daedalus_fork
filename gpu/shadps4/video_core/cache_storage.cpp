@@ -4,6 +4,7 @@
 #include "common/elf_info.h"
 #include "common/io_file.h"
 #include "common/polyfill_thread.h"
+#include "video_core/amdgpu/port_msaa.h"
 #include "common/thread.h"
 #include "core/emulator_settings.h"
 
@@ -13,6 +14,7 @@
 
 #include <miniz.h>
 
+#include <chrono>
 #include <condition_variable>
 #include <cstdlib>
 #include <string_view>
@@ -23,11 +25,10 @@
 
 namespace {
 
-std::mutex submit_mutex{};
-u32 num_requests{};
 std::condition_variable_any request_cv{};
 std::queue<std::packaged_task<void()>> req_queue{};
 std::mutex m_request{};
+bool closing = true;
 
 mz_zip_archive zip_ar{};
 bool ar_is_read_only{true};
@@ -39,34 +40,20 @@ namespace Storage {
 void ProcessIO(const std::stop_token& stoken) {
     Common::SetCurrentThreadName("shadPS4:PipelineCacheIO");
 
-    while (!stoken.stop_requested()) {
-        {
-            std::unique_lock lk{submit_mutex};
-            Common::CondvarWait(request_cv, lk, stoken, [&] { return num_requests; });
-        }
-
-        if (stoken.stop_requested()) {
-            break;
-        }
-
-        while (num_requests) {
-            std::packaged_task<void()> request{};
-            {
-                std::scoped_lock lock{m_request};
-                if (req_queue.empty()) {
-                    continue;
-                }
-                request = std::move(req_queue.front());
-                req_queue.pop();
-            }
-
-            if (request.valid()) {
-                request();
-                request.get_future().wait();
-            }
-
-            --num_requests;
-        }
+    for (;;) {
+        std::unique_lock lock{m_request};
+        // Close notifies directly. A timed recheck also covers an implicit
+        // jthread stop during static teardown without a DataBase::Close.
+        if (!request_cv.wait_for(lock, std::chrono::seconds(5), [&] {
+                return stoken.stop_requested() || !req_queue.empty();
+            })) continue;
+        // The same mutex protects the predicate and queue. Drain accepted
+        // writes before closing an archive or switching to a new game.
+        if (req_queue.empty()) return;
+        auto request = std::move(req_queue.front());
+        req_queue.pop();
+        lock.unlock();
+        if (request.valid()) request();
     }
 }
 
@@ -101,6 +88,7 @@ void DataBase::Open(u8 uniform_buffer_level) {
         selected && std::string_view{selected} == "sync2") {
         cache_name += "-sync2-v1";
     }
+    if (AmdGpu::PortMsaa::Active()) cache_name += "-1x-v1";
 #endif
     if (uniform_buffer_level) {
         cache_name += "-ubo" + std::to_string(uniform_buffer_level);
@@ -128,6 +116,10 @@ void DataBase::Open(u8 uniform_buffer_level) {
         }
     }
 
+    {
+        std::scoped_lock lock{m_request};
+        closing = false;
+    }
     io_worker = std::jthread{ProcessIO};
     opened = true;
 }
@@ -137,7 +129,12 @@ void DataBase::Close() {
         return;
     }
 
-    io_worker.request_stop();
+    {
+        std::scoped_lock lock{m_request};
+        closing = true;
+        io_worker.request_stop();
+    }
+    request_cv.notify_all();
     io_worker.join();
 
     if (EmulatorSettings.IsPipelineCacheArchived()) {
@@ -152,8 +149,7 @@ void DataBase::Close() {
 template <typename T>
 bool WriteVector(const BlobType type, std::filesystem::path&& path_, std::vector<T>&& v) {
     {
-        auto request = std::packaged_task<void()>{[=]() {
-            auto path{path_};
+        auto request = std::packaged_task<void()>{[type, path=std::move(path_), v=std::move(v)]() mutable {
             path.replace_extension(GetBlobFileExtension(type));
             if (EmulatorSettings.IsPipelineCacheArchived()) {
                 ASSERT_MSG(!ar_is_read_only,
@@ -164,7 +160,7 @@ bool WriteVector(const BlobType type, std::filesystem::path&& path_, std::vector
                 }
             } else {
                 // gow3: write beside and rename into place, so a game that ends during the
-                // write (the queue is not drained at exit) never leaves a truncated blob that
+                // write (Android can forcibly terminate the process) never leaves a truncated blob that
                 // the next start would load.
                 using namespace Common::FS;
                 auto temp{path};
@@ -180,11 +176,10 @@ bool WriteVector(const BlobType type, std::filesystem::path&& path_, std::vector
             }
         }};
         std::scoped_lock lock{m_request};
+        if (closing) return false;
         req_queue.emplace(std::move(request));
     }
 
-    std::scoped_lock lk{submit_mutex};
-    ++num_requests;
     request_cv.notify_one();
     return true;
 }
@@ -206,8 +201,11 @@ void LoadVector(BlobType type, std::filesystem::path& path, std::vector<T>& v) {
         mz_zip_reader_extract_to_mem(&zip_ar, index, v.data(), stat.m_uncomp_size, 0);
     } else {
         const auto file = IOFile{path, FileAccessMode::Read};
-        v.resize(file.GetSize() / sizeof(T));
-        file.Read(v);
+        if (!file.IsOpen()) return;
+        const auto size = file.GetSize();
+        if (!size || size > (16u << 20) || size % sizeof(T)) return;
+        v.resize(size / sizeof(T));
+        if (file.Read(v) != v.size()) v.clear();
     }
 }
 
@@ -300,9 +298,10 @@ void DataBase::ForEachBlob(BlobType type, const std::function<void(std::vector<u
                 using namespace Common::FS;
                 const auto& file = IOFile{file_name, FileAccessMode::Read};
                 if (file.IsOpen()) {
-                    std::vector<u8> data(file.GetSize());
-                    file.Read(data);
-                    func(std::move(data));
+                    const auto size = file.GetSize();
+                    if (size < 8 || size > (16u << 20)) continue;
+                    std::vector<u8> data(size);
+                    if (file.Read(data) == size) func(std::move(data));
                 }
             }
         }

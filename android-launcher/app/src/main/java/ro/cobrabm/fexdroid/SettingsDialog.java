@@ -236,13 +236,14 @@ final class SettingsDialog {
         }
 
         heading(box,"Render resolution");
-        final RadioGroup resolutions=choices(box,RESOLUTION_NAMES,
-            indexOf(RESOLUTION_VALUES,canonicalResolution(get("render_resolution","720p")),5));
+        final boolean korean=activity instanceof GameActivity && ((GameActivity)activity).koreanPatchMenu;
+        final String[] sizes=korean ? new String[]{"540p","720p","900p","native"} : RESOLUTION_VALUES;
+        final RadioGroup resolutions=choices(box,korean ? new String[]{"540p","720p","900p","1080p"} : RESOLUTION_NAMES,
+            indexOf(sizes,canonicalResolution(get("render_resolution","720p")),korean?3:5));
         final TextView nativeNote=new TextView(activity);
         nativeNote.setText(UiText.get(activity, "Choose the game rendering resolution. Changes apply after restart."));
         nativeNote.setTextSize(13); nativeNote.setAlpha(0.7f); box.addView(nativeNote);
         final Switch expandArena=toggle(box,"Texture corruption fix","1".equals(get("expand_video_arena","1")));
-        final boolean korean=activity instanceof GameActivity && ((GameActivity)activity).koreanPatchMenu;
         final Switch startupFix=korean ? null : toggle(box,"Startup black screen fix","1".equals(get("patch_startup_black_screen","1")));
         TextView arenaNote=new TextView(activity); arenaNote.setTextSize(13); arenaNote.setAlpha(0.7f);
         arenaNote.setText(UiText.get(activity, "OFF keeps the original arena. Texture errors or crashes may occur, especially at higher resolutions. Requires restart."));
@@ -252,17 +253,16 @@ final class SettingsDialog {
         final RadioGroup anisotropy=choices(box,new String[]{"Game default","2×","4×","8×","16×"},
             indexOf(anisotropyValues,get("anisotropy","0"),0));
         heading(box,"Image");
-        // Temporary spatial-only mode: explicitly available independent of
-        // the selected game resolution, including native and 8K. No temporal
-        // reconstruction, history, jitter or automatic 720p resolution patch.
-        final Switch gsr2Spatial=toggle(box,"GSR2 spatial filter (no temporal)",
-            "gsr2".equals(get("upscaler","off")));
-        final TextView gsr2Note=new TextView(activity);
-        gsr2Note.setText(UiText.get(activity,
-            "Current-frame Qualcomm filter only. No temporal accumulation. " +
-            "Uses the game resolution selected above; requires restart. " +
-            "Very high resolutions can use significantly more GPU memory."));
-        gsr2Note.setTextSize(13); gsr2Note.setAlpha(0.7f); box.addView(gsr2Note);
+        heading(box,activity.getString(R.string.port_scaling_title));
+        final String[] filters=renderer!=null ? new String[]{"off","fsr1","sgsr1","gsr2"} : new String[]{"off","gsr2"};
+        String filter="gsr2".equals(get("upscaler","off")) ? "gsr2" : get("port_scaler","off");
+        String off=activity.getString(R.string.popup_gsr2_off), spatial=activity.getString(R.string.popup_gsr2_on);
+        final RadioGroup scaler=choices(box,renderer!=null ?
+            new String[]{off,"FSR 1 · EASU","Snapdragon GSR 1",spatial} : new String[]{off,spatial},
+            indexOf(filters,filter,0));
+        TextView scalingHint=new TextView(activity);
+        scalingHint.setText(activity.getString(renderer!=null ? R.string.port_scaling_hint : R.string.popup_gsr2_spatial_notice));
+        scalingHint.setTextSize(13); scalingHint.setAlpha(0.7f); box.addView(scalingHint);
         final Switch sharpen=toggle(box,"Sharpening","1".equals(get("sharpen","0")));
         final TextView sharpLabel=new TextView(activity); sharpLabel.setTextSize(14); box.addView(sharpLabel);
         final SeekBar sharpness=new SeekBar(activity); sharpness.setMax(100);
@@ -364,14 +364,16 @@ final class SettingsDialog {
                 if (startupFix!=null) changed.put("patch_startup_black_screen",startupFix.isChecked() ? "1" : "0");
                 changed.put("anisotropy",anisotropyValues[Math.max(0,checkedIndex(anisotropy))]);
                 changed.putAll(FpsSelection.settings(FPS_VALUES[Math.max(0,checkedIndex(fpsLimit))]));
-                changed.put("render_resolution",RESOLUTION_VALUES[Math.max(0,checkedIndex(resolutions))]);
+                changed.put("render_resolution",sizes[Math.max(0,checkedIndex(resolutions))]);
                 if (disableShadows!=null) changed.put("disable_dynamic_shadows",disableShadows.isChecked() ? "1" : "0");
                 if (disableShadows!=null) changed.put("effect_dynamic_shadows",disableShadows.isChecked() ? "0" : "1");
                 if (snapOptions) {
                     if (msaa1x!=null) changed.put("patch_msaa_1x",msaa1x.isChecked() ? "1" : "0");
                     changed.put("ub2_texture_lod",textureLod.isChecked() ? "1" : "0");
                 }
-                changed.put("upscaler",gsr2Spatial.isChecked() ? "gsr2" : "off");
+                String selected=filters[Math.max(0,checkedIndex(scaler))];
+                changed.put("upscaler","gsr2".equals(selected) ? "gsr2" : "off");
+                changed.put("port_scaler","gsr2".equals(selected) ? "off" : selected);
                 changed.put("sharpen",sharpen.isChecked() ? "1" : "0");
                 changed.put("sharpness",String.format(Locale.ROOT,"%.2f",sharpness.getProgress()/100f));
                 changed.putAll(hud.values());

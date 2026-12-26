@@ -166,10 +166,15 @@ def derive(game, config, state_path, env, regional_out=None, patches_dir=None, p
         if profile is None or identity['eboot_matches'] is False:
             updates['GOW3_PATCH_STATUS'] = identity['reason']
     if korean:
-        # Preserve native resolution, timing and video behavior.
+        # Keep game timing and video untouched. The regional resolution plan
+        # already includes the arena operand when expansion is selected.
+        from patches import KR_SIZES
         updates.pop('GOW3_PATCH_INPUT_RES', None)
         patches_dir = None
-        if graphics['expand_video_arena'] != '0':
+        if resolution in KR_SIZES and discover:
+            updates['GOW3_PATCH_INPUT_RES'] = KR_SIZES[resolution]
+            names = ['Resolution Patch - ' + ('900p' if resolution == '900p' else '720p')]
+        elif graphics['expand_video_arena'] != '0':
             names = [graphics_options.TEXTURE_FIX]
         names.extend(name for key,(name,_) in REGIONAL_EFFECTS.items() if ini[key] == '1')
     elif profile and identity['reason'] in ('validated','signature-discovery'):
@@ -238,6 +243,9 @@ def derive(game, config, state_path, env, regional_out=None, patches_dir=None, p
         updates['GOW3_MSAA_PATCH_STATUS']=('scene-branch-applied' if
             'Disable MSAA (1x)' in names or 'Resolution Patch - 8K' in names else
             'unresolved-signature' if ini.get('patch_msaa_1x')=='1' else 'off')
+        # Explicit opt-in AND a verified executable branch are both required.
+        updates['GOW3_PORT_MSAA_1X'] = '1' if (ini.get('patch_msaa_1x') == '1'
+            and 'Disable MSAA (1x)' in names) else '0'
         dmem,vblank=report['dmem_mb'],report['vblank_hz']
         if discover and reason!='patch-conflict':
             reason=('partial-signature-discovery' if report['skipped'] and names else
@@ -258,6 +266,21 @@ def derive(game, config, state_path, env, regional_out=None, patches_dir=None, p
             else 'unresolved-signature' if shadow_requested else 'enabled')
     if not regional and reason != 'validated' and updates.pop('GOW3_PATCH_INPUT_RES', None):
         updates['GOW3_RESOLUTION_STATUS'] = 'unsupported-eboot-native-fallback'
+    if regional:
+        # Request a larger presentation surface only for a verified guest size.
+        # Never let an old spatial GSR2 selection stack with a second filter.
+        scaler=ini.get('port_scaler','off')
+        if ini.get('upscaler')=='gsr2' or scaler not in ('fsr1','sgsr1'):
+            scaler='off'
+        active=updates.get('GOW3_PATCH_INPUT_RES')
+        if not active:
+            active=next((size for label,size in (('480p','854x480'),('720p','1280x720'),
+                         ('900p','1600x900')) if 'Resolution Patch - '+label in names),None)
+        target={'426x240':'1280x720','640x360':'1280x720','752x424':'1280x720',
+                '854x480':'1280x720','960x540':'1280x720',
+                '1280x720':'1920x1080','1600x900':'1920x1080'}.get(active)
+        updates['GOW3_PORT_SCALER']=scaler if target else 'off'
+        updates['GOW3_PORT_OUTPUT']=target if target and scaler!='off' else ''
     if unified_fps:
         vblank, fps_env = android_fps.timing(fps_config, names, regional)
         updates.update(fps_env)

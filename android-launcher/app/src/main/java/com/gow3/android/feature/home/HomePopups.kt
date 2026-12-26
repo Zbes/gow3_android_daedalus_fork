@@ -120,7 +120,10 @@ internal fun HomePopup(
     var resolution by remember(kind) { mutableStateOf(ini["render_resolution"] ?: "720p") }
     var fullscreen by remember(kind) { mutableStateOf(ini["android_fullscreen"] == "1") }
     val isBionic = ro.cobrabm.fexdroid.GpuDriverManager.supported(LocalContext.current)
-    var gsr2 by remember(kind) { mutableStateOf(ini["upscaler"] == "gsr2") }
+    val hasSpatial = isBionic && ro.cobrabm.fexdroid.GpuDriverManager.isUb2(LocalContext.current) &&
+        !ro.cobrabm.fexdroid.GpuDriverManager.useMaliRuntime(LocalContext.current)
+    var scaler by remember(kind) { mutableStateOf(if (ini["upscaler"] == "gsr2") "gsr2"
+        else ini["port_scaler"]?.takeIf { hasSpatial && it in listOf("fsr1", "sgsr1") } ?: "off") }
     var gsrPreset by remember(kind) {
         mutableStateOf((ini["preset"] ?: "0").takeIf { it in listOf("0", "1", "2", "3", "4") } ?: "0")
     }
@@ -147,14 +150,17 @@ internal fun HomePopup(
                 }
                 HomePopupKind.VIDEO -> {
                     if (isBionic) {
-                        Text(stringResource(R.string.popup_gsr2_title), color = LauncherColors.accent,
+                        Text(stringResource(R.string.port_scaling_title), color = LauncherColors.accent,
                             fontWeight = FontWeight.Bold)
-                        OptionRow(stringResource(R.string.popup_gsr2_off), !gsr2) { gsr2 = false }
-                        OptionRow(stringResource(R.string.popup_gsr2_on), gsr2) {
-                            gsr2 = true
-                            // Spatial GSR2 never changes the game's resolution.
+                        OptionRow(stringResource(R.string.popup_gsr2_off), scaler == "off") { scaler = "off" }
+                        if (hasSpatial) {
+                            OptionRow("FSR 1 · EASU", scaler == "fsr1") { scaler = "fsr1" }
+                            OptionRow("Snapdragon GSR 1", scaler == "sgsr1") { scaler = "sgsr1" }
+                            Text(stringResource(R.string.port_scaling_hint),
+                                color = LauncherColors.textMuted, fontSize = 12.sp)
                         }
-                        if (gsr2) {
+                        OptionRow(stringResource(R.string.popup_gsr2_on), scaler == "gsr2") { scaler = "gsr2" }
+                        if (scaler == "gsr2") {
                             Text(stringResource(R.string.popup_gsr2_spatial_notice),
                                 color = LauncherColors.textMuted, fontSize = 12.sp)
                         }
@@ -207,7 +213,8 @@ internal fun HomePopup(
                     HomePopupKind.VIDEO -> if (isBionic) mapOf(
                         "render_resolution" to resolution,
                         "android_fullscreen" to (if (fullscreen) "1" else "0"),
-                        "upscaler" to (if (gsr2) "gsr2" else "off"),
+                        "upscaler" to (if (scaler == "gsr2") "gsr2" else "off"),
+                        "port_scaler" to (if (scaler == "gsr2") "off" else scaler),
                         "preset" to "0", // Spatial filter has no quality presets
                     ) else mapOf("render_resolution" to resolution,
                         "android_fullscreen" to (if (fullscreen) "1" else "0"))

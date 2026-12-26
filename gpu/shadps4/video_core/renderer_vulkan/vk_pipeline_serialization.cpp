@@ -17,6 +17,8 @@
 #include <windows.h>
 #endif
 #include "common/serdes.h"
+#include "common/hash.h"
+#include "video_core/renderer_vulkan/vk_shader_prefetch.h"
 #include "common/scope_exit.h"
 #include "video_core/renderer_vulkan/vk_pipeline_serialization.h"
 #include "common/thread.h"
@@ -34,7 +36,7 @@
 namespace Serialization {
 /* You should increment versions below once corresponding serialization scheme is changed. */
 static constexpr u32 ShaderBinaryVersion = 8u; // Uniform buffer SPIR-V
-static constexpr u32 ShaderMetaVersion = 8u; // BufferSpecialization uniform extent
+static constexpr u32 ShaderMetaVersion = 9u; // Seal metadata + SPIR-V, accept legacy 8 for pipeline reload only
 static constexpr u32 PipelineKeyVersion = 6u; // Uniform descriptor masks
 } // namespace Serialization
 
@@ -588,7 +590,7 @@ void RegisterPipelineData(const GraphicsPipelineKey& key, u64 hash,
 void RegisterShaderMeta(const Shader::Info& info,
                         const std::optional<Shader::Gcn::FetchShaderData>& fetch_shader_data,
                         const Shader::StageSpecialization& spec, size_t perm_hash,
-                        size_t perm_idx) {
+                        size_t perm_idx, u64 checksum) {
     if (!Storage::DataBase::Instance().IsOpened()) {
         return;
     }
@@ -605,28 +607,37 @@ void RegisterShaderMeta(const Shader::Info& info,
     spec.Serialize(ar);
     info.Serialize(ar);
 
+    auto data = ar.TakeOff();
+    ShaderPrefetch::Finish(data, info.pgm_hash, checksum);
     Storage::DataBase::Instance().Save(Storage::BlobType::ShaderMeta,
-                                       fmt::format("{:#018x}", perm_hash), ar.TakeOff());
+                                       fmt::format("{:#018x}", perm_hash), std::move(data));
 }
 
-void RegisterShaderBinary(std::vector<u32>&& spv, u64 pgm_hash, size_t perm_idx) {
+u64 RegisterShaderBinary(std::vector<u32>&& spv, u64 pgm_hash, size_t perm_idx) {
     if (!Storage::DataBase::Instance().IsOpened()) {
-        return;
+        return 0;
     }
+    const auto checksum = ShaderPrefetch::Digest(spv);
 
     Storage::DataBase::Instance().Save(Storage::BlobType::ShaderBinary,
                                        fmt::format("{:#018x}_{}", pgm_hash, perm_idx),
                                        std::move(spv));
+    return checksum;
 }
 
 bool LoadShaderMeta(Serialization::Archive& ar, Shader::Info& info,
                     std::optional<Shader::Gcn::FetchShaderData>& fetch_shader_data,
-                    Shader::StageSpecialization& spec, size_t& perm_idx) {
+                    Shader::StageSpecialization& spec, size_t& perm_idx,
+                    ShaderPrefetch::Seal& seal) {
+    if (ar.SizeBytes() < 24) return false;
+    const ShaderPrefetch::Bytes bytes{ar.CurrPtr(), ar.SizeBytes()};
     Serialization::Reader meta{ar};
 
     u32 meta_version{};
     meta.Read(meta_version);
-    if (meta_version != Serialization::ShaderMetaVersion) {
+    if (meta_version == Serialization::ShaderMetaVersion) {
+        if (!ShaderPrefetch::Inspect(bytes, seal)) return false;
+    } else if (meta_version != 8u) {
         return false;
     }
 
@@ -640,8 +651,9 @@ bool LoadShaderMeta(Serialization::Archive& ar, Shader::Info& info,
     meta.Read(perm_hash_ar);
     meta.Read(perm_idx);
 
-    spec.Deserialize(ar);
-    info.Deserialize(ar);
+    if (perm_idx > 4095 || !spec.Deserialize(ar) || !info.Deserialize(ar)) return false;
+    if (perm_hash_ar != HashCombine(info.pgm_hash, u64(perm_idx)) ||
+        (seal.tag && seal.program != info.pgm_hash)) return false;
 
     // Motion vertex shaders embed session-local buffer device addresses. They must be
     // recompiled for the current allocation, never loaded from a previous process.
@@ -815,7 +827,8 @@ bool PipelineCache::LoadPipelineStage(Serialization::Archive& ar, size_t stage) 
     Shader::StageSpecialization spec{};
     spec.info = &program->info;
     size_t perm_idx{};
-    if (!LoadShaderMeta(ar, program->info, sel.fetch_shader, spec, perm_idx)) {
+    ShaderPrefetch::Seal seal{};
+    if (!LoadShaderMeta(ar, program->info, sel.fetch_shader, spec, perm_idx, seal)) {
         return false;
     }
 
@@ -823,7 +836,7 @@ bool PipelineCache::LoadPipelineStage(Serialization::Archive& ar, size_t stage) 
     Storage::DataBase::Instance().Load(Storage::BlobType::ShaderBinary,
                                        fmt::format("{:#018x}_{}", program->info.pgm_hash, perm_idx),
                                        spv);
-    if (spv.empty()) {
+    if (spv.empty() || (seal.tag && !ShaderPrefetch::Valid(spv, seal.binary))) {
         return false;
     }
 
@@ -997,8 +1010,9 @@ void PipelineCache::WarmUp(const std::function<void(u32, u32)>& progress) {
 }
 
 void PipelineCache::StartOnDemand() {
-    CheckCacheProfile();
+    const bool compatible = CheckCacheProfile();
     Storage::DataBase::Instance().FinishPreload();
+    if (compatible) StartShaderPrefetch(true);
     std::printf("Pipeline startup: on demand, no bulk warm-up\n");
 }
 
@@ -1044,6 +1058,9 @@ struct PipelineCache::BackgroundWarmup {
     };
 
     std::unordered_map<u64, std::shared_ptr<WarmStage>> stages; ///< read job only
+    ShaderPrefetch::Ready<WarmStage> ready;
+    bool prefetch = false, on_demand = false;
+    u32 adopted = 0;
     WarmupInbox<Entry> read;
     WarmupInbox<Built> built;
     std::atomic<u32> total{0}, done{0};
@@ -1060,6 +1077,98 @@ struct PipelineCache::BackgroundWarmup {
     std::unique_ptr<WarmupPool> pool; ///< last: its jobs use the members above
 };
 
+// Like SpartanPort's disk shader path, keep each permutation at its recorded
+// index. In the Android path the existing low-priority reader owns all file
+// reads and module creation. Never open files or wait for a worker on a draw.
+void PipelineCache::StartShaderPrefetch(bool on_demand) {
+    if (!Storage::DataBase::Instance().ConcurrentReads() ||
+        !EmulatorSettingsImpl::Flag("GOW3_SHADER_PREFETCH", true) ||
+        !instance.UsesPortSync2() || EmulatorSettings.IsShaderCollect() ||
+        EmulatorSettings.IsPatchShaders()) return;
+    if (!on_demand) {
+        background->prefetch = true;
+        return;
+    }
+    background = new BackgroundWarmup;
+    auto& warm = *background;
+    warm.prefetch = warm.on_demand = warm.finished = true;
+    warm.pool = std::make_unique<WarmupPool>(1, true);
+    warm.pool->Push([this, &warm] {
+        ReadShaderAhead(warm, ShaderPrefetch::MaxSlots);
+        warm.stages.clear();
+        warm.reading = false;
+        return true;
+    });
+}
+
+void PipelineCache::ReadShaderAhead(BackgroundWarmup& warm, size_t count) {
+    auto& db = Storage::DataBase::Instance();
+    size_t scanned = 0;
+    const auto start = std::chrono::steady_clock::now();
+    db.ForEachBlob(Storage::BlobType::ShaderMeta, [&](std::vector<u8>&& raw) {
+        ++scanned;
+        const auto size = raw.size();
+        // Only sealed metadata can be used outside the original pipeline.
+        // Older stores still load via ReadWarmEntry, without a forced purge.
+        if (size < 24 || size > ShaderPrefetch::MaxMeta) return;
+        u32 version{};
+        std::memcpy(&version, raw.data(), sizeof(version));
+        if (version != Serialization::ShaderMetaVersion) return;
+        auto stage = std::make_shared<WarmStage>();
+        stage->device = instance.GetDevice();
+        stage->program = std::make_unique<Program>();
+        stage->spec.info = &stage->program->info;
+        Serialization::Archive ar{std::move(raw)};
+        ShaderPrefetch::Seal seal{};
+        if (!LoadShaderMeta(ar, stage->program->info, stage->fetch, stage->spec,
+                            stage->perm_idx, seal) || stage->perm_idx >= ShaderPrefetch::MaxIndex)
+            return;
+        const auto key = HashCombine(seal.program, u64(stage->perm_idx));
+        if (warm.stages.contains(key)) return;
+        std::vector<u32> spv;
+        db.Load(Storage::BlobType::ShaderBinary,
+                fmt::format("{:#018x}_{}", seal.program, stage->perm_idx), spv);
+        const auto cost = size + spv.size() * sizeof(u32);
+        if (cost > ShaderPrefetch::MaxBytes - warm.ready.bytes ||
+            !ShaderPrefetch::Valid(spv, seal.binary)) return;
+        stage->module = CompileSPV(spv, stage->device);
+        if (stage->module && warm.ready.Offer(seal.program, stage, cost)) {
+            warm.stages.emplace(key, std::move(stage)); // share work with ReadWarmEntry
+        }
+    }, [&] {
+        return warm.stopping.load(std::memory_order_relaxed) || scanned >= count ||
+               warm.ready.bytes >= ShaderPrefetch::MaxBytes ||
+               (!warm.on_demand && ElapsedNs(start) > 25'000'000);
+    });
+    std::printf("PORT_SHADER_PREFETCH mode=%s checked=%zu ready=%zu bytes=%zu\n",
+                warm.on_demand ? "on-demand" : "background", scanned,
+                warm.ready.offered, warm.ready.bytes);
+}
+
+bool PipelineCache::UsePrefetched(u64 hash, Shader::HwStage hw, Shader::SwStage sw) {
+    auto& warm = *background;
+    if (!warm.prefetch) return false;
+    auto stages = warm.ready.Take(hash);
+    if (stages.empty()) return false;
+
+    // This is only called on the GPU thread before a new program is created.
+    // Publish under the normal worker lock; the caller still checks the live
+    // specialization, bindings and guest registers for every lookup.
+    bool inserted = false;
+    {
+        std::unique_lock lock{programs_mutex};
+        for (auto& stage : stages) {
+            if (stage->merged || !stage->program || stage->program->info.hw_stage != hw ||
+                stage->program->info.sw_stage != sw) continue;
+            if (MergeWarmStage(*stage)) inserted = true;
+        }
+    }
+    if (inserted && (++warm.adopted == 1 || (warm.adopted % 128) == 0)) {
+        std::printf("PORT_SHADER_PREFETCH adopted_programs=%u\n", warm.adopted);
+    }
+    return inserted;
+}
+
 bool PipelineCache::StartBackgroundWarmUp() {
     if (!Storage::DataBase::Instance().ConcurrentReads()) {
         return false;
@@ -1068,6 +1177,7 @@ bool PipelineCache::StartBackgroundWarmUp() {
         return true; // nothing cached yet
     }
     background = new BackgroundWarmup;
+    StartShaderPrefetch(false);
     auto& warm = *background;
     warm.started = std::chrono::steady_clock::now();
     warm.threads = WarmupThreadCount(std::max(1u, std::thread::hardware_concurrency()));
@@ -1076,6 +1186,7 @@ bool PipelineCache::StartBackgroundWarmUp() {
     warm.pool->Push([this, &warm] {
         const auto reader_started = std::chrono::steady_clock::now();
         auto& db = Storage::DataBase::Instance();
+        if (warm.prefetch) ReadShaderAhead(warm, 128);
         warm.total = u32(db.CountBlobs(Storage::BlobType::PipelineKey));
         db.ForEachBlob(
             Storage::BlobType::PipelineKey,
@@ -1137,19 +1248,24 @@ void PipelineCache::ReadWarmEntry(BackgroundWarmup& warm, std::vector<u8>&& data
             db.Load(Storage::BlobType::ShaderMeta, fmt::format("{:#018x}", hashes[i]), meta_blob);
             if (!meta_blob.empty()) {
                 Serialization::Archive meta_ar{std::move(meta_blob)};
+                ShaderPrefetch::Seal seal{};
                 if (LoadShaderMeta(meta_ar, stage->program->info, stage->fetch, stage->spec,
-                                   stage->perm_idx)) {
+                                   stage->perm_idx, seal) &&
+                    hashes[i] == HashCombine(stage->program->info.pgm_hash, u64(stage->perm_idx))) {
                     std::vector<u32> spv;
                     db.Load(Storage::BlobType::ShaderBinary,
                             fmt::format("{:#018x}_{}", stage->program->info.pgm_hash,
                                         stage->perm_idx),
                             spv);
-                    if (!spv.empty()) {
+                    if (!spv.empty() && (!seal.tag || ShaderPrefetch::Valid(spv, seal.binary))) {
                         const auto module_started = std::chrono::steady_clock::now();
                         stage->module = CompileSPV(spv, stage->device);
                         module_time = ElapsedNs(module_started);
                         warm.module_ns += module_time;
                         ++warm.modules;
+                        if (warm.prefetch && stage->module && seal.tag) {
+                            warm.ready.Offer(seal.program, stage, meta_ar.SizeBytes() + spv.size()*4);
+                        }
                     }
                 }
             }
@@ -1349,6 +1465,16 @@ void PipelineCache::StopWarmUp() {
     }
     background->stopping = true;
     background->pool->Drain();
+    if (background->prefetch) {
+        std::printf("PORT_SHADER_PREFETCH ready=%zu adopted_programs=%u\n",
+                    background->ready.offered, background->adopted);
+        background->ready.Clear();
+    }
+    if (background->on_demand) {
+        delete background;
+        background = nullptr;
+        return;
+    }
     // ponytail: leaked with its parked threads (this runs at exit only): a thread that ended
     // while the game ran crashed in ntdll (RtlWakeAllConditionVariable). Join them once the
     // cause is known.

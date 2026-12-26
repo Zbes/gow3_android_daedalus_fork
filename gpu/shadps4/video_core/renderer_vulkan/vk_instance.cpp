@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "video_core/amdgpu/port_msaa.h"
 #include "video_core/port_effects.h"
 #include <boost/container/static_vector.hpp>
 #include <cstdio>
@@ -750,6 +751,12 @@ bool Instance::CreateDevice() {
                                    vk13_features.synchronization2,
                                    VULKAN_HPP_DEFAULT_DISPATCHER.vkQueueSubmit2 != nullptr,
                                    VULKAN_HPP_DEFAULT_DISPATCHER.vkCmdPipelineBarrier2 != nullptr);
+    const auto* msaa_1x = std::getenv("GOW3_PORT_MSAA_1X");
+    const bool single_sample = AmdGpu::PortMsaa::Requested(port_sync2, msaa_1x);
+    AmdGpu::PortMsaa::single_sample.store(single_sample, std::memory_order_relaxed);
+    std::printf("PORT_MSAA sync2=%d requested=%d host_1x=%d\n",
+                int(port_sync2), int(AmdGpu::PortMsaa::Requested(true, msaa_1x)),
+                int(single_sample));
     if (!PortEffects::Vrs(port_sync2)) {
         ub2_vrs_2x2 = false;
         std::printf("UB2_VRS disabled=sync2-setting\n");

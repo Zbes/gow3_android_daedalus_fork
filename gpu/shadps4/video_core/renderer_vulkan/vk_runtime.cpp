@@ -6,6 +6,7 @@
 #include <cstdio>
 #include "video_core/renderer_vulkan/vk_port_layers.h"
 #include "gow3_toggles.h"
+#include "video_core/amdgpu/port_msaa.h"
 #include "video_core/buffer_cache/buffer.h"
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
@@ -561,7 +562,8 @@ void Runtime::CopyMip(VideoCore::Image* src, VideoCore::Image* dst, u32 mip, u32
 }
 
 void Runtime::CopyColorAndDepth(VideoCore::Image* src, VideoCore::Image* dst) {
-    if (src->info.num_samples == 1 && dst->info.num_samples == 1) {
+    const bool packed_depth = AmdGpu::PortMsaa::PackedDepth(src->info, dst->info);
+    if (src->info.num_samples == 1 && dst->info.num_samples == 1 && !packed_depth) {
         if (instance.IsMaintenance8Supported() ||
             src->info.props.is_depth == dst->info.props.is_depth) {
             CopyImage(src, dst);
@@ -572,7 +574,7 @@ void Runtime::CopyColorAndDepth(VideoCore::Image* src, VideoCore::Image* dst) {
                 staging_pool.Request(COPY_BUFFER_SIZE, VideoCore::MemoryType::DeviceLocal);
             CopyImageWithBuffer(src, dst, copy_ref.buffer, copy_ref.offset);
         }
-    } else if (src->info.num_samples == 1 && dst->info.num_samples > 1 &&
+    } else if (src->info.num_samples == 1 && (dst->info.num_samples > 1 || packed_depth) &&
                dst->info.props.is_depth) {
         // Perform a rendering pass to transfer the channels of source as samples in dest.
         bool needs_flush =

@@ -281,6 +281,20 @@ case "$present_size" in
         ;;
 esac
 
+# BEGIN PORT OUTPUT
+if [ "${GOW3_PORT_RENDERER:-}" = sync2 ]; then
+    case "${GOW3_PORT_OUTPUT:-}" in
+        1280x720|1920x1080)
+            export GOW3_SCREEN_W="${GOW3_PORT_OUTPUT%x*}" GOW3_SCREEN_H="${GOW3_PORT_OUTPUT#*x}" ;;
+        *) if [ "${GOW3_PATCH_INPUT_RES:-}" = 1600x900 ]; then
+               export GOW3_SCREEN_W=1600 GOW3_SCREEN_H=900
+           fi ;;
+    esac
+else
+    export GOW3_PORT_SCALER=off GOW3_PORT_MSAA_1X=0
+fi
+echo "PORT_OUTPUT scaler=${GOW3_PORT_SCALER:-off} w=${GOW3_SCREEN_W:-0} h=${GOW3_SCREEN_H:-0}"
+# END PORT OUTPUT
 cd "$base"
 compiler="$runtime/aot/bin/libbbrecomp.so"
 [ -x "$compiler" ] || { echo 'AOT: Android compiler unavailable' >&2; exit 5; }

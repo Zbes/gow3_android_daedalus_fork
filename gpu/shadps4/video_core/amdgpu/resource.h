@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "video_core/amdgpu/port_msaa.h"
+
 #include "common/alignment.h"
 #include "common/assert.h"
 #include "common/bit_field.h"
@@ -238,18 +240,23 @@ struct Image {
         return slices;
     }
 
+    // last_level is log2(samples) on MS descriptors, even when the
+    // recompiler emits a regular 2D fetch for a single-sampled image.
+    bool IsGuestMsaa() const noexcept {
+        const auto raw = static_cast<ImageType>(type);
+        return raw == ImageType::Color2DMsaa || raw == ImageType::Color2DMsaaArray;
+    }
+
     u32 NumLevels() const {
-        if (GetType() == ImageType::Color2DMsaa || GetType() == ImageType::Color2DMsaaArray) {
-            return 1;
-        }
-        return last_level + 1;
+        return IsGuestMsaa() ? 1u : last_level + 1u;
+    }
+
+    u32 GuestNumSamples() const {
+        return IsGuestMsaa() ? 1u << last_level : 1u;
     }
 
     u32 NumSamples() const {
-        if (GetType() == ImageType::Color2DMsaa || GetType() == ImageType::Color2DMsaaArray) {
-            return 1u << last_level;
-        }
-        return 1;
+        return PortMsaa::HostSamples(GuestNumSamples());
     }
 
     bool IsCube() const noexcept {
@@ -257,6 +264,10 @@ struct Image {
     }
 
     ImageType GetType() const noexcept {
+        if (IsGuestMsaa() && PortMsaa::Active()) {
+            return static_cast<ImageType>(type) == ImageType::Color2DMsaa
+                       ? ImageType::Color2D : ImageType::Color2DArray;
+        }
         return IsCube() ? ImageType::Color2DArray : static_cast<ImageType>(type);
     }
 
@@ -289,7 +300,7 @@ struct Image {
             return 0;
         }
         const u32 bpp = NumBitsPerElement(dfmt);
-        const auto macro_tile_mode = CalculateMacrotileMode(tile_mode, bpp, NumSamples());
+        const auto macro_tile_mode = CalculateMacrotileMode(tile_mode, bpp, GuestNumSamples());
         const u32 banks = GetAltNumBanks(macro_tile_mode);
         return (((banks - 1) << 4) & base_address) >> 4;
     }

@@ -13,6 +13,16 @@
 
 #include <boost/container/static_vector.hpp>
 
+#ifdef __ANDROID__
+#include "video_core/host_shaders/post_process_fsr1_frag.h"
+#include "video_core/host_shaders/post_process_sgsr1_frag.h"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <span>
+#include <utility>
+#endif
+
 namespace Vulkan::HostPasses {
 
 void PostProcessingPass::Create(vk::Device device, const vk::Format surface_format) {
@@ -166,6 +176,43 @@ void PostProcessingPass::Create(vk::Device device, const vk::Format surface_form
     pipeline = Check<"create post process pipeline">(device.createGraphicsPipelineUnique(
         /*pipeline_cache*/ {}, pipeline_info));
 
+#ifdef __ANDROID__
+    // Keep the original pipeline available for native-size frames, HDR and driver fallback.
+    // Build just the selected variant, sharing the existing single draw and descriptor.
+    spatial_pipeline.reset();
+    spatial_name = "off";
+    const char* requested = std::getenv("GOW3_PORT_SCALER");
+    std::span<const u32> code;
+    if (requested && std::strcmp(requested, "fsr1") == 0) {
+        code = POST_PROCESS_FSR1_FRAG;
+    } else if (requested && std::strcmp(requested, "sgsr1") == 0) {
+        code = POST_PROCESS_SGSR1_FRAG;
+    }
+    if (!code.empty()) {
+        const vk::ShaderModuleCreateInfo shader_info{
+            .codeSize = code.size_bytes(),
+            .pCode = code.data(),
+        };
+        auto [status, module] = device.createShaderModuleUnique(shader_info);
+        if (status == vk::Result::eSuccess && module) {
+            auto stages = shaders_ci;
+            stages[1].module = *module;
+            auto info = pipeline_info;
+            info.pStages = stages.data();
+            auto [result, candidate] = device.createGraphicsPipelineUnique({}, info);
+            status = result;
+            if (result == vk::Result::eSuccess && candidate) {
+                spatial_pipeline = std::move(candidate);
+                spatial_name = std::strcmp(requested, "fsr1") == 0 ? "fsr1" : "sgsr1";
+            }
+        }
+        if (!spatial_pipeline) {
+            std::printf("SPATIAL_SCALER requested=%s fallback=linear vk_result=%d\n",
+                        requested, static_cast<int>(status));
+        }
+    }
+#endif
+
     // Once pipeline is compiled, we don't need the shader module anymore
     device.destroyShaderModule(vs_module);
     device.destroyShaderModule(fs_module);
@@ -179,6 +226,17 @@ void PostProcessingPass::Create(vk::Device device, const vk::Format surface_form
         .addressModeV = vk::SamplerAddressMode::eClampToEdge,
     };
     sampler = Check<"create pp sampler">(device.createSamplerUnique(sampler_ci));
+}
+
+bool PostProcessingPass::UseSpatial(vk::Extent2D input_size, const Frame& frame,
+                                    const Settings& settings) const {
+    return spatial_pipeline && !settings.hdr && !frame.is_hdr && input_size.width > 0 &&
+           input_size.height > 0 && input_size.width < frame.width && input_size.height < frame.height;
+}
+
+const char* PostProcessingPass::ActiveScaler(vk::Extent2D input_size, const Frame& frame,
+                                             const Settings& settings) const {
+    return UseSpatial(input_size, frame, settings) ? spatial_name : "off";
 }
 
 void PostProcessingPass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input,
@@ -231,7 +289,12 @@ void PostProcessingPass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input,
         },
     };
 
-    cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, *pipeline);
+    const bool spatial = UseSpatial(input_size, frame, settings);
+    if (spatial) {
+        settings.output_width = frame.width;
+        settings.output_height = frame.height;
+    }
+    cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, spatial ? *spatial_pipeline : *pipeline);
 
     const std::array viewports = {
         vk::Viewport{

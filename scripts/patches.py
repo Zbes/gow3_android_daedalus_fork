@@ -203,6 +203,7 @@ PATCHES_DIR=Path(__file__).resolve().parent.parent/'patches'
 # title that also recognizes a release under an ID not listed. The signatures find the sites in
 # any region or version whose code matches, so the eboot.bin build is not checked.
 KOREAN_TITLE = 'CUSA01741'
+KR_SIZES = {'540p':'960x540','720p':'1280x720','900p':'1600x900'}
 GAMES=[({'CUSA01623','CUSA01715','CUSA01720','CUSA01725',KOREAN_TITLE},PATCHES_DIR/'God_of_War_III_Remastered.xml','01.02',
         'God of War III')]
 # The build the built-in Address values and third-party patch files are written for.
@@ -431,7 +432,7 @@ def android_native_resolution_writes(xml, image, segments, sha, render_res, patc
     if not match:
         raise ValueError(f'invalid direct resolution {render_res!r}')
     width, height = map(int, match.groups())
-    if (width, height) not in ((1280, 720), (960, 540), (854, 480), (752, 424),
+    if (width, height) not in ((1600, 900), (1280, 720), (960, 540), (854, 480), (752, 424),
                               (640, 360), (426, 240)):
         raise ValueError(f'unsupported verified direct resolution: {render_res}')
     template = compile_patches(xml, ['Resolution Patch - 720p'], '01.02',
@@ -600,7 +601,26 @@ def generate_regional_patches(game, out, names, native_input='', expand_arena=Tr
                 if len(ours) != 1 or len(ours[0][1]) != 4 or requirements[0] != DMEM_RETAIL_MB + 2048:
                     raise ValueError('incomplete Korean texture arena plan')
             direct=None
-            if name=='Resolution Patch - 720p' and native_input:
+            if korean and name.startswith(EXCLUSIVE_PREFIX):
+                # All three sizes share the same ten unmodified source operands.
+                # Validate both executable and data sites before accepting any.
+                if native_input not in KR_SIZES.values():
+                    raise ValueError('unknown Korean size')
+                overrides,direct=android_native_resolution_writes(
+                    xml,image,segments,sha,native_input,['Resolution Patch - 720p'],
+                    allow_regional=True,signature_segments=file_ranges)
+                if (len(ours)!=10+int(expand_arena) or
+                        {off for off,_ in ours[:10]}!=set(overrides) or
+                        any(not any(a<=off and off+len(data)<=b for a,b in executable)
+                            for off,data in ours[:8])):
+                    raise ValueError('incomplete executable resolution layout')
+                if expand_arena:
+                    fix=compile_patches(xml,['Bug Fix - Texture Corruption Fix'],tag,
+                                        segments,image,signature_segments=file_ranges)
+                    if (len(fix)!=1 or ours[10:]!=fix or requirements[0]!=DMEM_RETAIL_MB+2048):
+                        raise ValueError('resolution and texture arena disagree')
+                ours=[(off,overrides.get(off,data)) for off,data in ours]
+            elif name=='Resolution Patch - 720p' and native_input:
                 overrides,direct=android_native_resolution_writes(
                     xml,image,segments,sha,native_input,[name],
                     allow_regional=True,signature_segments=file_ranges)
@@ -684,10 +704,11 @@ def generate_regional_patches(game, out, names, native_input='', expand_arena=Tr
         print(f"PORT_EFFECTS {identity['title_id']} {sha} {effect_keys(applied)}", file=sys.stderr, flush=True)
     if identity['title_id'] == KOREAN_TITLE:
         arena = 'Bug Fix - Texture Corruption Fix'
-        outcome = ('applied' if arena in applied else 'disabled' if not expand_arena
+        combined=bool(native_info and expand_arena)
+        outcome = ('applied' if arena in applied or combined else 'disabled' if not expand_arena
                    else 'skipped' if arena in skipped else 'unavailable')
         print(f"PORT_ARENA title={KOREAN_TITLE} state={outcome} "
-              f"sites={len(evidence.get(arena, []))} dmem={dmem}", file=sys.stderr, flush=True)
+              f"sites={int(combined) or len(evidence.get(arena, []))} dmem={dmem}", file=sys.stderr, flush=True)
     return report
 
 
@@ -698,6 +719,16 @@ def check_effects(game,out):
     report = generate_regional_patches(game,out,names,preview=True)
     for name,reason in report['skipped'].items():
         print(f'Effect preflight: {name} skipped ({reason})',file=sys.stderr)
+    sizes=[]
+    if game_title_id(game)==KOREAN_TITLE:
+        # The 540p path uses the validated 720p layout with ten smaller operands.
+        for preset in ('720p','900p'):
+            patch='Resolution Patch - '+preset
+            test=generate_regional_patches(game,out,[patch],KR_SIZES[preset],preview=True)
+            if patch in test['applied']:
+                if preset=='720p': sizes.append('540p')
+                sizes.append(preset)
+        print('PORT_SIZE_CHECK',game_title_id(game),report['sha256'],','.join(sizes) or '-',file=sys.stderr,flush=True)
     print('PORT_EFFECT_CHECK',game_title_id(game),report['sha256'],effect_keys(report['applied']),flush=True)
 
 

@@ -700,9 +700,11 @@ int Lsfg::ProcessFrame(Scheduler& scheduler, vk::Image image, u32 width, u32 hei
         if (batch_entry) {
             batch_entry->tick = copy_tick;
         }
-        // The sync file of the semaphore can only be exported once its signal is submitted (the
-        // submission may go out from a recording thread).
-        scheduler.WaitSubmitted(); // gow3 调度器：等当前队列全部提交（含本拷贝），语义同 BB 的 WaitSubmitted(tick)
+        // On the host path, Flush submitted copy_done and we must wait that
+        // exact fence below. WaitSubmitted() here also waits GPU completion,
+        // duplicating the wait and bypassing the fence's timeout on Gen8.
+        // Keep the existing synchronization on the separate sync-fd path.
+        if (!sync_host) scheduler.WaitSubmitted();
     }
     batch_pending = -1;
 
@@ -820,7 +822,11 @@ int Lsfg::ProcessFrame(Scheduler& scheduler, vk::Image image, u32 width, u32 hei
                     chained ? "chained" : "fence waits",
                     stats->ring_waits ? (", " + std::to_string(stats->ring_waits) + " ring waits").c_str() : "");
         std::fflush(stdout);
-        *stats = Stats{};
+        // Keep the independent 1-second HUD window intact at the log boundary.
+        stats->window_start = Clock::now();
+        stats->real = stats->generated = 0;
+        stats->host_waits = stats->ring_waits = 0;
+        stats->process_ms = stats->present_ms = 0.0;
     }
     return static_cast<int>(count);
 }

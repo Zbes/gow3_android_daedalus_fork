@@ -573,7 +573,12 @@ final class PerfHudOverlay extends View {
         return PerfHudMetrics.gpuLine(renderer,snapGpu==null ? "—" : snapGpu,"—");
     }
     private String cpuText() { return snapCpu!=null ? snapCpu : "—"; }
-    private String rateText() { return snapFpsSegment==null ? String.valueOf(snapFps) : snapFpsSegment; }
+    private String rateText() {
+        String rate=snapFpsSegment==null ? String.valueOf(snapFps) : snapFpsSegment;
+        PerfHudMetrics.GpuTime timing=gpuTime;
+        String video=timing==null ? "" : timing.video;
+        return video.isEmpty() ? rate : rate+" · "+video;
+    }
 
     private boolean compact;
     private String value(int i) {

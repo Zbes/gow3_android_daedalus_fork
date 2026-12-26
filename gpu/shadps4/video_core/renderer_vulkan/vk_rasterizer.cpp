@@ -23,6 +23,7 @@
 #include "video_core/renderer_vulkan/vk_depth_stencil_state.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_pipeline_cache.h"
+#include "video_core/amdgpu/port_msaa.h"
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
 #include "video_core/renderer_vulkan/vk_gpu_profiler.h"
 #include "video_core/renderer_vulkan/ub2_vrs_policy.h"
@@ -2381,6 +2382,11 @@ bool Rasterizer::IsComputeImageCopy(const Pipeline* pipeline) {
     // Image copy must be valid
     VideoCore::Image& image0 = texture_cache.GetImage(image0_id);
     VideoCore::Image& image1 = texture_cache.GetImage(image1_id);
+    if ((image0.info.ReducedSamples() || image1.info.ReducedSamples()) &&
+        (image0.info.guest_samples != image1.info.guest_samples ||
+         image0.info.size != image1.info.size || image0.info.resources != image1.info.resources)) {
+        return false;
+    }
     if (image0.info.guest_size != image1.info.guest_size ||
         image0.info.pitch != image1.info.pitch || image0.info.guest_size != buf0.GetSize() ||
         image0.info.num_bits != image1.info.num_bits) {
@@ -4210,8 +4216,21 @@ void Rasterizer::MarkPass(const GraphicsPipeline* pipeline, const RenderState& s
     u64 color_backing=0;
     for (u32 cb=0;cb<state.num_color_attachments && cb<AmdGpu::NUM_COLOR_BUFFERS;++cb)
         color_backing |= u64(backing_samples(cb_descs[cb].first)&255u) << (cb*8);
-    parts[AmdGpu::NUM_COLOR_BUFFERS+4]=u64(graphics_key.num_samples) |
-        (u64(pipeline->Ub2HostSamples())<<8) | (u64(graphics_key.depth_samples)<<16) |
+    // Preserve the console sample counts in diagnostics even when all
+    // attachments and the pipeline use one Vulkan sample.
+    u32 guest_depth = graphics_key.depth_samples;
+    u32 guest_count = graphics_key.num_samples;
+    if (AmdGpu::PortMsaa::Active()) {
+        if (db_desc.first) guest_depth = texture_cache.GetImage(db_desc.first).info.guest_samples;
+        guest_count = std::max(guest_count, guest_depth);
+        for (u32 i=0; i<state.num_color_attachments && i<AmdGpu::NUM_COLOR_BUFFERS; ++i) {
+            if (cb_descs[i].first) {
+                guest_count = std::max(guest_count, texture_cache.GetImage(cb_descs[i].first).info.guest_samples);
+            }
+        }
+    }
+    parts[AmdGpu::NUM_COLOR_BUFFERS+4]=u64(guest_count) |
+        (u64(pipeline->Ub2HostSamples())<<8) | (u64(guest_depth)<<16) |
         (u64(depth_backing)<<24);
     parts[AmdGpu::NUM_COLOR_BUFFERS+5]=color_backing;
     const u64 key = XXH3_64bits(parts.data(), sizeof(parts));
@@ -4229,8 +4248,8 @@ void Rasterizer::MarkPass(const GraphicsPipeline* pipeline, const RenderState& s
                            db_desc.first ? vk::to_string(
                                                texture_cache.GetImage(db_desc.first).info.pixel_format)
                                          : std::string{"-"},
-                           vs.pgm_hash, ps ? ps->pgm_hash : 0, unsigned(graphics_key.num_samples),
-                           pipeline->Ub2HostSamples(), unsigned(graphics_key.depth_samples),
+                           vs.pgm_hash, ps ? ps->pgm_hash : 0, guest_count,
+                           pipeline->Ub2HostSamples(), guest_depth,
                            depth_backing,color_backing);
     });
 }

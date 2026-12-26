@@ -553,6 +553,21 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     pp_settings.srgb_input =
         attribute.attrib.pixel_format == Libraries::VideoOut::PixelFormat::A2R10G10B10Srgb;
     pp_pass.Render(cmdbuf, image_view, image_size, *frame, pp_settings);
+#ifdef __ANDROID__
+    // Only log dimensions from a real frame, including any scaler fallback.
+    const char* scaler = pp_pass.ActiveScaler(image_size, *frame, pp_settings);
+    static thread_local unsigned last_w{}, last_h{}, last_out_w{}, last_out_h{};
+    static thread_local const char* last_scaler{};
+    if (last_w != image_size.width || last_h != image_size.height ||
+        last_out_w != frame->width || last_out_h != frame->height || last_scaler != scaler) {
+        last_w = image_size.width;
+        last_h = image_size.height;
+        last_out_w = frame->width;
+        last_out_h = frame->height;
+        last_scaler = scaler;
+        fprintf(stderr, "PORT_VIDEO %ux%u %ux%u %s\n", last_w, last_h, last_out_w, last_out_h, scaler);
+    }
+#endif
     if (frame_dump) {
         // The presented image as the swapchain blit reads it (General after the pass).
         const vk::MemoryBarrier2 done{.srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
@@ -997,7 +1012,7 @@ void Presenter::ApplyLsfgState(const Gow3LsfgState::State& next) {
     if (next.On()) {
         lsfg = Lsfg::Create(instance, next);
     }
-    // 交换链跟随实际运行的东西：倍率决定缓冲数，帧生成要求 FIFO——仅在开启时。
+    // Use the active engine's multiplier, including a failed enable or a live change.
     ApplyLsfgOutputMode();
     if (lsfg) {
         LOG_INFO(Render_Vulkan, "LSFG: now x{}, flow {:.2f}, performance {}, fp16 {}",
@@ -1008,7 +1023,7 @@ void Presenter::ApplyLsfgState(const Gow3LsfgState::State& next) {
 }
 
 void Presenter::ApplyLsfgOutputMode() {
-    swapchain.SetFrameGeneration(lsfg ? lsfg->Multiplier() : 0);
+    swapchain.SetFrameGeneration(lsfg ? lsfg->Multiplier() : 0, lsfg && lsfg->Paced());
     ApplyFramesCap();
 }
 

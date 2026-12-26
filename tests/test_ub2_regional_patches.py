@@ -55,7 +55,7 @@ class RegionalDiscovery(unittest.TestCase):
             def plan(data, enabled=True, ram=16000, compile_only=False):
                 (out/'eboot.elf').write_bytes(elf(data))
                 config=d/'gow3.ini'
-                config.write_text('render_resolution=720p\nengine_fps=60\nexpand_video_arena='+
+                config.write_text('render_resolution=native\nengine_fps=60\nexpand_video_arena='+
                                   str(int(enabled))+'\n')
                 result=launch_env.derive(game,config,d/'state.json',
                     {'GOW3_ANDROID_PORT':'1','GOW3_BIONIC_RUNNER':'1','GOW3_DEVICE_MEM_MB':str(ram),
@@ -85,6 +85,46 @@ class RegionalDiscovery(unittest.TestCase):
                     self.assertEqual(status['dmem_mb'],5056)
                     self.assertEqual(empty,current)
             self.assertEqual(compiled,plan(sample())[1])
+
+    def test_korean_render_and_output(self):
+        sfo={'TITLE_ID':'CUSA01741','APP_VER':'01.00','TITLE':'한국어판'}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(patches,'game_sfo',return_value=sfo):
+            d=Path(tmp); game=d/'game'; out=d/'out'; game.mkdir(); out.mkdir()
+            (game/'eboot.bin').write_bytes(b'regional test')
+            def run(data, size, arena=True, scaler='off', compile=False, executable=True, ram=16000):
+                img=bytearray(elf(data))
+                if not executable: struct.pack_into('<I',img,68,4)
+                (out/'eboot.elf').write_bytes(img)
+                cfg=d/'gow3.ini'
+                cfg.write_text(f'render_resolution={size}\nengine_fps=60\nexpand_video_arena={int(arena)}\nport_scaler={scaler}\n')
+                env={'GOW3_ANDROID_PORT':'1','GOW3_BIONIC_RUNNER':'1','GOW3_DEVICE_MEM_MB':str(ram),
+                     'GOW3_AOT_COMPILE_ONLY':str(int(compile))}
+                plan=launch_env.derive(game,cfg,d/'state.json',env,regional_out=out)
+                status=json.loads((out/'patch_status.json').read_text())
+                return plan['updates'],status,(out/'patches.bin').read_bytes()
+            for size,render in [('540p','960x540'),('720p','1280x720'),('900p','1600x900')]:
+                for arena in (True,False):
+                    for scaler in ('sgsr1','fsr1','off'):
+                        with self.subTest(size=size,arena=arena,scaler=scaler):
+                            env,report,binary=run(sample(),size,arena,scaler)
+                            self.assertEqual(env.get('GOW3_PATCH_INPUT_RES'),render,report)
+                            self.assertEqual(env['GOW3_PORT_SCALER'],scaler)
+                            self.assertEqual(env['GOW3_PORT_OUTPUT'],'' if scaler=='off' else
+                                             '1280x720' if size=='540p' else '1920x1080')
+                            self.assertEqual(report['dmem_mb'],7104 if arena else 5056)
+                            info=report['android_native_resolution']
+                            self.assertEqual(info['render'],render)
+                            self.assertEqual(len(info['half_resolution_sites']),2)
+                            self.assertEqual(struct.unpack_from('<Q',binary,16)[0],10+int(arena))
+                            self.assertEqual(binary,run(sample(),size,arena,scaler,True)[2])
+            missing=sample(); missing[0x500]^=1
+            dup=sample(); dup[0x1500:0x1510]=dup[0x500:0x510]
+            for data,code in ((missing,True),(dup,True),(sample(),False)):
+                env,report,_=run(data,'720p',True,'fsr1',executable=code)
+                self.assertNotIn('GOW3_PATCH_INPUT_RES',env)
+                self.assertEqual(env['GOW3_PORT_SCALER'],'off')
+                self.assertEqual(report['applied'],['Bug Fix - Texture Corruption Fix'])
+            self.assertEqual(run(sample(),'900p',ram=6144)[1]['dmem_mb'],5056)
 
     def test_effect_preflight_and_opt_in(self):
         import contextlib, io
@@ -139,6 +179,8 @@ class RegionalDiscovery(unittest.TestCase):
                     dict(env,GOW3_AOT_COMPILE_ONLY=str(int(compile_only))),regional_out=out)
                 status=json.loads(result.read_text())
                 self.assertEqual(plan['patch_names'],status['applied'])
+                self.assertEqual(plan['updates']['GOW3_PORT_MSAA_1X'],
+                    '1' if 'patch_msaa_1x' in keys and 'Disable MSAA (1x)' in status['applied'] else '0')
                 return status,table.read_bytes()
             self.assertEqual(check(image),set(data))
             base,original=run()

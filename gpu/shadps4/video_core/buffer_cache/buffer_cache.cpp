@@ -1135,6 +1135,9 @@ bool BufferCache::SynchronizeMemoryFromImage(const Buffer* arena, VAddr device_a
     // copy below changes image state, so the helper finishes first.
     runtime.BeforeImageAccess();
     Image& image = texture_cache.GetImage(image_id);
+    // The host only retains one sample. Never write those bytes into a
+    // differently tiled multisample guest allocation as a full texel buffer.
+    if (image.info.ReducedSamples()) return false;
     ASSERT_MSG(device_addr == image.info.guest_address,
                "Texel buffer aliases image subresources {:x} : {:x}", device_addr,
                image.info.guest_address);

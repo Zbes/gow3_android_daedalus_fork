@@ -480,4 +480,8 @@
     <string name="effect_pending">Selected for next launch</string>
     <string name="effect_available">Compatible</string>
     <string name="effect_unchecked">Not checked</string>
+    <string name="port_audio_gain">Game audio boost</string>
+    <string name="port_audio_default">Original · stereo</string>
+    <string name="port_scaling_title">Upscaling and filters</string>
+    <string name="port_scaling_hint">Restart with Sync2 to upscale up to 540p to 720p, or 720p and 900p to 1080p. The Korean edition checks 540p, 720p and 900p and uses native resolution if verification fails.</string>
 </resources>

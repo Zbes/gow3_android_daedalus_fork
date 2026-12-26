@@ -23,13 +23,18 @@ public final class Arm64Preparation {
     }
 
     private String scanResult;
+    private String sizeResult;
+    public String checkedSizes() { return sizeResult; }
 
     /** Perform the normal game/update and ARM64 preparation checks, then stop
      * before publishing a patch plan, compiling AOT code or starting a game. */
     public String checkEffectPatches() throws Exception {
         synchronized (Arm64Preparation.class) {
             scanResult=null;
-            return runOnce(ignored -> {},true)==0 ? scanResult : null;
+            sizeResult=null;
+            if (runOnce(ignored -> {},true)==0) return scanResult;
+            sizeResult=null;
+            return null;
         }
     }
 
@@ -93,6 +98,7 @@ public final class Arm64Preparation {
                 out.println(line); out.flush();
                 if (preview) {
                     if (line.startsWith("PORT_EFFECT_CHECK ")) scanResult=line.substring("PORT_EFFECT_CHECK ".length());
+                    if (line.startsWith("PORT_SIZE_CHECK ")) sizeResult=line.substring("PORT_SIZE_CHECK ".length());
                     continue;
                 }
                 if (rejected==0) rejected=FpsSelection.rejected(line);

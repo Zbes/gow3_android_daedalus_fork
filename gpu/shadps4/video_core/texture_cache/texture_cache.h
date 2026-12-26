@@ -587,6 +587,7 @@ private:
         u32 tile_mode = 0;
         u32 array_mode = 0;
         u32 num_samples = 0;
+        u32 guest_samples = 0;
         u32 num_bits = 0;
         u32 bank_swizzle = 0;
         bool alt_tile = false;

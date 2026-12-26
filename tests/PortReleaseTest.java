@@ -11,7 +11,7 @@ public final class PortReleaseTest {
         String sha="sha256:"+"fe".repeat(32);
         assert PortRelease.fileName("v0.1").equals("gow3-android-port-0.1.apk");
         assert PortRelease.newer("0.10","0.9");
-        assert PortRelease.newer("0.40","0.29") && !PortRelease.newer("0.29","0.40");
+        assert PortRelease.newer("0.46","0.40") && !PortRelease.newer("0.40","0.46");
         PortRelease update = new PortRelease("0.23",url.replace("0.2","0.23"),456,sha);
         assert update.accepts(PortRelease.PACKAGE,"0.23",23,"0.2",2,true);
         assert !update.accepts(PortRelease.PACKAGE,"0.23",23,"0.2",2,false);

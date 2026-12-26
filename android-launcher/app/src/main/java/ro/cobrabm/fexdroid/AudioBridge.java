@@ -11,8 +11,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 
-/** Game audio: SDL's disk driver writes the mixed output (s16 stereo 48 kHz, run-gow3.sh) into a
- *  FIFO; this plays it. The FIFO is held open read-write, so the game's open never blocks and a
+/** The native mixer writes 48 kHz stereo PCM16 into a FIFO. This plays it. The FIFO is held open read-write, so the game's open never blocks and a
  *  restarted game writes into the same pipe. The playback rate paces the game's audio thread.
  *  Self-healing: the supervisor loop reinitializes the AudioTrack and reopens the FIFO on any
  *  transient failure (write==0 while paused, write<0, AudioTrack uninitialized, EOF), without
@@ -23,6 +22,7 @@ final class AudioBridge {
     private static final long REINIT_BACKOFF_MS=250;
     private final File fifo;
     private final File ready;
+    private volatile int gainDb;
     private volatile boolean running;
     private volatile boolean wantPlay=true;
     private volatile AudioTrack track;
@@ -30,6 +30,8 @@ final class AudioBridge {
     private volatile int state; // 0 starting, 1 ready, -1 failed/stopped
 
     AudioBridge(File fifo) { this.fifo=fifo; this.ready=new File(fifo.getPath()+".ready"); }
+
+    void setGainDb(String value) { gainDb=StereoGain.parseDb(value); }
 
     void start() {
         if (running) return;
@@ -106,6 +108,7 @@ final class AudioBridge {
                     state=1;
                     android.util.Log.i("God of War III","audio: ready (48 kHz, s16 stereo)");
 
+                    StereoGain gain=new StereoGain();
                     byte[] buffer=new byte[4096];
                     int carry=0;
                     int stallLogCounter=0;
@@ -114,6 +117,8 @@ final class AudioBridge {
                         if (n<0) throw new IOException("FIFO read EOF");
                         if (n==0) { Thread.sleep(5); continue; }
                         int whole=(carry+n)/FRAME*FRAME;
+                        // Only complete frames, once, even if AudioTrack accepts a partial write.
+                        gain.process(buffer,whole,gainDb);
                         int written=0;
                         while (written<whole && running) {
                             int result=t.write(buffer,written,whole-written,AudioTrack.WRITE_BLOCKING);

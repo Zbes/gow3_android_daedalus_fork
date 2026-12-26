@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "video_core/amdgpu/port_msaa.h"
+
 #include "common/assert.h"
 #include "common/types.h"
 #include "video_core/amdgpu/tiling.h"
@@ -265,6 +267,10 @@ struct DepthBuffer {
     }
 
     u32 NumSamples() const {
+        return PortMsaa::HostSamples(GuestNumSamples());
+    }
+
+    u32 GuestNumSamples() const {
         return 1u << z_info.num_samples; // spec doesn't say it is a log2
     }
 
@@ -275,7 +281,7 @@ struct DepthBuffer {
     u32 GetDepthSliceSize() const {
         ASSERT(z_info.format != ZFormat::Invalid);
         const auto bpe = NumBits() >> 3; // in bytes
-        return (depth_slice.tile_max + 1) * 64 * bpe * NumSamples();
+        return (depth_slice.tile_max + 1) * 64 * bpe * GuestNumSamples();
     }
 
     TileMode GetTileMode() const {

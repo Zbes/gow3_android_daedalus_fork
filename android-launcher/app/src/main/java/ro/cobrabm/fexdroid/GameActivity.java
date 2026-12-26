@@ -106,7 +106,7 @@ public final class GameActivity extends Activity {
     private SaveListPanel saveList;
     private SurfaceView surface;
     private View scrim, handle;
-    private LinearLayout handleItem;
+    private LinearLayout handleItem, soundItem;
     private static final String HANDLE_OPACITY="drawer_handle_opacity";
     private LinearLayout drawer;
     private LinearLayout drawerItems;
@@ -163,6 +163,7 @@ public final class GameActivity extends Activity {
         // 0.26's global scan-code workaround would invert a correctly mapped controller.
         pad.useProfiles(this);
         audio=new AudioBridge(new File(BASE,"audio.fifo"));
+        audio.setGainDb(Integer.toString(soundGain()));
         buildScreen();
         immersive();
         if (bionicRuntime()) main.post(hudConfigPoll);
@@ -399,6 +400,7 @@ public final class GameActivity extends Activity {
             }
         });
 
+        soundItem=menuItem("ic_tune",getString(R.string.port_audio_gain),"",this::chooseSoundGain);
         handleItem=menuItem("ic_tune",getString(R.string.drawer_opacity),"",this::chooseHandleOpacity);
 
         // GSR2 is currently a spatial-only filter. Hide temporal/stage
@@ -453,6 +455,25 @@ public final class GameActivity extends Activity {
     private int handleOpacity() {
         int value=getSharedPreferences("gow3",MODE_PRIVATE).getInt(HANDLE_OPACITY,70);
         return Math.max(0,Math.min(value,100));
+    }
+
+    private int soundGain() {
+        int db=getSharedPreferences("gow3",MODE_PRIVATE).getInt("audio_gain_db",0);
+        return db==3 || db==6 || db==9 ? db : 0;
+    }
+    private String soundLabel(int db) {
+        return db==0 ? getString(R.string.port_audio_default) : "Stereo · +"+db+" dB";
+    }
+    private void chooseSoundGain() {
+        String[] labels={soundLabel(0),soundLabel(3),soundLabel(6),soundLabel(9)};
+        ConsoleUi.dialog(this).setTitle(getString(R.string.port_audio_gain))
+            .setSingleChoiceItems(labels,soundGain()/3,(dialog,which) -> {
+                int db=which*3;
+                getSharedPreferences("gow3",MODE_PRIVATE).edit().putInt("audio_gain_db",db).apply();
+                if (audio!=null) audio.setGainDb(Integer.toString(db));
+                setDetail(soundItem,labels[which]);
+                dialog.dismiss();
+            }).setNegativeButton(UiText.get(this,"Cancel"),null).show();
     }
 
     private void chooseHandleOpacity() {
@@ -616,6 +637,7 @@ public final class GameActivity extends Activity {
 
     private void refreshDrawer() {
         setDetail(handleItem,handleOpacity()+"%");
+        setDetail(soundItem,soundLabel(soundGain()));
         setDetail(displayModeItem,"1".equals(setting("android_fullscreen")) ? "Stretch to fill" : "Centered 16:9");
         /* gameSettingsItem / cheatsItem 的摘要随上面两个入口一起注释掉了（接回来时一起放开）。
         java.util.List<String> game=new java.util.ArrayList<>();
@@ -797,7 +819,7 @@ public final class GameActivity extends Activity {
         return getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("controller_overlay",false);
     }
     @Override protected void onPause() {
-        resumed=false; frameWatch.reset(); updateRumble();
+        resumed=false; frameWatch.reset(); updateRumble(); publishPairRate(0);
         if (perfHud!=null) perfHud.setActive(false);
         if (controllerOverlay!=null) controllerOverlay.release();
         if (pad!=null) pad.reset();
@@ -835,6 +857,16 @@ public final class GameActivity extends Activity {
             GpuDriverManager.configureEnvironment(this,env);
             if (GpuDriverManager.isUb2(this)) {
                 env.put("GOW3_CPU_AOT","1");
+                // SurfaceControl onCommit is available from Android 12. The
+                // framegen process must never take an old rate as permission
+                // to queue two frames on a 60 Hz display.
+                if (Build.VERSION.SDK_INT>=31) {
+                    File signal=new File(BASE,"framegen.pair-hz");
+                    if (!signal.exists() || signal.delete()) {
+                        pairHzWritten=0;
+                        env.put("GOW3_PORT_PAIR_HZ",signal.getAbsolutePath());
+                    }
+                }
             }
             env.put("GOW3_SCREEN_W","1280"); env.put("GOW3_SCREEN_H","720");
             env.put("PATH","/system/bin"); env.put("TMPDIR",BASE+"/tmp"); env.put("XDG_RUNTIME_DIR",BASE+"/tmp");
@@ -1018,6 +1050,29 @@ public final class GameActivity extends Activity {
     private long nextFgReport;
     private final AtomicBoolean reportingFg=new AtomicBoolean();
 
+    private volatile int pairHzWritten;
+    private void publishPairRate(int hz) {
+        Process owner=game;
+        if (owner==null || destroyed || Build.VERSION.SDK_INT<31 || pairHzWritten==hz) return;
+        worker.execute(() -> {
+            if (destroyed || game!=owner || pairHzWritten==hz) return;
+            File signal=new File(BASE,"framegen.pair-hz");
+            try {
+                if (hz==0) {
+                    if (signal.exists() && !signal.delete()) return;
+                } else {
+                    try (java.io.FileOutputStream out=new java.io.FileOutputStream(signal)) {
+                        out.write((hz+"\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                    }
+                }
+                pairHzWritten=hz;
+            } catch (java.io.IOException | SecurityException ignored) {
+                // Retry on the next display poll; a missing signal means newest wins.
+                pairHzWritten=-1;
+            }
+        });
+    }
+
     private void updatePresentationRate() {
         // Engine FPS and interpolation are independent. Only hint the Android surface.
         int source=targetFps>0 ? targetFps : 60;
@@ -1025,6 +1080,9 @@ public final class GameActivity extends Activity {
         int target=FpsSelection.outputTarget(source,fgRequested);
         android.view.Display display=getWindowManager().getDefaultDisplay();
         int refresh=Math.max(1,Math.round(display.getRefreshRate()));
+        // Signal only 60 x 2. Never infer the active mode from maxDisplayHz().
+        publishPairRate(resumed && source==60 && fgRequested==2 && refresh>=120 &&
+                GpuDriverManager.isUb2(this) ? refresh : 0);
         // Never drop interpolated output based on an assumed multiplier.
         Gow3Present.updateFramePacing(Math.max(source,Math.min(target,refresh)),refresh);
         if (Build.VERSION.SDK_INT<30 || surface==null) return;
@@ -1407,6 +1465,7 @@ public final class GameActivity extends Activity {
                             getSharedPreferences("gow3",MODE_PRIVATE).edit().putString("effects40_last",effectPlan).apply();
                             effectPlan=null;
                         }
+                        if (line.startsWith("PORT_VIDEO ")) gpuTime.videoLine(line);
                         if (line.startsWith("UB2_COST_SUMMARY ")) {
                             gpuTime.accept(line, android.os.SystemClock.elapsedRealtime());
                         }

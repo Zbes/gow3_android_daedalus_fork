@@ -35,7 +35,12 @@ fi"""
     if start.count(anchor) != 1 or check in start:
         raise ValueError('Unrecognized regional preflight')
     probe = script[script.index(check):script.index(finish)+len(finish)]
-    return start.replace(old, section).replace(anchor, probe+b'\n'+anchor)
+    begin, end = b'# BEGIN PORT OUTPUT', b'# END PORT OUTPUT'
+    output = script[script.index(begin):script.index(end)+len(end)]
+    before = b'cd "$base"\ncompiler='
+    if start.count(before) != 1: raise ValueError("Unsupported handoff to local compiler")
+    return (start.replace(old, section).replace(anchor, probe+b'\n'+anchor)
+            .replace(before, output+b'\n'+before))
 
 
 def add_renderer(original):

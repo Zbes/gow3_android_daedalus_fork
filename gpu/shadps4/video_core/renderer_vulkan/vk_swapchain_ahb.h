@@ -22,10 +22,12 @@
 
 #ifdef __ANDROID__
 #include <deque>
+#include <string>
 #include <vector>
 #include "gow3_present_client.h"
 #include "common/types.h"
 #include "video_core/renderer_vulkan/vk_common.h"
+#include "video_core/renderer_vulkan/lsfg_pair_pacing.h"
 
 struct AHardwareBuffer;
 
@@ -77,7 +79,7 @@ public:
     void SetHDR(bool) {}
     void UpdateVsync();
     // Upstream zFitness/Bloodframe: adapt FIFO mode and buffer count while running.
-    void SetFrameGeneration(u32 framegen_multiplier);
+    void SetFrameGeneration(u32 framegen_multiplier, bool paced);
     bool GetHDR() const { return false; }
 
     /// The layout and queue-family ownership the image has when handed to the app.
@@ -110,6 +112,9 @@ private:
     const Instance& instance;
     const Frontend::WindowSDL& window;
     Gow3Present::Client client;
+    LsfgPairPacing pair_pacing;
+    std::string pair_path;
+    bool auto_fifo{};
     vk::SurfaceFormatKHR surface_format{vk::Format::eR8G8B8A8Unorm, vk::ColorSpaceKHR::eSrgbNonlinear};
     vk::Extent2D extent{};
     std::vector<Buffer> buffers;

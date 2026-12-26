@@ -200,6 +200,9 @@ private:
     bool CheckCacheProfile();
     struct BackgroundWarmup;
     struct WarmStage;
+    void StartShaderPrefetch(bool on_demand);
+    void ReadShaderAhead(BackgroundWarmup& warm, size_t count);
+    bool UsePrefetched(u64 hash, Shader::HwStage hw, Shader::SwStage sw);
     void ReadWarmEntry(BackgroundWarmup& warm, std::vector<u8>&& data);
     bool MergeWarmStage(WarmStage& stage);
     void PumpWarmUp();
@@ -215,7 +218,7 @@ private:
                                                    std::string_view ext);
     vk::ShaderModule CompileModule(Shader::Info& info, Shader::RuntimeInfo& runtime_info,
                                    const std::span<const u32>& code, size_t perm_idx,
-                                   Shader::Backend::Bindings& binding);
+                                   Shader::Backend::Bindings& binding, u64& checksum);
     const Shader::RuntimeInfo& BuildRuntimeInfo(PipelineSelection& sel, Shader::HwStage stage,
                                                 Shader::SwStage l_stage);
 

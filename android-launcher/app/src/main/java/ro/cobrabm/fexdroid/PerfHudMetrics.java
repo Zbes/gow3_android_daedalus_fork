@@ -108,6 +108,16 @@ final class PerfHudMetrics {
     /** One sampler per game process. Vulkan publishes a five-second average.
      *  The sum excludes time waiting between submissions. It is not a load percentage. */
     static final class GpuTime {
+        volatile String video="";
+        private static final java.util.regex.Pattern VIDEO = java.util.regex.Pattern.compile(
+            "PORT_VIDEO ([1-9][0-9]{1,3})x([1-9][0-9]{1,3}) ([1-9][0-9]{1,3})x([1-9][0-9]{1,3}) (off|fsr1|sgsr1)");
+        void videoLine(String line) {
+            java.util.regex.Matcher m=VIDEO.matcher(line);
+            if (!m.matches()) { video=""; return; }
+            String source=m.group(2)+"p";
+            video="off".equals(m.group(5)) ? source :
+                source+"→"+m.group(4)+"p "+("fsr1".equals(m.group(5)) ? "FSR1" : "SGSR1");
+        }
         private static final long MAX_AGE_MS = 12000;
         private static final String[] FIELDS = {"color1_ms", "color2_ms", "depth1_ms",
                 "depth2_ms", "gap_ms", "other_ms", "skipped", "failed", "saturated"};

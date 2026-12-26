@@ -1,7 +1,7 @@
-name: Prepare Android 0.40 for offline release signing
+name: Prepare Android 0.46 for offline release signing
 on:
   push:
-    branches: [build-port-0.40, build-port-0.30]
+    branches: [build-port-0.46]
   workflow_dispatch:
 permissions:
   contents: read
@@ -64,7 +64,13 @@ jobs:
           /tmp/test-readback
           echo 'PASS: released readback byte dependencies and neighboring writes'
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers
+          sudo apt-get install -y -qq libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers glslang-tools spirv-tools
+          python3 tests/test_spatial_scalers.py
+          python3 tests/test_port_msaa.py
+          for t in shader_prefetch lsfg_pacing; do
+            g++ -std=c++20 -O2 -pthread -Igpu/shadps4 "tests/test_$t.cpp" -o "/tmp/$t"
+            "/tmp/$t"
+          done
           g++ -std=c++20 -O2 -Igpu/shadps4 tests/test_port_sync2.cpp -lvulkan -o /tmp/test-sync2
           export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -name 'lvp*.json' -print -quit)"
           test -f "$VK_ICD_FILENAMES"
@@ -93,6 +99,8 @@ jobs:
           drv=android-launcher/app/src/main/java/ro/cobrabm/fexdroid
           javac -d /tmp/rumble-tests "$drv"/{WiredXbox,PerfHudMetrics,FpsSelection,GameExitLog,FrameWatch}.java tests/UsbAndHudTest.java
           java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.UsbAndHudTest
+          javac -d /tmp/rumble-tests "$drv/StereoGain.java" tests/StereoGainTest.java
+          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.StereoGainTest
           javac -d /tmp/rumble-tests "$drv/PadLayout.java" tests/PadLayoutTest.java
           java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.PadLayoutTest
           python3 tests/check_usb_pressure.py
@@ -168,7 +176,7 @@ jobs:
             echo "REQUEST_ITEM=$item"
             sdk "$file" "out/$item.work.apk"
           done
-          grep -F "package: name='com.gow3.android.port' versionCode='40' versionName='0.40'" out/approval/port.id
+          grep -F "package: name='com.gow3.android.port' versionCode='46' versionName='0.46'" out/approval/port.id
           grep -F "package: name='com.gow3.android.port' versionCode='1' versionName='upgrade-check'" out/approval/fixture.id
           unzip -Z1 out/approval/fixture.bin
           test "$(unzip -Z1 out/approval/fixture.bin | grep -vE '^(AndroidManifest.xml|resources.arsc)$' | wc -l)" -eq 0

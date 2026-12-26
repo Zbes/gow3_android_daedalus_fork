@@ -6,6 +6,7 @@
 #include <cstring>
 #include <xxhash.h>
 #include "video_core/amdgpu/liverpool.h"
+#include "video_core/amdgpu/port_msaa.h"
 
 #include "gow3_toggles.h"
 #include "common/assert.h"
@@ -695,7 +696,7 @@ void TextureCache::InvalidateMemoryFromGPU(VAddr address, size_t max_size) {
         if (image.info.guest_address != address) {
             // Streaming writes can update a mip or span several cached textures.
             // ForEachImageInRegion filters page neighbours that do not share bytes.
-            if (!PortTexture::RefreshOverlap(instance.UsesPortSync2(), image.info.num_samples == 1,
+            if (!PortTexture::RefreshOverlap(instance.UsesPortSync2(), image.info.guest_samples == 1,
                                             image.info.props.is_depth, image.binding.is_target,
                                             True(image.flags & ImageFlagBits::GpuModified),
                                             True(image.flags & ImageFlagBits::Aliased))) {
@@ -786,7 +787,7 @@ ImageId TextureCache::ResolveDepthOverlap(const ImageInfo& requested_info, Bindi
         auto& source_after_insert = slot_images[cache_image_id];
         auto& new_image = slot_images[new_image_id];
         new_image.usage = source_after_insert.usage;
-        if (instance.UsesPortSync2() && new_info.num_samples == 1 &&
+        if (instance.UsesPortSync2() && new_info.guest_samples == 1 &&
             (new_info.resources.layers > source_after_insert.info.resources.layers ||
              new_info.resources.levels > source_after_insert.info.resources.levels)) {
             TrackImage(new_image_id);
@@ -817,8 +818,8 @@ std::tuple<ImageId, int, int> TextureCache::ResolveOverlap(const ImageInfo& imag
 
     // Equal address
     if (image_info.guest_address == cache_image.info.guest_address) {
-        const u32 lhs_block_size = image_info.num_bits * image_info.num_samples;
-        const u32 rhs_block_size = cache_image.info.num_bits * cache_image.info.num_samples;
+        const u32 lhs_block_size = image_info.num_bits * image_info.guest_samples;
+        const u32 rhs_block_size = cache_image.info.num_bits * cache_image.info.guest_samples;
         // gow3: the top rows of a cached image with the same layout. God of War III reads its
         // frame buffers as R8G8B8A8Uint with a height that changes every frame during Rage of
         // Sparta and weapon effects; as a "pool allocation" below, each read created and uploaded
@@ -845,7 +846,8 @@ std::tuple<ImageId, int, int> TextureCache::ResolveOverlap(const ImageInfo& imag
             (binding == BindingType::Texture || binding == BindingType::Storage) && native_reads &&
             a.pixel_format != b.pixel_format && is_integer(a.pixel_format) &&
             lhs_block_size == rhs_block_size && a.pitch == b.pitch && a.tile_mode == b.tile_mode &&
-            a.type == b.type && a.size.width <= b.size.width && a.size.height < b.size.height &&
+            a.guest_samples == b.guest_samples && a.type == b.type &&
+            a.size.width <= b.size.width && a.size.height < b.size.height &&
             a.size.depth == 1 && b.size.depth == 1 && a.resources.levels == 1 &&
             a.resources.layers == 1 && b.resources.levels == 1 && b.resources.layers == 1 &&
             !a.props.is_block && !b.props.is_block && !a.props.is_depth && !b.props.is_depth &&
@@ -872,7 +874,8 @@ std::tuple<ImageId, int, int> TextureCache::ResolveOverlap(const ImageInfo& imag
         if (!depth_conversion &&
             (a.pitch != b.pitch || a.tile_mode != b.tile_mode ||
              a.array_mode != b.array_mode || a.bank_swizzle != b.bank_swizzle ||
-             a.alt_tile != b.alt_tile || a.num_samples != b.num_samples)) {
+             a.alt_tile != b.alt_tile || a.num_samples != b.num_samples ||
+             a.guest_samples != b.guest_samples)) {
             static u32 rejected_overlap_layout = 0;
             if (++rejected_overlap_layout <= 12 || rejected_overlap_layout % 1000 == 0) {
                 std::printf("GOW3_TEXTURE_OVERLAP_LAYOUT_REJECT count=%u address=%#llx "
@@ -893,6 +896,17 @@ std::tuple<ImageId, int, int> TextureCache::ResolveOverlap(const ImageInfo& imag
                 FreeImage(cache_image_id);
             }
             return {merged_image_id, -1, -1};
+        }
+
+        if (depth_conversion && (a.ReducedSamples() || b.ReducedSamples())) {
+            const bool packed = AmdGpu::PortMsaa::PackedDepth(b, a) &&
+                                !is_integer(b.pixel_format) && !b.props.is_volume;
+            if (!packed && (a.guest_samples != b.guest_samples || a.size != b.size ||
+                            a.resources != b.resources)) {
+                // Keep the old allocation available for exact lookups. A reverse
+                // packed alias cannot reconstruct samples dropped on the GPU.
+                return {merged_image_id, -1, -1};
+            }
         }
 
         if (const auto depth_image_id = ResolveDepthOverlap(image_info, binding, cache_image_id)) {
@@ -1125,7 +1139,7 @@ std::tuple<ImageId, int, int> TextureCache::ResolveOverlap(const ImageInfo& imag
                     auto& child = slot_images[cache_image_id];
                     RecheckGuestBytes(child);
                     const bool keep = PortTexture::PreserveGpu(child.SafeToDownload(),
-                                                               child.info.num_samples);
+                                                               child.info.guest_samples);
                     if (keep) {
                         // The parent may later be invalidated for a different mip.
                         // Preserve this mip if its guest bytes have not changed.
@@ -1165,7 +1179,7 @@ ImageId TextureCache::ExpandImage(const ImageInfo& info, ImageId image_id) {
         if (True(src_image.flags & ImageFlagBits::GpuModified)) {
             RefreshImage(src_image);
         }
-        keep = PortTexture::PreserveGpu(src_image.SafeToDownload(), src_image.info.num_samples);
+        keep = PortTexture::PreserveGpu(src_image.SafeToDownload(), src_image.info.guest_samples);
         TraceTextureReuse("expand", src_image, keep);
     }
     RefreshImage(new_image);
@@ -1203,6 +1217,7 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
     const auto same_layout = [](const ImageInfo& a, const ImageInfo& b) {
         return a.pitch == b.pitch && a.tile_mode == b.tile_mode &&
                a.array_mode == b.array_mode && a.num_samples == b.num_samples &&
+               a.guest_samples == b.guest_samples &&
                a.num_bits == b.num_bits && a.bank_swizzle == b.bank_swizzle &&
                a.alt_tile == b.alt_tile && a.resources == b.resources &&
                a.props.is_pow2 == b.props.is_pow2 &&
@@ -1237,7 +1252,8 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
         cached.needs_native == desc.needs_native && cached.levels == info.resources.levels && cached.layers == info.resources.layers &&
         cached.pitch == info.pitch && cached.tile_mode == u32(info.tile_mode) &&
         cached.array_mode == u32(info.array_mode) &&
-        cached.num_samples == info.num_samples && cached.num_bits == info.num_bits &&
+        cached.num_samples == info.num_samples && cached.guest_samples == info.guest_samples &&
+        cached.num_bits == info.num_bits &&
         cached.bank_swizzle == info.bank_swizzle && cached.alt_tile == info.alt_tile &&
         cached.is_pow2 == bool(info.props.is_pow2) &&
         cached.is_block == bool(info.props.is_block) &&
@@ -1396,6 +1412,7 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
         .tile_mode = u32(info.tile_mode),
         .array_mode = u32(info.array_mode),
         .num_samples = info.num_samples,
+        .guest_samples = info.guest_samples,
         .num_bits = info.num_bits,
         .bank_swizzle = info.bank_swizzle,
         .alt_tile = info.alt_tile,
@@ -1449,7 +1466,8 @@ ImageView& TextureCache::FindTexture(ImageId image_id, const ImageDesc& desc, Vi
     Image& image = slot_images[image_id];
     if (desc.type == BindingType::Storage) {
         image.flags |= ImageFlagBits::GpuModified;
-        if (readback_linear_images && (!image.info.props.is_tiled || image.info.size.width <= 8) &&
+        if (readback_linear_images && !image.info.ReducedSamples() &&
+            (!image.info.props.is_tiled || image.info.size.width <= 8) &&
             image.info.guest_address != 0) {
             std::unique_lock lk{download_images_mutex};
             download_images.emplace(image_id);
@@ -1484,7 +1502,8 @@ ImageView& TextureCache::FindTexture(ImageId image_id, const ImageDesc& desc, Vi
 ImageView& TextureCache::FindRenderTarget(ImageId image_id, const ImageDesc& desc) {
     Image& image = slot_images[image_id];
     image.flags |= ImageFlagBits::GpuModified;
-    if (readback_linear_images && (!image.info.props.is_tiled || image.info.size.width <= 8)) {
+    if (readback_linear_images && !image.info.ReducedSamples() &&
+            (!image.info.props.is_tiled || image.info.size.width <= 8)) {
         std::unique_lock lk{download_images_mutex};
         download_images.emplace(image_id);
     }
@@ -1563,7 +1582,7 @@ ImageView& TextureCache::FindDepthTarget(ImageId image_id, const ImageDesc& desc
 }
 
 void TextureCache::RefreshImage(Image& image) {
-    if (False(image.flags & ImageFlagBits::Dirty) || image.info.num_samples > 1) {
+    if (False(image.flags & ImageFlagBits::Dirty) || image.info.guest_samples > 1) {
         return;
     }
     ResolveReadbacks(image.info.guest_address, image.info.guest_size, true,
