@@ -4,7 +4,7 @@
 
 An unofficial Android port of **God of War III Remastered** with support for the Korean edition (`CUSA01741`). The app compiles the game code to ARM64 on your device and runs it with Bionic and Vulkan.
 
-**[Download the 0.52 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.52/gow3-android-port-0.52.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.52) · [0.52 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.52)
+**[Download the 0.53 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.53/gow3-android-port-0.53.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.53) · [0.53 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.53)
 
 Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
@@ -12,18 +12,16 @@ Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
 Provide your own game files. LSFG requires your own `Lossless.dll`. ZeroFG works without it.
 
-## New in 0.52
+## New in 0.53
 
-- **Auto-pause** suspends the game when you turn off the screen or go Home. It resumes once you return to the unlocked game screen. A brief change in focus leaves the game running.
-- The **performance HUD** shows game CPU usage and total CPU time per source frame. The INPUT field has been removed. Other HUD selections carry over.
-- **Home → Video** recognises additional chipset strings such as `SM8750P` and `QTI SM8750P` and Lenovo TB322FC build IDs. FSR 4.1 Lite still checks the files and NPU runtime separately.
-- The **in-game side menu** corrects vertical touch offsets for taps and drags, including after scrolling.
-- The Sync2 renderer and frame generation are unchanged from 0.51.
+- Choose **Home → Video → Download Qualcomm QNN** to download, verify and register QNN 2.52.0. Keep the panel open until it finishes. For offline setup, choose **Import QNN file (.aar)**.
+- **FSR 4.1 Lite** weights, shaders and graph packs are included. You no longer need the Asterwake APK. Existing complete installations carry over.
+- Select **FSR 4.1 Lite**, save and restart the game. Look for `HTP` or `F4H` in the HUD when the game uses a completed NPU result.
 
 ## Frame generation and video settings
 
 - Select **Home → Graphics → ZeroFG 1.3** to generate frames without a DLL. This requires Auto with Sync2 active. Toggle **ZeroPacer** to adjust frame pacing. Start with 60 FPS and 2×. Actual output depends on the source rate and display.
-- **Home → Video → Import FSR 4.1 Lite files** is an experimental NPU option for Snapdragon 8 Elite (SM8750) on Android 13 or later. See the [two required files and setup instructions](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.52/docs/FSR41-LITE.md#english). Use Lite with ZeroFG or LSFG at 2×. At 3× and 4×, Lite pauses.
+- **Home → Video → FSR 4.1 Lite** is an experimental NPU option for Snapdragon 8 Elite (SM8750) on Android 13 or later. See the [QNN setup instructions](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.53/docs/FSR41-LITE.md#english). Use Lite with ZeroFG or LSFG at 2×. At 3× and 4×, Lite pauses.
 - Under **Settings → Performance HUD** or the in-game HUD menu, select FPS, the graph, CPU, GPU, RAM, battery temperature or power individually. Keep just **FPS and BAT TEMP** for a compact display.
 - Identifiable save slots show their embedded local date and time to the second. Ambiguous entries retain the original label. New ZIP backups preserve file modification times.
 
@@ -146,6 +144,6 @@ Open these controls under **Auto (recommended)**. VRS defaults to off. The other
 
 ## Project
 
-[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.52/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
+[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.53/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
 
 This independent project is unaffiliated with Sony Interactive Entertainment and Santa Monica Studio. Third-party components retain their respective licenses.

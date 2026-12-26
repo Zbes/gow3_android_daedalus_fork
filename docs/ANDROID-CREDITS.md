@@ -10,8 +10,8 @@
 
 - [zFitness Bionic v3](https://github.com/zFitness/gow3_android/releases/tag/v2.1.7-bionic-v3) — Android gamepad feedback bridge
 - [Mokomis/rumblebridge](https://github.com/Mokomis/rumblebridge) — Kishi HID feedback reference
-- [snoozeGG/LSFG4-Android](https://github.com/snoozeGG/LSFG4-Android/tree/ac113a07b09aa1e0e4563c6b886ca52319b7a6ce) — LSFG 4.0 engine, [Android adapter](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.52/tools/android/lsfg4)
-- [Bionic notices](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.52/tools/android/bionic/NOTICE.txt) · [Project license](../LICENSE)
+- [snoozeGG/LSFG4-Android](https://github.com/snoozeGG/LSFG4-Android/tree/ac113a07b09aa1e0e4563c6b886ca52319b7a6ce) — LSFG 4.0 engine, [Android adapter](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.53/tools/android/lsfg4)
+- [Bionic notices](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.53/tools/android/bionic/NOTICE.txt) · [Project license](../LICENSE)
 
 ## 원본 프로젝트 기여자 · Upstream credits
 
@@ -58,10 +58,16 @@ Thanks to the SpartanPort contributors for their work on flexible mappings, fixe
 
 - [Asterwake](https://github.com/Link-248/asterwake/tree/main/dm/gfx/vk_android/sgsr) · Qualcomm Snapdragon Game Super Resolution 1
 - [AMD FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) · EASU
-- [셰이더 라이선스 · Spatial shader notices](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.52/gpu/shadps4/video_core/host_shaders/SPATIAL-NOTICES.md)
+- [셰이더 라이선스 · Spatial shader notices](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.53/gpu/shadps4/video_core/host_shaders/SPATIAL-NOTICES.md)
 - [SpartanPort](https://github.com/FelipePrado0/SpartanPort/commit/10a7864b9c98) · MSAA 설정과 원본 메모리 구조 분리 참고 · Host sample counts and guest memory layout
 
 ### 0.50 프레임 생성과 화면 확대 · Frame generation and upscaling
 
-- [ZeroFGLabs/ZeroFG v1.3.0](https://github.com/ZeroFGLabs/ZeroFG/tree/1e4b887c535d68d94051a9603026d04f60994e0b) · ZeroFG and ZeroPacer · [GPL-2.0-or-later](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.52/docs/ZEROFG-NOTICE.md)
-- [Asterwake](https://github.com/Link-248/asterwake/tree/d9d6cf756fc3d62716ab88863042a1b804214421/dm/gfx/vk_android/fsr4npu) · FSR 4.1.2 Lite, Snapdragon HTP · [출처와 별도 파일 안내 · Sources and external files](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.52/docs/FSR41-LITE.md)
+- [ZeroFGLabs/ZeroFG v1.3.0](https://github.com/ZeroFGLabs/ZeroFG/tree/1e4b887c535d68d94051a9603026d04f60994e0b) · ZeroFG and ZeroPacer · [GPL-2.0-or-later](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.53/docs/ZEROFG-NOTICE.md)
+- [Asterwake](https://github.com/Link-248/asterwake/tree/d9d6cf756fc3d62716ab88863042a1b804214421/dm/gfx/vk_android/fsr4npu) · FSR 4.1.2 Lite, Snapdragon HTP · [출처와 별도 파일 안내 · Sources and external files](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.53/docs/FSR41-LITE.md)
+
+### 0.53 · FSR 4.1 Lite
+
+AMD, Vela, Winlator-NeuralScale, GameNative, BananaNative, Link-248과 Asterwake 개발자, pellaaa93님께 감사드립니다.
+
+Thanks to everyone who brought FSR 4.1 Lite to Android. [모델·셰이더 출처와 제작 도구 · Data and source credits](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.53/docs/FSR41-CREDITS.md)
