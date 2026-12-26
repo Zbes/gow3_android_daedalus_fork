@@ -32,6 +32,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq spirv-tools
           sh -n tools/android/bionic/run-bionic.sh
+          python3 -m unittest discover -s tests -p test_ub2_regional_patches.py
           python3 tests/test_stage_lite.py
           src="$RUNNER_TEMP/lite-src"
           rev=d9d6cf756fc3d62716ab88863042a1b804214421
@@ -60,11 +61,18 @@ jobs:
           echo '4ddbce39d91542e7264c7e95fcbca60d19b40b955850fb24cd43ef1bc30a7d7f  /tmp/prev.apk' | sha256sum -c -
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 30 --print-certs /tmp/prev.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574'
           python3 - <<'PY'
-          import io, tarfile, zipfile
+          import io, tarfile, zipfile, sys, subprocess
+          sys.path.insert(0, "tools/android/bionic")
+          from ui_payload import select_renderer
           with zipfile.ZipFile('/tmp/prev.apk') as apk:
               data = apk.read('assets/runtime.payload')
               with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as package:
                   start = package.extractfile('gow3port/run-bionic.sh').read()
+                  staged = select_renderer(start)
+                  subprocess.run(["sh", "-n"], input=staged, check=True)
+                  assert b'mode=' in staged and b'GOW3_PORT_LITE_DIR' in staged
+                  for line in staged.splitlines():
+                      if line.startswith((b'mode=', b'runtime=', b'export GOW3_BIONIC_RUNNER=')): print(line)
                   assert b'GOW3_LSFG_SYNC=host' in start
                   assert b'unset GOW3_LSFG_FRAMES' not in start
                   wanted = {b'GOW3_LSFG_FRAMES', b'GOW3_LSFG_STATS', b'framegen.stats'}

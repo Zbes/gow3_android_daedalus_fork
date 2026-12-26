@@ -120,11 +120,11 @@ class RegionalDiscovery(unittest.TestCase):
                             self.assertEqual(binary,run(sample(),size,arena,scaler,True)[2])
                     # Presentation is allowed only after the verified patch plan,
                     # and must leave the ARM64 AOT input byte-identical.
-                    lite,_,patch=run(sample(),size,arena,'fsr41',lite=True)
+                    lite,_,lite_binary=run(sample(),size,arena,'fsr41',lite=True)
                     self.assertEqual(lite['GOW3_PORT_LITE_INPUT'],render)
                     self.assertEqual(lite['GOW3_PORT_SCALER'],'fsr41')
                     self.assertEqual(lite['GOW3_PORT_OUTPUT'],'1280x720' if size=='540p' else '1920x1080')
-                    self.assertEqual(patch,binary)
+                    self.assertEqual(lite_binary,binary)
                     disabled,_,other=run(sample(),size,arena,'fsr41')
                     self.assertNotIn('GOW3_PORT_LITE_INPUT',disabled)
                     self.assertEqual(disabled['GOW3_PORT_SCALER'],'off')
