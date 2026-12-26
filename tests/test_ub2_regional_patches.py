@@ -179,8 +179,9 @@ class RegionalDiscovery(unittest.TestCase):
                     dict(env,GOW3_AOT_COMPILE_ONLY=str(int(compile_only))),regional_out=out)
                 status=json.loads(result.read_text())
                 self.assertEqual(plan['patch_names'],status['applied'])
+                explicit=('patch_msaa_1x' in keys and sha==digest) if sfo['TITLE_ID']=='CUSA01741' else 'patch_msaa_1x=1' in old
                 self.assertEqual(plan['updates']['GOW3_PORT_MSAA_1X'],
-                    '1' if 'patch_msaa_1x' in keys and 'Disable MSAA (1x)' in status['applied'] else '0')
+                    '1' if explicit and 'Disable MSAA (1x)' in status['applied'] else '0')
                 return status,table.read_bytes()
             self.assertEqual(check(image),set(data))
             base,original=run()
@@ -225,7 +226,7 @@ class RegionalDiscovery(unittest.TestCase):
 
     def test_shifted_geometry_and_half_resolution(self):
         image=sample(); spans=[(0,len(image))]
-        for res in ('426x240','640x360','752x424','854x480','960x540','1280x720'):
+        for res in ('426x240','640x360','752x424','854x480','960x540','1280x720','1600x900'):
             with self.subTest(res=res):
                 writes,proof=patches.android_native_resolution_writes(XML,image,spans,'a'*64,res,
                     ['Resolution Patch - 720p'],allow_regional=True,signature_segments=spans)

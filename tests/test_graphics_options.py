@@ -17,7 +17,7 @@ class GraphicsOptionsTest(unittest.TestCase):
         self.temp.cleanup()
 
     def test_defaults_and_invalid_values(self):
-        self.ini.write_text('render_resolution=8K\nengine_fps=90\nstale_readback=yes\n', encoding='utf-8')
+        self.ini.write_text('render_resolution=invalid\nengine_fps=90\nstale_readback=yes\n', encoding='utf-8')
         options, reverted = g.prepare(self.ini, self.state)
         self.assertFalse(reverted)
         self.assertEqual(options, {'render_resolution': 'native', 'engine_fps': '120', 'deferred_readback': '1',
@@ -53,8 +53,8 @@ class GraphicsOptionsTest(unittest.TestCase):
     def test_resolution_names_are_unique_and_legacy_aliases_migrate(self):
         self.assertEqual(g.RESOLUTIONS, (
             '240p', '360p', '424p', '480p', '540p', '720p',
-            '900p', 'native', '1440p', '1800p', '4K'))
-        for value, expected in (('800p', '900p'), ('1600x900', '900p'),
+            '900p', 'native', '1440p', '1800p', '4K', '8K'))
+        for value, expected in (('8K', '8K'), ('800p', '900p'), ('1600x900', '900p'),
                                 ('1280x720', '720p'), ('854x480', '480p'),
                                 ('960x540', '540p'), ('640x360', '360p'),
                                 ('752x424', '424p'), ('426x240', '240p')):
