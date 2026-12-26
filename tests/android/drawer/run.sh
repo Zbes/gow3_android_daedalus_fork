@@ -26,7 +26,7 @@ cleanup() {
 trap cleanup EXIT
 mkdir "$work/classes" "$work/dex"
 javac --release 11 -encoding UTF-8 -classpath "$jar" -d "$work/classes" \
-    "$source_dir/DrawerScrollView.java" "$d/DrawerProbe.java"
+    "$source_dir/DrawerScrollView.java" "$d/DrawerProbe.java" "$source_dir/GameSuspension.java" "$d/PauseProbe.java"
 "$bt/d8" --min-api 30 --lib "$jar" --output "$work/dex" "$work/classes"/ro/cobrabm/fexdroid/*.class
 "$bt/aapt2" link -I "$jar" --manifest "$d/AndroidManifest.xml" -o "$work/unsigned.apk"
 zip -qj "$work/unsigned.apk" "$work/dex/classes.dex"
@@ -40,15 +40,29 @@ installed=true
 "$adb" -e shell am start -W -n "$app/$activity"
 pid="$("$adb" -e shell pidof "$app" | tr -d '\r')"
 test -n "$pid"
-for tick in {1..20}; do
-    "$adb" -e logcat -d --pid="$pid" -s DrawerProbe:I AndroidRuntime:E > "$work/check.log"
-    if grep -q 'PASS: Android drawer' "$work/check.log"; then
-        cat "$work/check.log"
-        exit 0
-    fi
-    if grep -q 'FATAL EXCEPTION' "$work/check.log"; then break; fi
-    sleep 1
-done
+expect() {
+    for tick in {1..25}; do
+        "$adb" -e logcat -d --pid="$pid" -s DrawerProbe:I PauseProbe:I GameSuspension:I AndroidRuntime:E > "$work/check.log"
+        if grep -q 'FATAL EXCEPTION' "$work/check.log"; then break; fi
+        if grep -Fq "PASS: $1" "$work/check.log"; then return 0; fi
+        sleep 1
+    done
+    cat "$work/check.log"
+    echo "Missing fixture result: $1" >&2
+    exit 1
+}
+expect 'Android drawer'
+pause="$app/ro.cobrabm.fexdroid.PauseProbe"
+"$adb" -e shell am start -W -n "$pause"
+expect 'late attachment'
+"$adb" -e shell input keyevent KEYCODE_HOME
+expect 'stopped 1'
+"$adb" -e shell am start -W -n "$pause"
+expect 'resumed 1'
+"$adb" -e shell input keyevent KEYCODE_SLEEP
+expect 'stopped 2'
+"$adb" -e shell input keyevent KEYCODE_WAKEUP
+"$adb" -e shell wm dismiss-keyguard
+expect 'resumed 2'
+expect 'stopped child cleaned up'
 cat "$work/check.log"
-echo 'Android drawer checks did not complete' >&2
-exit 1
