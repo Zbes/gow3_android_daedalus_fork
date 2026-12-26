@@ -216,6 +216,12 @@ jobs:
           path: ~/.cache/ccache
           key: renderer-r29-26-${{ github.sha }}
           restore-keys: renderer-r29-26-
+      - name: Cache completed native builds before packaging
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .local-deps/android/bionic-prefix
+          key: arm64-r29-26-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
       - name: Build ARM64 renderer from source
         shell: bash -el {0}
         run: |
@@ -231,16 +237,10 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           lib = Path('out/bionic/lib/libgow3gpu.so').read_bytes()
-          for s in (b'PORT_LITE ', b'PORT_LITE_FALLBACK gpu', b'PORT_QNN v79_stub=', b'GOW3_PORT_LITE_DIR', b'libQnnHtp.so',b'PORT_ZEROFG starting 1.3.0 x%u zero_pacer=%d',b'engine=%s\nzero_pacer=%d',b'PORT_ZEROFG interpolate_failed=%d'):
+          for s in (b'PORT_LITE ', b'PORT_LITE_FALLBACK %s %s', b'GOW3_PORT_LITE_FALLBACK', b'no_timely_htp_results', b'sgsr1', b'PORT_QNN v79_stub=', b'GOW3_PORT_LITE_DIR', b'libQnnHtp.so',b'PORT_ZEROFG starting 1.3.0 x%u zero_pacer=%d',b'engine=%s\nzero_pacer=%d',b'PORT_ZEROFG interpolate_failed=%d'):
               assert s in lib, s
           print("PASS: built Android renderer contains the Lite bridge and QNN loader")
           PY
-      - name: Cache completed native builds before packaging
-        if: steps.deps.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: .local-deps/android/bionic-prefix
-          key: arm64-r29-26-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
       - uses: actions/cache/save@v4
         if: always() && !cancelled()
         with:
