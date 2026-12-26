@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include "fsr4_slot.h"
 
-// Spatial-only scheduling. Times are monotonic microseconds, never frame IDs.
+// Spatial scheduling and shared Lite worker timing. Times are monotonic microseconds, never frame IDs.
 typedef struct {
     uint64_t previous_late, mid_until, retry_after;
     unsigned windows;
@@ -39,6 +39,12 @@ static inline uint32_t port_sr_sleep_us(uint32_t hint, uint64_t age, unsigned it
     // Always check the event first. Only coalesce wakeups well before
     // predicted completion. Preserve the usual cadence near the deadline.
     if (iter == 0 && age < 1000) return 1000u;
+    // Only extend early sleeps when all three recent hand-offs took
+    // >=11ms. Keep the 1ms probe and the original final polling cadence.
+    if (hint >= 11000 && age < hint - 1750u) {
+        uint32_t early = hint - 1500u - (uint32_t)age;
+        return early < 3000u ? early : 3000u;
+    }
     if (hint >= 7000 && age < hint - 3500u) {
         uint32_t early = hint - 3000u - (uint32_t)age;
         return early < 1500u ? early : 1500u;

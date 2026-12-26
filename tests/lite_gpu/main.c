@@ -30,6 +30,10 @@ uint64_t vka_rp_fence(void) { return 1; }
 uint64_t vka_done(void) { return 0; }
 void vka_after(uint64_t fence, void (*fn)(void *), void *arg) { abort(); }
 
+void test_attach_slots(WlFsr412Lite *c);
+void test_complete_slot(WlFsr412Lite *c, unsigned seq);
+void test_detach_slots(WlFsr412Lite *c);
+
 static WlVkDispatch d;
 static VkCommandBuffer cb;
 static unsigned dispatches;
@@ -175,6 +179,7 @@ static void transition(Image *im, VkImageLayout to) {
 
 static Image make_image(VkFormat fmt, unsigned w, unsigned h, int output) {
     Image im = {.usage=VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT};
+    im.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     if (output) im.usage |= VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     VkImageCreateInfo ci = {.sType=VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .imageType=VK_IMAGE_TYPE_2D, .format=fmt, .extent={w,h,1}, .mipLevels=1,
@@ -276,6 +281,32 @@ int main(int argc, char **argv) {
     }
     fprintf(stderr, "Readback RGB means: %.6f %.6f\n", means[0], means[1]);
     REQUIRE(means[1] > 0.1 && means[1] > means[0] + 0.05);
+    // A queued job, one late check, a discarded result and then a fresh
+    // result. The full Lite GPU chain must not run on the missed frames.
+    test_attach_slots(ctx);
+    const unsigned expected_dispatches[] = {1, 0, 1, 3};
+    for (unsigned i=0; i<4; ++i) {
+        VK(vkResetCommandPool(d.device, pool, 0));
+        VK(vkBeginCommandBuffer(cb, &begin));
+        if (!i) transition(out, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        frame.flags = WLFSR4_FLAG_COLOR_ONLY | (i ? 0u : WLFSR4_FLAG_RESET);
+        ++frame.seq;
+        dispatches = 0;
+        uint32_t htp = 0;
+        rc = wl_fsr412_lite_dispatch(ctx, cb, &frame, color->image, fp16, W,H,
+            depth->image, depth->ref.vk_format, motion->image, motion->ref.vk_format,
+            VK_NULL_HANDLE, VK_FORMAT_UNDEFINED, out->image, fp16, out->usage, OW,OH,
+            PORT_LITE_PREFER_SPATIAL, 0.0f, &used, NULL, &htp, &frames, &why);
+        REQUIRE(rc == (i==3 ? 2 : 1) && used == (i==3));
+        REQUIRE(htp == (i==3 ? 5600 : 0) && dispatches == expected_dispatches[i]);
+        VK(vkEndCommandBuffer(cb));
+        VK(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
+        VK(vkQueueWaitIdle(queue));
+        if (i) test_complete_slot(ctx, i);
+    }
+    port_lite_timing(ctx, 1);
+    test_detach_slots(ctx);
+    puts("PASS: Vulkan Lite eco prime/busy/discard/fresh, simulated HTP completion, dispatches 1/0/1/3");
     vkUnmapMemory(d.device, host);
     vkDestroyCommandPool(d.device, pool, NULL);
     wl_fsr412_lite_destroy(ctx);

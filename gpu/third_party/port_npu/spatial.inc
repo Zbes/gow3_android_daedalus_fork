@@ -158,3 +158,24 @@ void port_sr_kick(WlFsr412Lite *c) {
         t->report_at = now;
     }
 }
+
+// Draw thread only. Include completed-but-discarded inference times. The
+// worker counters are protected by npu_mu, and logging never holds it.
+void port_lite_timing(WlFsr412Lite *c, int force) {
+    PortSrTiming *t = &c->sr;
+    if (t->enabled) return;
+    uint64_t now = l4_us();
+    if (!t->report_at) t->report_at = now;
+    if (!force && now - t->report_at < 5000000) return;
+    t->report_at = now;
+    pthread_mutex_lock(&c->npu_mu);
+    uint64_t jobs = t->jobs, wait = t->gpu_wait_us, infer = t->htp_us;
+    t->jobs = t->gpu_wait_us = t->htp_us = t->polls = 0;
+    pthread_mutex_unlock(&c->npu_mu);
+    double n = jobs ? (double)jobs : 1.0;
+    fprintf(stderr, "PORT_LITE_TIMING submitted=%u consumed=%u missed=%u skipped=%u "
+            "jobs=%llu release_us=%.0f htp_us=%.0f gpu_pending=%u htp_pending=%u\n",
+            c->submitted, c->consumed, c->missed, c->skipped, (unsigned long long)jobs,
+            wait/n, infer/n, t->gpu_late, t->htp_late);
+    t->gpu_late = t->htp_late = 0;
+}

@@ -15,7 +15,7 @@ from stage_lite import verify_tier, FULL, FULL_SHA
 verify_tier(Path(sys.argv[1]) / "fsr412_lite", FULL, FULL_SHA)
 PY
 gcc -std=gnu11 -D_GNU_SOURCE -O2 -Itests/lite_gpu -I"$src" \
-    tests/lite_gpu/main.c "$src/fsr412_lite.c" -o "$tmp/lite-test" -lvulkan -lm -pthread
+    tests/lite_gpu/main.c tests/lite_gpu/probe.c -o "$tmp/lite-test" -lvulkan -lm -pthread
 unset DM_VK_FSR4_PASSES DM_VK_FSR4_ONLY DM_VK_FSR4_NODISP
 for icd in /usr/share/vulkan/icd.d/lvp_icd*.json; do
     [[ -f "$icd" ]] || continue

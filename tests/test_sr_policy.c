@@ -31,18 +31,37 @@ int main(void) {
     port_sr_observe(&w, 12500);
     assert(port_sr_hint(&w) == 12000);
     assert(port_sr_sleep_us(12000, 0, 0) == 1000);
-    assert(port_sr_sleep_us(12000, 1000, 1) == 1500);
-    assert(port_sr_sleep_us(12000, 8400, 2) == 600);
-    assert(port_sr_sleep_us(12000, 8900, 5) == 250);
+    assert(port_sr_sleep_us(12000, 1000, 1) == 3000);
+    assert(port_sr_sleep_us(12000, 8400, 2) == 2100);
+    assert(port_sr_sleep_us(12000, 8900, 5) == 1600);
     assert(port_sr_sleep_us(12000, 12400, 0) == 175);
     assert(port_sr_sleep_us(12000, 16600, 20) == 250);
     unsigned polls = 0, age = 0;
     while (age < 12500) {
         unsigned nap = port_sr_sleep_us(port_sr_hint(&w), age, polls++);
-        assert(nap >= 175 && nap <= 1500);
+        assert(nap >= 175 && nap <= 3000);
         age += nap;
     }
-    assert(age < 12675 && polls < 30);
+    assert(age < 12675 && polls < 20);
+    assert(port_sr_sleep_us(10999,1000,1)==1500);
+    assert(port_sr_sleep_us(11000,1000,1)==3000);
+    assert(port_sr_sleep_us(12000,10250,5)==250);
+    // Match the 0.61 cadence at the end of a steady 12-14ms wait.
+    // This models requested delays only, without OS wake-up jitter.
+    for (unsigned ready=11000; ready<=14900; ready+=10) {
+        unsigned old_age=0, new_age=0, old_n=0, new_n=0;
+        while (old_age<ready) {
+            ++old_n;
+            if (!old_age) old_age=1000;
+            else if (old_age<8500) old_age += old_age<7500 ? 1500 : 9000-old_age;
+            else old_age += old_age>=12000 ? 175 : 250;
+        }
+        while (new_age<ready) new_age+=port_sr_sleep_us(12000,new_age,new_n++);
+        assert(new_age==old_age && old_n==new_n+9);
+        if (ready==13180)
+            printf("PASS: modeled 13.18ms input, %u -> %u checks incl. first, detection at %uus\n",
+                   old_n+1,new_n+1,new_age);
+    }
     port_sr_observe(&w, 2400);
     assert(port_sr_hint(&w) == 2400 && port_sr_sleep_us(port_sr_hint(&w), 1000, 1) == 250);
     port_sr_observe(&w, 100000);

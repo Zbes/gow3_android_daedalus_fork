@@ -248,17 +248,17 @@ def spatial_worker(unit):
     replace("            if (c->released[slot]) {",
             "            ++sr_polls;\n            if (c->released[slot]) {")
     replace("""        int success = 0;
-        uint32_t elapsed = 0;""", """        const uint64_t sr_ready = c->sr.enabled ? l4_us() : 0;
+        uint32_t elapsed = 0;""", """        const uint64_t sr_ready = l4_us();
         if (sr_adaptive && gpu_ready) port_sr_observe(&sr_wake, sr_ready - published);
         int success = 0;
         uint32_t elapsed = 0;""")
     replace("""            if (wl_fsr4_qnn_exec_offsets_zc(c->npu_qnn, slot,""",
-            """            if (c->sr.enabled)
-                __atomic_store_n(&c->sr.started[slot], l4_us(), __ATOMIC_RELEASE);
+            """            __atomic_store_n(&c->sr.started[slot], l4_us(), __ATOMIC_RELEASE);
             if (wl_fsr4_qnn_exec_offsets_zc(c->npu_qnn, slot,""")
     replace("                // Closed-loop adaptive HTP gear shifting in Async mode", """
-                // Publish valid spatial work before logging or changing power.
-                if (c->sr.enabled) {
+                // Both paths collect without a condition wait. Publish successful
+                // work before gear selection or logging, including on a Lite miss.
+                {
                     pthread_mutex_lock(&c->npu_mu);
                     f4_finish(&c->results[slot], seq, success, elapsed);
                     ++c->sr.jobs;
@@ -274,10 +274,49 @@ def spatial_worker(unit):
     replace("                            htp_gear--;", "                            htp_gear--;\n                            sr_vote = (PortSrVote){0};")
     replace("""        pthread_mutex_lock(&c->npu_mu);
         f4_finish(&c->results[slot], seq, success, elapsed);
-        pthread_cond_broadcast""", """        if (success && c->sr.enabled) continue;
+        pthread_cond_broadcast""", """        if (success) continue;
         pthread_mutex_lock(&c->npu_mu);
         f4_finish(&c->results[slot], seq, success, elapsed);
         pthread_cond_broadcast""")
+    return unit
+
+
+def lite_fallback(unit):
+    """On 1080p colour-only HTP, let the existing spatial pass handle a miss."""
+    def patch(before, after):
+        nonlocal unit
+        if unit.count(before) != 1:
+            raise ValueError("Unexpected Lite fallback anchor: " + before[:60])
+        unit = unit.replace(before, after)
+
+    # Capture the decision before collection. F4_BUSY temporarily clears active_npu.
+    patch("    c->last_overlap = overlap;", """    c->last_overlap = overlap;
+    const int eco = use_npu == PORT_LITE_PREFER_SPATIAL && active_npu &&
+                    !c->small && direct_out && (frame->flags & WLFSR4_FLAG_COLOR_ONLY);""")
+    patch("        if (!wrote_out) {\n            // Warmup",
+          "        if (!wrote_out && !eco) {\n            // Warmup")
+    patch("    } else {\n        // ---- FSR 4.1.2 Lite INT8 GPU", """    } else if (eco) {
+        // The worker still owns its input on BUSY. Never use or overwrite it.
+        c->npu_slot_meta_valid[0] = c->npu_slot_meta_valid[1] = 0;
+    } else {
+        // ---- FSR 4.1.2 Lite INT8 GPU""")
+    # Return after restoring all image layouts and closing the timer. rc=1 is
+    # a normal fallback, including when the previous job is still outstanding.
+    patch("    if (out_reason) {\n        if (prev_ready)", """    if (eco && !wrote_out) {
+        if (out_reason) *out_reason = c->npu_late ? "sgsr1_while_late" : "sgsr1_while_pending";
+        return 1;
+    }
+    if (out_reason) {
+        if (prev_ready)""")
+    patch("        c->submitted++;", """        c->submitted++;
+        __atomic_store_n(&c->sr.started[cur], 0, __ATOMIC_RELEASE);
+        c->sr.published[cur] = l4_us();""")
+    patch("        F4Slot result = c->results[previous], reuse = c->results[previous ^ 1];",
+          """        F4Slot result = c->results[previous], reuse = c->results[previous ^ 1];
+        const uint64_t started = __atomic_load_n(&c->sr.started[previous], __ATOMIC_ACQUIRE);
+        if (!result.done && !c->npu_late) {
+            if (started) ++c->sr.htp_late; else ++c->sr.gpu_late;
+        }""")
     return unit
 
 
@@ -299,7 +338,8 @@ def main():
             raise ValueError("Unexpected HTP transport")
         unit = unit.replace(anchor, anchor.replace("c->layout.plane",
             "c->layout.w == 0 ? 1280u * 720u * 4u : c->layout.plane"))
-    files["fsr412_lite.c"] = spatial_worker(unit)
+    files["fsr412_lite.c"] = lite_fallback(spatial_worker(unit))
+    files["fsr412_lite.h"] += "\n#define PORT_LITE_PREFER_SPATIAL 2\n"
 
     # Keep the local spatial filter separate from all external model files.
     sr = DEST.parent / "port_npu"

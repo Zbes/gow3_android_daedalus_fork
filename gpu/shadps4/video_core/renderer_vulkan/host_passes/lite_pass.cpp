@@ -503,7 +503,10 @@ struct LitePass::State {
         else if (pair == 2) route.ResetHistory();
         else route.Presented(previous != VK_NULL_HANDLE);
         if (!previous) {
-            Report("off", route.GpuOnly() ? route.Reason() : pair == 2 ? "sr_priming" : "sr_no_previous");
+            // PORT_VIDEO already reports the actual fallback on a single miss.
+            // Keep setup/errors and cooldown; PORT_SR_TIMING counts every miss.
+            if (pair != 0 || route.GpuOnly())
+                Report("off", route.GpuOnly() ? route.Reason() : "sr_priming");
             return {};
         }
         ++consumed;
@@ -539,25 +542,34 @@ struct LitePass::State {
         int used = 0;
         const char* why = nullptr;
         recording = &scheduler;
+        const int mode = route.GpuOnly() ? 0 : (route.prefer_spatial ? PORT_LITE_PREFER_SPATIAL : 1);
         const int rc = wl_fsr412_lite_dispatch(
             ctx, cb, &frame, linear.image, fp16, input.width, input.height,
             depth.image, depth.format, motion.image, motion.format, VK_NULL_HANDLE,
             VK_FORMAT_UNDEFINED, result.image, fp16, output_usage, output.width, output.height,
-            route.GpuOnly() ? 0 : 1, 0.0f, &used, &gpu_us, &htp_us, &dispatched, &why);
+            mode, 0.0f, &used, &gpu_us, &htp_us, &dispatched, &why);
         recording = nullptr;
         scheduler.InvalidateGraphicsBindings();
         // The first Vulkan/HTP binding can fail inside dispatch. Upstream
         // then runs its INT8 GPU passes in the same command buffer.
         if (!route.GpuOnly() && !wl_fsr412_lite_is_npu_ready(ctx))
             route.Fallback(wl_fsr412_lite_npu_state(ctx));
-        if (rc != 2 || discontinuity.load() || suspended.load()) {
+        // rc=1 preserves the newly queued input. Resetting the history here
+        // would invalidate every subsequent pair, including the retry probe.
+        if ((rc != 2 && rc != 1) || discontinuity.load() || suspended.load()) {
             discontinuity.store(true);
             Report("off", why);
             return {};
         }
+        const bool was_probing = route.probing;
         if (used) ++consumed;
         if (reset && !used) route.ResetHistory();
         else route.Presented(used != 0, now);
+        if (mode) port_lite_timing(ctx, route.GpuOnly() || (was_probing && !route.probing));
+        if (rc == 1) {
+            if (reset || route.GpuOnly()) Report("off", route.GpuOnly() ? route.Reason() : why);
+            return {};
+        }
         Report(used ? "npu" : "gpu", route.GpuOnly() ? route.Reason() : why);
         return {vk::ImageView{opaque_result}, used != 0};
     }

@@ -538,7 +538,7 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
         });
     };
 #if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
-    const bool pack_first = lite_pass && pp_pass.HasNpuDecode() && !lite_pass->SpatialFallback();
+    const bool pack_first = lite_pass && !lite_pass->SpatialFallback();
 #else
     constexpr bool pack_first = false;
 #endif
