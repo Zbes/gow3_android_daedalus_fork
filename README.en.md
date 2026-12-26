@@ -22,7 +22,7 @@ In 0.58, choose **About → Check for updates → Download and install**. Keep t
 - **FastRPC loading.** A Y700 Gen 4 running 0.58 requested NPU 1.5× but could not load the Qualcomm communication library and switched to GSR 1. The game process now searches platform libraries before the vendor directory, after the final ARM64 cache check.
 - **Actual output.** The full HUD shows `NPU 1.5×` for an HTP result and `SGSR1` for GSR 1. The compact equivalents are `N15` and `G1`. A failed FastRPC connection adds `RPC!` to the full HUD. Check the graphics summary in the side menu for details.
 
-HTP operation in 0.59 still needs device testing. [How to read the logs](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.59/docs/FSR41-LITE.md)
+**NPU 1.5× was confirmed on a Y700 Gen 4 running 0.59.** The renderer used actual Qualcomm HTP results for 720p to 1080p scaling. It can use GSR 1 briefly if the previous frame’s result is unavailable, then resume using NPU output. FSR 4.1 Lite needs separate testing. [How to read the logs](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.59/docs/FSR41-LITE.md)
 
 ### Introduced in 0.57
 
@@ -36,7 +36,7 @@ HTP operation in 0.59 still needs device testing. [How to read the logs](https:/
 2. Choose **NPU 1.5× · 720p → 1080p**. This sets the internal resolution to 720p. Press **Apply**, turn frame generation off and restart the game. Selecting another internal resolution switches to GSR 1.
 3. Look for `N15` when the frame uses an HTP result. `G1` means the renderer used GSR 1 while waiting for setup or after a failure or late result. Try 2× ZeroFG or LSFG after checking the baseline.
 
-The foreground service reduces the risk of losing a suspended session. Save in-game before long breaks. Android can still reclaim a process and a force stop ends the session. **Long sleep, HTP performance and battery use in 0.59 need device testing.**
+The foreground service reduces the risk of losing a suspended session. Save in-game before long breaks. Android can still reclaim a process and a force stop ends the session. **Long sleep and power use relative to GSR 1 remain unverified.**
 
 [Changes from upstream, resume screenshots and test guide in Korean](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.59/docs/ANDROID-PORT-CHANGES.md)
 
