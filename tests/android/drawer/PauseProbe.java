@@ -42,6 +42,7 @@ public final class PauseProbe extends Activity {
         Log.i("PauseProbe","PASS: touch, PS and Xbox glyphs");
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
         setContentView(prompt);
+        getWindow().getInsetsController().hide(android.view.WindowInsets.Type.navigationBars());
         registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED);
         try {
             owner = new ProcessBuilder("/system/bin/sh","-c",
