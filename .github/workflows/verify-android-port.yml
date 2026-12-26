@@ -1,100 +1,89 @@
-name: Publish verified Android Port 0.52
+name: Test public Android 0.52 download and update UI
 on:
   push:
     branches: [verify-port-0.52]
-    paths: ['.github/workflows/verify-android-port.yml']
-permissions: {}
+permissions:
+  contents: read
 jobs:
-  publish:
-    if: github.repository == 'Zbes/gow3_android_daedalus_fork' && github.actor == 'Zbes'
+  android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      actions: read
-      contents: write
+    timeout-minutes: 18
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          name: verified-port-0.52
-          github-token: ${{ github.token }}
-          run-id: 51895288239
-          path: delivery
-      - name: Verify the approved Android 0.52 binary and pinned signing identity
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-36 build-tools;36.0.0'
+      - name: Fetch the published release without credentials
         run: |
           set -euo pipefail
-          apk=delivery/gow3-android-port-0.52.apk
-          echo '5b6154f78077f6907542ad94437f4cfee8c6e70aea3df08e5bfa18ee37743622  delivery/gow3-android-port-0.52.apk' | sha256sum -c -
-          (cd delivery && sha256sum -c SHA256SUMS)
           bt="$ANDROID_HOME/build-tools/36.0.0"
-          if ! test -x "$bt/apksigner"; then
-            bt="$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)")"
-          fi
-          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee /tmp/certs
+          echo "BT=$bt" >> "$GITHUB_ENV"
+          curl -fsSL --retry 4 --max-time 240 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.51/gow3-android-port-0.51.apk' -o /tmp/prev.apk
+          echo '99021f315fc0b6e8aca043f9ff9fd370fa87165ccc3d841adf1e89d655b27c28  /tmp/prev.apk' | sha256sum -c -
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 30 --print-certs /tmp/prev.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574'
+          curl -LsS --max-time 30 -D /tmp/feedheaders -H 'Accept: application/vnd.github+json' -H 'User-Agent: gow3-android-port' -H 'Accept-Encoding: identity' 'https://api.github.com/repos/Zbes/gow3_android_daedalus_fork/releases/latest' -o /tmp/feed
+          grep -iE '^(HTTP/|x-ratelimit-remaining:)' /tmp/feedheaders
+          jq '{tag_name,asset:.assets[0].name,digest:.assets[0].digest}' /tmp/feed
+          mkdir delivery
+          cd delivery
+          echo '5b6154f78077f6907542ad94437f4cfee8c6e70aea3df08e5bfa18ee37743622  gow3-android-port-0.52.apk' > SHA256SUMS
+          curl -fsSL --retry 3 --retry-all-errors 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.52/gow3-android-port-0.52.apk' -o gow3-android-port-0.52.apk
+          sha256sum -c SHA256SUMS
+          "$bt/apksigner" verify --verbose --print-certs gow3-android-port-0.52.apk | tee /tmp/certs
           grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574' /tmp/certs
-          "$bt/aapt" dump badging "$apk" > /tmp/id
-          grep -F "package: name='com.gow3.android.port' versionCode='52' versionName='0.52'" /tmp/id
-      - name: Publish exactly one new APK without changing an existing release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: Zbes/gow3_android_daedalus_fork
+      - name: Exercise the actual signed release on Android 14
         run: |
           set -euo pipefail
-          base="repos/$GH_REPO"
-          test "$(gh api "$base/git/ref/heads/android-port-0.52" --jq .object.sha)" = 'fee550a41a5637f2017a5829067b22cd2d84b80c'
-          test "$(gh api "$base/actions/runs/51895288239" --jq .conclusion)" = success
-          test "$(gh api "$base/releases/latest" --jq .tag_name)" = 0.51
-          if gh release view 0.52 >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
-          gh api "$base/tags?per_page=100" | jq -e 'all(.[]; .name != "0.52")'
-          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          ## 0.52 · 자동 일시정지와 성능 HUD
-
-          **[0.52 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.52/gow3-android-port-0.52.apk)** · [설정 가이드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.52#readme) · [FSR 4.1 Lite에 필요한 두 파일](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.52/docs/FSR41-LITE.md)
-
-          0.51과 같은 서명입니다. **정보 → 업데이트 확인**을 이용하거나 기존 앱 위에 설치하세요.
-
-          - **자동 일시정지**가 화면을 끄거나 홈으로 나갈 때 게임 진행을 멈춥니다. 잠금을 풀고 게임 화면으로 돌아오면 이어서 진행합니다. 알림창처럼 잠깐 포커스만 바뀌는 경우에는 계속 실행합니다.
-          - **성능 HUD**가 게임의 CPU 점유율과 원본 프레임당 CPU 시간을 함께 표시합니다. INPUT 항목은 삭제하고 나머지 표시 설정은 유지합니다.
-          - **홈 → 화면**에서 `SM8750P`, `QTI SM8750P`와 Lenovo TB322FC의 추가 펌웨어 표기를 인식합니다. FSR 4.1 Lite 파일을 가져온 뒤 실제 NPU 사용 여부는 별도로 확인합니다.
-          - **게임 중 왼쪽 메뉴**에서 화면에 보이는 행과 터치 좌표가 어긋날 때 위치를 보정합니다. 스크롤과 드래그에도 같은 기준을 적용합니다.
-          - 0.51의 Sync2 렌더러와 프레임 생성 방식을 유지합니다.
-
-          `CPU 25% · Σ33.3 ms`에서 Σ는 원본 프레임 한 장에 쓴 모든 게임 스레드의 CPU 시간을 합산한 평균입니다. 여러 코어가 함께 일하므로 60 FPS에서도 16.7 ms를 넘을 수 있습니다. 프레임 생성 중에는 엔진이 측정한 원본 FPS로 추정합니다.
-
-          자동 일시정지는 진행 상황을 저장하지 않습니다. 오래 자리를 비우기 전에는 게임을 저장하세요. Android 14 가상 기기에서 0.51 업데이트 설치를 검증했습니다. 게임 파일, Lossless.dll, Lite 모델과 QNN 런타임은 포함하지 않습니다.
-
-          ## English · Auto-pause and performance HUD
-
-          [Download the 0.52 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.52/gow3-android-port-0.52.apk) · [English guide](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.52/README.en.md) · [FSR 4.1 Lite setup](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.52/docs/FSR41-LITE.md#english)
-
-          - **Auto-pause** suspends the game when you turn off the screen or go Home. It resumes once you return to the unlocked game screen. A brief change in focus leaves the game running.
-          - The **performance HUD** shows game CPU usage and total CPU time per source frame. The INPUT field has been removed. Other HUD selections carry over.
-          - **Home → Video** recognises additional chipset strings such as `SM8750P` and `QTI SM8750P` and Lenovo TB322FC build IDs. FSR 4.1 Lite still checks the files and NPU runtime separately.
-          - The **in-game side menu** corrects vertical touch offsets for taps and drags, including after scrolling.
-          - The Sync2 renderer and frame generation are unchanged from 0.51.
-
-          Σ sums CPU time across game threads and averages it per source frame. Parallel work can exceed 16.7 ms at 60 FPS. With frame generation, this estimate uses the engine’s measured source rate.
-
-          Save before long breaks. Android may reclaim a suspended process. We verified the same-signer update from 0.51 on an Android 14 emulator. Game files, Lossless.dll, the Lite model and QNN runtime are separate.
-
-          APK SHA-256  `5b6154f78077f6907542ad94437f4cfee8c6e70aea3df08e5bfa18ee37743622`
-          
-          Signing certificate SHA-256  `3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574`
-          NOTES
-          gh release create 0.52 delivery/gow3-android-port-0.52.apk --target fee550a41a5637f2017a5829067b22cd2d84b80c --title 'God of War III - Android 0.52' --notes-file "$RUNNER_TEMP/notes.md" --latest
-          gh release view 0.52 --json tagName,url,isDraft,isPrerelease
-      - name: Verify the public update feed and full anonymous APK download
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          endpoint='https://api.github.com/repos/Zbes/gow3_android_daedalus_fork/releases/latest'
-          url='https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.52/gow3-android-port-0.52.apk'
-          ok=false
-          for n in {1..12}; do
-            if gh api "$endpoint" > /tmp/latest.json && jq -e --arg url "$url" --arg hash 'sha256:5b6154f78077f6907542ad94437f4cfee8c6e70aea3df08e5bfa18ee37743622' '.tag_name=="0.52" and (.prerelease|not) and (.draft|not) and (.assets|length==1) and .assets[0].browser_download_url==$url and .assets[0].digest==$hash and .assets[0].state=="uploaded"' /tmp/latest.json; then ok=true; break; fi
-            sleep 5
+          (cd delivery && sha256sum -c SHA256SUMS)
+          mkdir -p /tmp/device-check /tmp/device-build
+          javac --release 11 -d /tmp/device-build tests/release/DeviceCheck.java
+          "$BT/d8" --min-api 30 --lib "$ANDROID_HOME/platforms/android-36/android.jar" --output /tmp/device-check /tmp/device-build/ro/cobrabm/fexdroid/DeviceCheck.class
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          test -c /dev/kvm
+          if ! test -w /dev/kvm; then sudo -n setfacl -m "u:$USER:rw" /dev/kvm; fi
+          image="system-images;android-34;google_apis;x86_64"
+          sdkmanager --install "emulator" "platform-tools" "$image" > /tmp/avd-install.log
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --name test --package "$image" --device pixel_6
+          avdmanager list avd
+          if ! test -s "$ANDROID_AVD_HOME/test.ini"; then
+            ini=$(find "$HOME" "$RUNNER_TEMP" -name test.ini -print -quit)
+            test -s "$ini"
+            export ANDROID_AVD_HOME="$(dirname "$ini")"
+          fi
+          emulator -list-avds
+          # systemd-resolved's host loopback stub can be unreachable in an AVD.
+          dns=()
+          if test -r /run/systemd/resolve/resolv.conf; then
+            resolver=$(awk '$1=="nameserver" && $2 ~ /^[0-9.]+$/ && $2 !~ /^127[.]/ {print $2; exit}' /run/systemd/resolve/resolv.conf)
+            if test -n "$resolver"; then dns=(-dns-server "$resolver"); fi
+          fi
+          "$ANDROID_HOME/emulator/emulator" "${dns[@]}" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -no-metrics -memory 3072 > /tmp/avd.log 2>&1 &
+          trap 'tail -25 /tmp/avd.log; adb emu kill || true' EXIT
+          emupid=$!
+          for i in {1..90}; do
+            kill -0 "$emupid"
+            if adb devices | grep -q '^emulator-'; then break; fi
+            sleep 2
           done
-          test "$ok" = true
-          curl -fLsS --retry 4 --retry-all-errors --max-time 240 "$url" -o /tmp/published.apk
-          echo '5b6154f78077f6907542ad94437f4cfee8c6e70aea3df08e5bfa18ee37743622  /tmp/published.apk' | sha256sum -c -
-          echo 'PASS: Public update metadata and anonymous GitHub APK download match the verified build'
+          timeout 20 adb wait-for-device
+          for i in {1..100}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell date -u
+          adb shell ping -c 1 -W 2 api.github.com | head -n 1 || true
+          python3 -u tests/release/verify_published.py
+
