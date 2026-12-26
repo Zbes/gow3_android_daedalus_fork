@@ -1341,7 +1341,11 @@ public final class GameActivity extends Activity {
         worker.execute(() -> {
             if (destroyed || game!=owner || !resumed || waitingForReturn ||
                     android.os.SystemClock.elapsedRealtime()-now>2000) return;
-            try { perfHud.logSensors(meta,session); } catch (RuntimeException ignored) {}
+            try {
+                String padStats=KishiHaptics.powerTag(GameActivity.this);
+                if (!destroyed && game==owner && resumed && !waitingForReturn)
+                    perfHud.logSensors(meta+padStats,session);
+            } catch (RuntimeException ignored) {}
         });
     }
 

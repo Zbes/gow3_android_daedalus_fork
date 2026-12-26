@@ -24,6 +24,22 @@ import com.gow3.android.R;
  * No changes to the button/stick driver, controller mode or Nexus settings. */
 final class KishiHaptics implements PadRumble.Output {
     private static final int VID=0x1532, PID=0x0724;
+    // Process total, not a motor-energy estimate. Count only nonzero
+    // in-game writes followed by a successful response on this interface.
+    private static final java.util.concurrent.atomic.AtomicLong reports =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    // Called by the background battery sampler only. No serials, USB open,
+    // permission request, polling loop or additional traffic to the pad.
+    static String powerTag(Context context) {
+        String visible="unknown";
+        try {
+            UsbManager manager=context.getSystemService(UsbManager.class);
+            if (manager!=null) visible=findDevice(manager)==null ? "0" : "1";
+        } catch (RuntimeException ignored) {}
+        return " kishiUsb="+visible+" kishiReports="+reports.get();
+    }
+
     private final Context context;
     private final UsbManager usb;
     private final UsbDevice device;
@@ -49,7 +65,10 @@ final class KishiHaptics implements PadRumble.Output {
 
     static UsbDevice find(Context context) {
         UsbManager manager=context.getSystemService(UsbManager.class);
-        if (manager==null) return null;
+        return manager==null ? null : findDevice(manager);
+    }
+
+    private static UsbDevice findDevice(UsbManager manager) {
         for (UsbDevice dev:manager.getDeviceList().values()) {
             if (dev.getVendorId()==VID && dev.getProductId()==PID) return dev;
         }
@@ -151,6 +170,7 @@ final class KishiHaptics implements PadRumble.Output {
             rx.clear();
             transfer(reader,rx);
             missed=0;
+            if (value!=0 && testResult==null) reports.incrementAndGet();
             if (!confirmed && value!=0) {
                 confirmed=true;
                 Log.i("PadRumble","Kishi V3 Pro acknowledged HD Haptics report");

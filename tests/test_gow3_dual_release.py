@@ -25,6 +25,20 @@ class DualRelease(unittest.TestCase):
         self.assertIn('Gow3Present.initialize(this);',game)
         self.assertLess(game.index('Gow3Present.initialize(this);'),game.index('Gow3Present.start(holder'))
         self.assertIn('if (GpuDriverManager.useMaliRuntime(context))',prep)
+    def test_kishi_power_metadata_is_passive(self):
+        source=(FEX/'KishiHaptics.java').read_text()
+        meta=source.split('static String powerTag(Context context) {',1)[1].split('private final Context context;',1)[0]
+        lookup=source.split('private static UsbDevice findDevice(UsbManager manager) {',1)[1].split('return null;',1)[0]
+        for key in ('kishiUsb=', 'kishiReports=', 'findDevice(manager)'):
+            self.assertIn(key,meta)
+        for op in ('requestPermission(', 'openDevice(', 'getSerialNumber(', 'getDeviceName(', 'transfer('):
+            self.assertNotIn(op,meta+lookup)
+        self.assertIn('if (value!=0 && testResult==null) reports.incrementAndGet();',source)
+        self.assertLess(source.index('transfer(reader,rx);'), source.index('reports.incrementAndGet();'))
+        game=(FEX/'GameActivity.java').read_text().split('private void logSensors()',1)[1].split('private void logFrameGeneration()',1)[0]
+        self.assertLess(game.index('sensors.due('), game.index('worker.execute('))
+        self.assertLess(game.index('worker.execute('), game.index('KishiHaptics.powerTag('))
+
     def test_release_and_top_hud(self):
         g=(ROOT/'android-launcher/app/build.gradle.kts').read_text()
         hud=(FEX/'PerfHudOverlay.java').read_text()
