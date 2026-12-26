@@ -47,6 +47,7 @@ expect() {
         if grep -Fq "PASS: $1" "$work/check.log"; then return 0; fi
         sleep 1
     done
+    "$adb" -e shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
     cat "$work/check.log"
     echo "Missing fixture result: $1" >&2
     exit 1

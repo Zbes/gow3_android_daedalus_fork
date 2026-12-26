@@ -60,6 +60,7 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
+          adb shell settings put secure immersive_mode_confirmations confirmed
           adb shell wm size 800x1280
           adb shell wm density 200
           adb shell wm user-rotation lock 1
