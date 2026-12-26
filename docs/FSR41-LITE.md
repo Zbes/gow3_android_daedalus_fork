@@ -4,11 +4,25 @@
 
 ## 한국어
 
-### 0.58 · 실행 문제 확인
+### 0.59 · NPU 대신 SGSR1이 표시될 때
 
-0.57에서 ARM64 컴파일 실패가 표시됐다면 먼저 앱을 업데이트하세요. `android-game.log`에서 `AOT: local ARM64 code ready` 다음에 `PORT_QNN scope=game`과 `PORT_GAME_PID`가 나오는지 확인하세요. 이 순서가 보이면 캐시 검사와 게임 실행 준비를 통과한 것입니다. NPU 연산 결과 사용 여부는 아래 표에서 확인할 수 있습니다.
+NPU 1.5×는 런처의 **홈 → 화면** 또는 게임 중 **사이드메뉴 → 그래픽 설정**에서 선택합니다. 저장 후 설정을 적용하고 게임을 다시 시작하세요. 먼저 프레임 생성을 끄고 시험하세요. NPU를 선택하면 720p로 맞춰지며, 다른 해상도를 선택하면 GSR 1로 전환됩니다.
 
-다시 종료되면 **설정 → 로그 내보내기**를 이용하세요. `logs/last-game-exit.log`에는 최근 비정상 종료 직전 최대 64줄과 ARM64 실행 준비 중 발생한 링커 오류가 남습니다. 정상적으로 다시 시작해도 이 기록은 유지됩니다.
+| 전체 HUD | 축약 HUD | 의미 |
+| --- | --- | --- |
+| `NPU 1.5×` | `N15` | NPU에서 계산한 결과를 실제 화면에 사용 |
+| `SGSR1` | `G1` | 해당 프레임은 GSR 1 사용. 초기 준비 중에도 표시될 수 있음 |
+| `SGSR1 · RPC!` | `G1` | FastRPC 라이브러리를 불러오지 못해 초기화 실패 |
+| `SGSR1 · NPU!` | `G1` | 그 밖의 NPU 준비 또는 처리 실패, 연속 지연 등. 사이드메뉴의 설명과 로그에서 구분 |
+
+**설정 → 로그 내보내기**로 받은 `logs/android-game.log`를 순서대로 확인하세요.
+
+1. `PORT_SCALER requested=npu15`는 선택한 설정입니다. `PORT_OUTPUT scaler=fsr41`은 두 필터가 공유하는 초기 설정입니다.
+2. `AOT: local ARM64 code ready` 뒤 `PORT_QNN scope=game rpc_order=system_first`가 있으면 게임 프로세스의 라이브러리 순서가 적용됐습니다. `unavailable`은 파일을 읽지 못한 경우, `probe_failed`는 해당 경로에서 셸 실행 검사에 실패한 경우입니다.
+3. `PORT_QNN public_cdsprpc=loaded`와 `v79_stub=1`은 통신 라이브러리와 V79 모듈 로딩을 뜻합니다. 0.58에서 확인한 오류는 `public_cdsprpc=unavailable`, `v79_stub=0`, `PORT_SR failed qnn_dev_0x36b1` 순이었습니다.
+4. `PORT_VIDEO 1280x720 1920x1080 npu15`가 나오는지 확인하세요. `sgsr1`만 나온다면 같은 실행의 ZIP을 보관하세요.
+
+게임이 종료되면 `logs/last-game-exit.log`에 마지막 비정상 종료 직전 최대 64줄과 ARM64 실행 준비 중 발생한 링커 오류가 남습니다.
 
 ### 0.57 · NPU 1.5× 공간 필터
 
@@ -74,11 +88,13 @@
 
 ## English
 
-### 0.58 · Checking startup
+### 0.59 · When the HUD says SGSR1
 
-If 0.57 reported an ARM64 compilation failure, update in place. In `android-game.log`, look for `AOT: local ARM64 code ready` followed by `PORT_QNN scope=game` and `PORT_GAME_PID`. This sequence confirms the handoff after cache validation. Check the per-frame markers below for actual HTP use.
+Select NPU 1.5× from **Home → Video** or **In-game menu → Graphics settings**, apply and restart with frame generation off. This selects Auto and 720p. Changing to another resolution switches to GSR 1.
 
-If startup fails again, export logs from Settings. The last 64 lines of the latest unexpected exit and any detected ARM64 tool linker failure are preserved in `logs/last-game-exit.log` across successful launches.
+In the full HUD, `SGSR1` means GSR 1 drew the frame. `RPC!` indicates a FastRPC loading failure and `NPU!` flags another NPU initialization or processing issue, including repeated late results. Check the side menu for the reason. The compact HUD shows `G1` for GSR 1 and `N15` for an actual NPU result.
+
+In `logs/android-game.log`, look for `PORT_SCALER requested=npu15`, then `PORT_QNN scope=game rpc_order=system_first` after the last cache check. `unavailable` means the vendor library was unreadable. `probe_failed` means the startup check failed. `PORT_QNN public_cdsprpc=loaded` and `v79_stub=1` indicate loaded libraries. Confirm actual output with `PORT_VIDEO` below. If the game exits unexpectedly, export logs from Settings and include `logs/last-game-exit.log`.
 
 ### 0.57 · NPU 1.5× spatial filter
 
@@ -106,7 +122,7 @@ After a stall, use **Settings → Export logs**. In `presentation-events.log`, c
 
 ### Build and provenance
 
-- The [build workflow](https://github.com/Zbes/gow3_android_daedalus_fork/blob/8f472bc7f74abd72733eaaceed0bb44d21c104a0/.github/workflows/lsfg4-arm64.yml) documents the complete commands. The release includes the adapter, 12 shaders, weights, two graph packs, the verified 720p layout changes and the [required notices and sources](FSR41-CREDITS.md). QNN remains external. The pinned Asterwake release is only a build input.
+- The [build workflow](https://github.com/Zbes/gow3_android_daedalus_fork/blob/b4a2003610357675e8e2537c8b3c64fad5b1b94f/.github/workflows/lsfg4-arm64.yml) documents the complete commands. The release includes the adapter, 12 shaders, weights, two graph packs, the verified 720p layout changes and the [required notices and sources](FSR41-CREDITS.md). QNN remains external. The pinned Asterwake release is only a build input.
 - Set `GOW3_BUILD_LITE=1` for both the renderer and packaging stages. Set `GOW3_LITE_SOURCE` to the pinned Asterwake checkout. [prepare_lite_sources.py](../tools/android/bionic/prepare_lite_sources.py) reads Git objects at `d9d6cf756fc3d62716ab88863042a1b804214421` and removes the bounded 12 ms result wait while retaining slot validation. See the [GPL source and license](https://github.com/Link-248/asterwake/tree/d9d6cf756fc3d62716ab88863042a1b804214421/dm/gfx/vk_android/fsr4npu).
 - [stage_lite.py](../tools/android/bionic/stage_lite.py) verifies the model archive and Qualcomm QNN 2.52.0 AAR before selecting the allowed files. The pinned generator creates the matching 720p shaders and graphs. Both tiers and the V79 stub and skeleton must pass verification. The project uses direct in-process QNN. It does not install a companion, provision DSP access or change device permissions.
 - Use only inputs you are permitted to use. Review the [upstream notices](https://github.com/Link-248/asterwake/blob/d9d6cf756fc3d62716ab88863042a1b804214421/android/NOTICE.md) and Qualcomm terms separately. Keep generated asset data, archives, device caches, game content and signing material out of Git.
