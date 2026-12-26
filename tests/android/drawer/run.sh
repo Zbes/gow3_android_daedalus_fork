@@ -52,6 +52,8 @@ expect() {
         sleep 1
     done
     "$adb" -e shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
+    "$adb" -e logcat -d -b events | grep -E 'wm_(relaunch|create_activity|resume|restart|new_intent|stop_activity|finish|pause)|configuration_changed' | tail -50 || true
+    "$adb" -e shell dumpsys activity services "$app" | head -60 || true
     cat "$work/check.log"
     echo "Missing fixture result: $1" >&2
     exit 1
