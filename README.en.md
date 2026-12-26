@@ -4,7 +4,7 @@
 
 An unofficial Android port of **God of War III Remastered** with support for the Korean edition (`CUSA01741`). The app compiles the game code to ARM64 on your device and runs it with Bionic and Vulkan.
 
-**[Download the 0.54 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.54/gow3-android-port-0.54.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.54) · [0.54 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.54)
+**[Download the 0.56 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.56/gow3-android-port-0.56.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.56) · [0.56 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.56)
 
 Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
@@ -12,22 +12,27 @@ Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
 Provide your own game files. LSFG requires your own `Lossless.dll`. ZeroFG works without it.
 
-## New in 0.54
+## New in 0.56
 
-- **FSR 4.1 Lite** uses the GPU if NPU setup fails. Keep your existing QNN installation. In the performance HUD, `F4H` or `HTP` means the frame used an NPU result. `F4G` or `Lite GPU` means the GPU processed the frame. This can increase frame time and power use.
-- **After going Home or turning off the screen**, press **A** on the controller or tap **×** on screen to resume. The game ignores the confirmation press.
-- **Settings → Export logs** includes NPU setup and GPU fallback details. After resuming, `presentation-events.log` records the pause duration (`pausedMs`) and estimated time in deep sleep (`deepSleepEstimateMs`) in milliseconds.
+Install the update over 0.54 to keep your games and settings. Leave the installed app in place.
+
+- **Video settings** — Select the filter, press **Apply** and restart the game. Home shows the saved setting. The HUD shows the active filter, including `G1` for Snapdragon GSR 1 and `G2` for GSR2 at the original resolution.
+- **FSR 4.1 Lite** — If NPU processing is unavailable, the app now switches to GSR 1 by default. Turn off **Save power if NPU is unavailable** to keep the GPU fallback. `F4H` means the frame used an NPU result and `F4G` means GPU processing. Keep your existing QNN installation.
+- **Resume Game** — Tap Resume or press the bottom face button. When a controller is connected, the button shows A or the PlayStation × symbol.
+- **Rendering** — The renderer avoids redundant work when copying matching frames, waiting for small texture readbacks and saving Vulkan caches. MSAA preferences and frame generation resolution stay unchanged.
+
+[Changes from upstream, resume screenshots and test guide in Korean](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.56/docs/ANDROID-PORT-CHANGES.md)
 
 ### Set up FSR 4.1 Lite
 
 1. Choose **Home → Video → Download Qualcomm QNN** and keep the panel open until installation finishes. For offline setup, choose **Import QNN file (.aar)** and select QNN 2.52.0.
-2. Set the renderer to **Auto**, choose 540p, 720p or 900p, select **FSR 4.1 Lite**, save and restart the game.
+2. Set the renderer to **Auto**, choose 540p, 720p or 900p, select **FSR 4.1 Lite**, press **Apply** and restart the game.
 3. Check the HUD with frame generation off. Then switch to 2× and compare frame time and image quality in the same scene.
 
 ## Frame generation and video settings
 
 - Select **Home → Graphics → ZeroFG 1.3** to generate frames without a DLL. This requires Auto with Sync2 active. Toggle **ZeroPacer** to adjust frame pacing. Start with 60 FPS and 2×. Actual output depends on the source rate and display.
-- **Home → Video → FSR 4.1 Lite** is an experimental upscaler for Snapdragon 8 Elite (SM8750) on Android 13 or later. See the [QNN setup instructions](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.54/docs/FSR41-LITE.md#english). Use Lite with ZeroFG or LSFG at 2×. At 3× and 4×, Lite pauses.
+- **Home → Video → FSR 4.1 Lite** is an experimental upscaler for Snapdragon 8 Elite (SM8750) on Android 13 or later. See the [QNN setup instructions](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.56/docs/FSR41-LITE.md#english). Use Lite with ZeroFG or LSFG at 2×. At 3× and 4×, Lite pauses.
 - Under **Settings → Performance HUD** or the in-game HUD menu, select FPS, the graph, CPU, GPU, RAM, battery temperature or power individually. Keep just **FPS and BAT TEMP** for a compact display.
 - Identifiable save slots show their embedded local date and time to the second. Ambiguous entries retain the original label. New ZIP backups preserve file modification times.
 
@@ -76,7 +81,7 @@ Auto-pause holds the current session in memory. Save before a long break because
 2. Choose compatible effects individually. All seven optional effects start off for CUSA01741. Existing settings for other editions remain separate.
 3. Restart the game. Use **Home → Game files → Compile ARM64** if prompted. The patch list distinguishes pending changes from effects applied on the last launch.
 
-Each switch can disable SSAO, motion blur, depth of field, bloom, soft particles or dynamic shadows, or request MSAA 1x for supported scene passes. Turning a disable switch on reduces that effect. The texture corruption fix has its own setting. Compatibility depends on the installed executable. Recheck after changing Korean game revisions. Other editions retain their existing settings and selection behavior.
+Each switch can disable SSAO, motion blur, depth of field, bloom, soft particles or dynamic shadows, or request MSAA 1x for supported scene passes. Leaving MSAA 1x off preserves the game's sample count. Turning a disable switch on reduces that effect. The texture corruption fix has its own setting. Compatibility depends on the installed executable. Recheck after changing Korean game revisions. Other editions retain their existing settings and selection behavior.
 
 ## Graphics and sound
 
@@ -150,6 +155,6 @@ Open these controls under **Auto (recommended)**. VRS defaults to off. The other
 
 ## Project
 
-[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.54/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
+[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.56/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
 
 This independent project is unaffiliated with Sony Interactive Entertainment and Santa Monica Studio. Third-party components retain their respective licenses.
