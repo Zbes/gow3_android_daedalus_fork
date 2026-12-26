@@ -1,0 +1,100 @@
+name: Publish verified Android Port 0.54
+on:
+  push:
+    branches: [verify-port-0.54]
+    paths: ['.github/workflows/verify-android-port.yml']
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'Zbes/gow3_android_daedalus_fork' && github.actor == 'Zbes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-port-0.54
+          github-token: ${{ github.token }}
+          run-id: 51901660670
+          path: delivery
+      - name: Verify the approved Android 0.54 binary and pinned signing identity
+        run: |
+          set -euo pipefail
+          apk=delivery/gow3-android-port-0.54.apk
+          echo '7dc34d577b3749299b87d6c5cbd648d7a1d6e129bff4739d917ed33e5b45dd43  delivery/gow3-android-port-0.54.apk' | sha256sum -c -
+          (cd delivery && sha256sum -c SHA256SUMS)
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          if ! test -x "$bt/apksigner"; then
+            bt="$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)")"
+          fi
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee /tmp/certs
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574' /tmp/certs
+          "$bt/aapt" dump badging "$apk" > /tmp/id
+          grep -F "package: name='com.gow3.android.port' versionCode='54' versionName='0.54'" /tmp/id
+      - name: Publish exactly one new APK without changing an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Zbes/gow3_android_daedalus_fork
+        run: |
+          set -euo pipefail
+          base="repos/$GH_REPO"
+          test "$(gh api "$base/git/ref/heads/android-port-0.54" --jq .object.sha)" = '5fca7496434d45a3eb9fdc3f50bc92c63217a15a'
+          test "$(gh api "$base/actions/runs/51901660670" --jq .conclusion)" = success
+          test "$(gh api "$base/actions/runs/51901660670" --jq .head_sha)" = '16c909d013eb412c5093b6edd5eab231c32d6404'
+          test "$(gh api "$base/actions/artifacts/17893939096" --jq .digest)" = 'sha256:3a41aade1abc61d2cbb51b2adb509b23905d1e83161df124ec9669227f03ff04'
+          test "$(gh api "$base/releases/latest" --jq .tag_name)" = 0.53
+          if gh release view 0.54 >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
+          gh api "$base/tags?per_page=100" | jq -e 'all(.[]; .name != "0.54")'
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## 0.54 · FSR 4.1 Lite GPU 지원과 게임 재개
+
+          **[0.54 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.54/gow3-android-port-0.54.apk)** · [설정 가이드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.54#readme) · [FSR 4.1 Lite 확인 방법](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.54/docs/FSR41-LITE.md)
+
+          0.53과 같은 서명입니다. **정보 → 업데이트 확인 → 다운로드 및 설치**를 선택하거나 기존 앱 위에 설치하세요. 이미 QNN을 설치했다면 그대로 사용하세요.
+
+          - **FSR 4.1 Lite**에서 QNN의 V79 라이브러리를 불러오는 순서를 조정했습니다. NPU 초기화에 실패하거나 연속 120회 동안 완료된 NPU 결과를 쓰지 못하면 GPU로 처리합니다. GPU를 사용하면 프레임 시간이 길어지고 전력 소모가 늘 수 있습니다.
+          - **성능 HUD**에서 `F4H` 또는 `HTP`는 NPU 결과를 사용했다는 뜻입니다. `F4G` 또는 `Lite GPU`는 GPU에서 처리했다는 뜻입니다. `F4–`는 비활성 상태입니다. **설정 → 로그 내보내기**에서 `PORT_QNN`과 `PORT_LITE_FALLBACK`으로 초기화 결과와 전환 사유를 확인할 수 있습니다.
+          - **홈으로 나가거나 화면을 끈 뒤** 게임으로 돌아오면 패드의 **A**를 누르거나 화면의 **×**를 터치해 이어서 플레이하세요. 재개 입력은 게임에 전달되지 않습니다. 오래 자리를 비울 때는 먼저 저장하세요.
+
+          **검증 범위** · Android 14 가상 기기에서 0.53 업데이트 설치를 확인했고, 소프트웨어 Vulkan에서 Lite GPU의 720p → 1080p 출력을 확인했습니다. Y700 4세대의 NPU 동작은 실기기 확인이 필요합니다. 0.53에서 한 차례 관찰된 약 10초의 GPU 읽기 대기는 해결 여부가 확인되지 않았습니다.
+
+          게임 파일, Qualcomm QNN 런타임과 Lossless.dll은 포함하지 않습니다. [기여자와 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.54/docs/ANDROID-CREDITS.md)
+
+          ## English · FSR 4.1 Lite GPU support and manual resume
+
+          [Download the 0.54 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.54/gow3-android-port-0.54.apk) · [English guide](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.54/README.en.md) · [Lite setup and diagnostics](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.54/docs/FSR41-LITE.md#english)
+
+          Use **About → Check for updates → Download and install** or install over 0.53. Both versions use the same signing certificate. Keep your existing QNN installation.
+
+          - **FSR 4.1 Lite** now loads the V79 libraries earlier. It uses the GPU if NPU setup fails or if 120 consecutive Lite outputs use no completed NPU result. GPU processing can increase frame time and power use.
+          - The **performance HUD** shows `F4H` or `HTP` for a consumed NPU result, `F4G` or `Lite GPU` for GPU processing and `F4–` when inactive. Export logs to check `PORT_QNN` and `PORT_LITE_FALLBACK`.
+          - **After going Home or turning off the screen**, press **A** on the controller or tap **×** on screen to resume. The confirmation press stays out of the game. Save before long breaks.
+
+          We verified the upgrade from 0.53 on an Android 14 emulator and tested Lite GPU scaling from 720p to 1080p on software Vulkan. NPU results on the Y700 Gen 4 still need device testing. A single roughly ten-second GPU readback stall observed in 0.53 remains under investigation.
+
+          Game files, Qualcomm QNN and Lossless.dll are separate. [Credits and sources](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.54/docs/ANDROID-CREDITS.md)
+
+          APK SHA-256  `7dc34d577b3749299b87d6c5cbd648d7a1d6e129bff4739d917ed33e5b45dd43`
+
+          Signing certificate SHA-256  `3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574`
+          NOTES
+          gh release create 0.54 delivery/gow3-android-port-0.54.apk --target 5fca7496434d45a3eb9fdc3f50bc92c63217a15a --title 'God of War III - Android 0.54' --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release view 0.54 --json tagName,url,isDraft,isPrerelease
+      - name: Verify the public update feed and full anonymous APK download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          endpoint='https://api.github.com/repos/Zbes/gow3_android_daedalus_fork/releases/latest'
+          url='https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.54/gow3-android-port-0.54.apk'
+          ok=false
+          for n in {1..12}; do
+            if gh api "$endpoint" > /tmp/latest.json && jq -e --arg url "$url" --arg hash 'sha256:7dc34d577b3749299b87d6c5cbd648d7a1d6e129bff4739d917ed33e5b45dd43' '.tag_name=="0.54" and (.prerelease|not) and (.draft|not) and (.assets|length==1) and .assets[0].browser_download_url==$url and .assets[0].digest==$hash and .assets[0].state=="uploaded"' /tmp/latest.json; then ok=true; break; fi
+            sleep 5
+          done
+          test "$ok" = true
+          curl -fLsS --retry 4 --retry-all-errors --max-time 240 "$url" -o /tmp/published.apk
+          echo '7dc34d577b3749299b87d6c5cbd648d7a1d6e129bff4739d917ed33e5b45dd43  /tmp/published.apk' | sha256sum -c -
+          echo 'PASS: Public update metadata and anonymous GitHub APK download match the verified build'
