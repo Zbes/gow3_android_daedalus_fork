@@ -1,0 +1,100 @@
+name: Publish verified Android Port 0.50
+on:
+  push:
+    branches: [verify-port-0.50]
+    paths: ['.github/workflows/verify-android-port.yml']
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'Zbes/gow3_android_daedalus_fork' && github.actor == 'Zbes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-port-0.50
+          github-token: ${{ github.token }}
+          run-id: 51885008975
+          path: delivery
+      - name: Verify the approved Android 0.50 binary and pinned signing identity
+        run: |
+          set -euo pipefail
+          apk=delivery/gow3-android-port-0.50.apk
+          echo 'd940a6c8e4a89c541d0a2023a23fea0be66e320f83a1429662ead01a86433337  delivery/gow3-android-port-0.50.apk' | sha256sum -c -
+          (cd delivery && sha256sum -c SHA256SUMS)
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          if ! test -x "$bt/apksigner"; then
+            bt="$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)")"
+          fi
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee /tmp/certs
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574' /tmp/certs
+          "$bt/aapt" dump badging "$apk" > /tmp/id
+          grep -F "package: name='com.gow3.android.port' versionCode='50' versionName='0.50'" /tmp/id
+      - name: Publish exactly one new APK without changing an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Zbes/gow3_android_daedalus_fork
+        run: |
+          set -euo pipefail
+          base="repos/$GH_REPO"
+          test "$(gh api "$base/git/ref/heads/android-port-0.50" --jq .object.sha)" = '9340612dbea9d211ee7eee239c1cd8bfd8329ec0'
+          test "$(gh api "$base/actions/runs/51885008975" --jq .conclusion)" = success
+          test "$(gh api "$base/releases/latest" --jq .tag_name)" = 0.46
+          if gh release view 0.50 >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
+          gh api "$base/tags?per_page=100" | jq -e 'all(.[]; .name != "0.50")'
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## 0.50 · ZeroFG, FSR 4.1 Lite와 HUD 항목 선택
+          
+          **[0.50 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.50/gow3-android-port-0.50.apk)** · [설정 가이드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.50#readme)
+          
+          0.46과 같은 서명입니다. **정보 → 업데이트 확인**을 이용하거나 APK를 기존 앱 위에 설치하세요.
+          
+          ### 프레임 생성과 업스케일링
+          
+          - **홈 → 그래픽 → ZeroFG 1.3**을 선택하면 별도의 DLL 없이 Vulkan에서 중간 프레임을 생성할 수 있습니다. 자동 렌더러에서 Sync2가 활성화되어야 합니다. 출력 간격은 **ZeroPacer**로 조절하세요.
+          - **60 FPS × 2배**로 시작하는 것을 권장합니다. 원본이 초당 60프레임일 때 목표 출력은 120 FPS입니다. 실제 출력은 기기 성능과 주사율에 따라 달라집니다. HUD에서 원본·생성·출력을 확인하세요. 예를 들어 `40+40→80`은 앱이 원본 40장과 생성한 40장을 초당 출력했다는 뜻입니다. 화면에 실제로 표시된 횟수는 다를 수 있습니다. 원본이 크게 줄어들면 프레임 생성을 끄고 같은 장면에서 비교해 보세요.
+          - **홈 → 화면 → FSR 4.1 Lite 파일 가져오기**로 Snapdragon 8 Elite(SM8750)용 NPU 업스케일링을 준비할 수 있습니다. Android 13 이상과 호환 펌웨어가 필요한 실험 기능입니다. [필요한 파일 두 개와 적용 방법](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.50/docs/FSR41-LITE.md)
+          - Lite는 540p를 720p로, 720p와 900p를 1080p로 확대합니다. ZeroFG 또는 LSFG 2배와 함께 사용할 수 있습니다. 3배와 4배에서는 Lite를 일시 중지합니다. 업스케일러 변경은 게임을 다시 시작하면 적용됩니다.
+          
+          ### HUD와 세이브
+          
+          - 설정 또는 게임 중 왼쪽 메뉴에서 **FPS, 그래프, CPU, GPU, RAM, BAT TEMP, PWR**을 개별로 선택하세요. 선택한 항목만 한 줄에 표시됩니다.
+          - 식별할 수 있는 세이브 슬롯은 내부에 기록된 저장 시각을 초까지 표시합니다. 새 ZIP 백업은 파일 수정 시각도 보존합니다.
+          
+          **프로젝트 실기 테스트 기기** · Lenovo Legion Y700 Gen 4 (Snapdragon 8 Elite · Adreno 830)
+          
+          0.46 → 0.50 업데이트 설치는 Android 14 가상 기기에서 확인했습니다. 게임 파일, Lossless.dll, Lite 모델과 QNN 런타임은 포함하지 않습니다.
+          
+          ## English
+          
+          Install over 0.46 using **About → Check for updates** or the APK above. The signing certificate is unchanged.
+          
+          - **Home → Graphics → ZeroFG 1.3** adds Vulkan frame generation without a DLL. Use Auto with Sync2. Toggle ZeroPacer for frame pacing. Start at 60 FPS and 2×. Output depends on source FPS, device performance and refresh rate. `40+40→80` counts 40 original and 40 generated frames handed off per second. The panel may show fewer. Compare with generation off if source FPS drops.
+          - **Home → Video** adds experimental FSR 4.1 Lite on compatible Android 13+ SM8750 devices. [Import the two required files](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.50/docs/FSR41-LITE.md#english), verify the resolution patch and restart the game. Lite scales 540p to 720p and 720p or 900p to 1080p. It supports ZeroFG or LSFG at 2× and pauses at 3× or 4×.
+          - Choose each HUD metric and the FPS graph in Settings or the in-game menu. Identifiable save slots show their recorded timestamp to the second. New ZIP backups preserve file modification times.
+          
+          The update from 0.46 was tested on an Android 14 emulator. Game files, Lossless.dll, the Lite model and the QNN runtime are separate.
+
+          APK SHA-256  `d940a6c8e4a89c541d0a2023a23fea0be66e320f83a1429662ead01a86433337`
+          
+          Signing certificate SHA-256  `3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574`
+          NOTES
+          gh release create 0.50 delivery/gow3-android-port-0.50.apk --target 9340612dbea9d211ee7eee239c1cd8bfd8329ec0 --title 'God of War III - Android 0.50' --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release view 0.50 --json tagName,url,isDraft,isPrerelease
+      - name: Verify the public update feed and full anonymous APK download
+        run: |
+          set -euo pipefail
+          endpoint='https://api.github.com/repos/Zbes/gow3_android_daedalus_fork/releases/latest'
+          url='https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.50/gow3-android-port-0.50.apk'
+          ok=false
+          for n in {1..12}; do
+            if curl -fLsS --retry 2 "$endpoint" -o /tmp/latest.json && jq -e --arg url "$url" --arg hash 'sha256:d940a6c8e4a89c541d0a2023a23fea0be66e320f83a1429662ead01a86433337' '.tag_name=="0.50" and (.prerelease|not) and (.draft|not) and (.assets|length==1) and .assets[0].browser_download_url==$url and .assets[0].digest==$hash and .assets[0].state=="uploaded"' /tmp/latest.json; then ok=true; break; fi
+            sleep 5
+          done
+          test "$ok" = true
+          curl -fLsS --retry 4 --retry-all-errors --max-time 240 "$url" -o /tmp/published.apk
+          echo 'd940a6c8e4a89c541d0a2023a23fea0be66e320f83a1429662ead01a86433337  /tmp/published.apk' | sha256sum -c -
+          echo 'PASS: Public update metadata and anonymous GitHub APK download match the verified build'
