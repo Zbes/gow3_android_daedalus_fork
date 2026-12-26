@@ -27,7 +27,7 @@ bool disabled = false;
 bool Disabled(std::uint64_t) { return disabled; }
 }
 struct Info {
-    int pixel_format = 1, pitch = 1920, tile_mode = 1, type = 1;
+    int pixel_format = 1, pitch = 1920, tile_mode = 1, type = 1, guest_samples = 1;
     struct { int width = 1920, height = 1080, depth = 1; } size;
     struct { int levels = 1, layers = 1; } resources;
     struct { bool is_block = false, is_depth = false; } props;
@@ -67,6 +67,7 @@ int main() {
         change(a, b);
         assert(!reuse(a, b));
     };
+    reject([](auto& a, auto&) { a.guest_samples = 4; });
     reject([](auto& a, auto&) { a.pitch++; });
     reject([](auto& a, auto&) { a.tile_mode++; });
     reject([](auto& a, auto&) { a.type++; });
