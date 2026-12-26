@@ -4,7 +4,7 @@
 
 한국판 `CUSA01741`을 지원하는 **God of War III Remastered**의 비공식 Android 포트입니다. 기기에서 게임 코드를 ARM64로 미리 컴파일하고, Android의 Bionic과 Vulkan으로 실행합니다.
 
-**[0.51 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.51/gow3-android-port-0.51.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.51) · [0.51 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.51)
+**[0.52 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.52/gow3-android-port-0.52.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.52) · [0.52 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.52)
 
 Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
@@ -12,18 +12,18 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
 게임 파일은 APK에 포함되지 않습니다. 본인이 보유한 게임을 준비하세요. LSFG를 사용하려면 별도의 `Lossless.dll`을 준비하세요. ZeroFG에는 DLL이 필요 없습니다.
 
-## 0.51에서 달라진 점
+## 0.52에서 달라진 점
 
-- **성능 HUD**에서 `60→120 Z2× G1`은 원본 60 FPS, 생성 프레임을 포함한 앱 출력 120 FPS, ZeroFG 2배, Snapdragon GSR 1을 뜻합니다. `L`은 LSFG, `F1`은 FSR 1입니다. 패널에 실제로 표시되는 프레임 수는 주사율과 부하에 따라 달라집니다.
-- **설정 → 성능 HUD → INPUT**에서 입력 전달 시간을 켤 수 있습니다. Android 패드·터치 이벤트가 발생한 시점부터 게임이 읽을 입력 상태를 갱신하기까지 측정합니다. 직접 연결한 USB XInput은 앱이 보고서를 받은 시점부터 잽니다. 게임 처리와 화면 출력 시간은 제외합니다. 3초간 상태 변화가 없으면 `—`로 표시합니다.
-- **가변 셰이딩(VRS)**은 기본으로 꺼집니다. 이전에 직접 저장한 선택은 유지합니다. Sync2는 조건에 맞는 작은 텍스처를 GPU에서 다시 사용해 메모리 복사를 기다리는 일을 줄입니다.
-- **LSFG**는 게임 화면을 표시하는 동안 백그라운드에서 준비합니다. Sync2에서 지원하는 SDR 해상도와 FSR 1 또는 Snapdragon GSR 1을 사용하면 확대 전 해상도로 중간 프레임을 생성합니다. ZeroFG는 기존 처리 순서를 유지합니다.
-- **홈 → 화면**에서 FSR 4.1 Lite를 사용할 수 있는지 확인할 수 있습니다. Lenovo Y700 Gen 4의 모델명(TB322FC)도 인식합니다. 파일 검증과 NPU 실행 여부는 별도로 확인합니다.
+- **자동 일시정지**가 화면을 끄거나 홈으로 나갈 때 게임 진행을 멈춥니다. 잠금을 풀고 게임 화면으로 돌아오면 이어서 진행합니다. 알림창처럼 잠깐 포커스만 바뀌는 경우에는 계속 실행합니다.
+- **성능 HUD**가 게임의 CPU 점유율과 원본 프레임당 CPU 시간을 함께 표시합니다. INPUT 항목은 삭제하고 나머지 표시 설정은 유지합니다.
+- **홈 → 화면**에서 `SM8750P`, `QTI SM8750P`와 Lenovo TB322FC의 추가 펌웨어 표기를 인식합니다. FSR 4.1 Lite 파일을 가져온 뒤 실제 NPU 사용 여부는 별도로 확인합니다.
+- **게임 중 왼쪽 메뉴**에서 화면에 보이는 행과 터치 좌표가 어긋날 때 위치를 보정합니다. 스크롤과 드래그에도 같은 기준을 적용합니다.
+- 0.51의 Sync2 렌더러와 프레임 생성 방식을 유지합니다.
 
 ## 프레임 생성 및 화면 설정
 
 - **홈 → 그래픽 → ZeroFG 1.3**을 선택하면 별도 DLL 없이 Vulkan으로 프레임을 생성합니다. 자동 렌더러가 Sync2로 실행되어야 합니다. **ZeroPacer**로 출력 간격을 조절할 수 있습니다. 처음에는 게임 60 FPS와 2배를 권장합니다. 실제 출력은 원본 프레임 속도와 화면 주사율에 따라 달라집니다.
-- **홈 → 화면 → FSR 4.1 Lite 파일 가져오기**는 Android 13 이상 Snapdragon 8 Elite(SM8750)용 실험 기능입니다. [필요한 두 파일과 설정 방법](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.51/docs/FSR41-LITE.md)을 확인하세요. Lite는 화면 확대에 NPU를 활용하며 ZeroFG 또는 LSFG 2배와 함께 사용할 수 있습니다. 3배와 4배에서는 Lite를 일시 중지합니다.
+- **홈 → 화면 → FSR 4.1 Lite 파일 가져오기**는 Android 13 이상 Snapdragon 8 Elite(SM8750)용 실험 기능입니다. [필요한 두 파일과 설정 방법](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.52/docs/FSR41-LITE.md)을 확인하세요. Lite는 화면 확대에 NPU를 활용하며 ZeroFG 또는 LSFG 2배와 함께 사용할 수 있습니다. 3배와 4배에서는 Lite를 일시 중지합니다.
 - **설정 → 성능 HUD** 또는 게임 중 **빠른 메뉴 → 성능 HUD**에서 FPS, 그래프, CPU, GPU, RAM, 배터리 온도, 소비 전력을 개별로 선택할 수 있습니다. 간단히 보려면 **FPS와 BAT TEMP**만 남기세요.
 - 세이브 목록에서 슬롯을 식별하면 내부에 기록된 시각을 현지 시간으로 초까지 표시합니다. 구분할 수 없는 항목은 기존 표시를 유지합니다. 새 ZIP 백업은 파일 수정 시각도 보존합니다.
 
@@ -55,6 +55,8 @@ Android 입력과 USB 직접 입력은 서로 다른 설정을 사용합니다. 
 유선 패드의 연속 스틱·트리거 입력을 최신 값으로 합칩니다. 버튼을 누르고 떼는 동작과 방향 전환은 순서대로 처리하며, 패드를 분리하면 대기 입력을 지웁니다.
 
 ## 게임 중 조작
+
+자동 일시정지는 실행 중인 게임을 메모리에 유지합니다. Android가 앱을 종료하면 진행 상황이 사라질 수 있으므로 오래 자리를 비울 때는 먼저 저장하세요.
 
 | 기능 | 사용 방법 |
 | --- | --- |
@@ -104,7 +106,7 @@ Android 입력과 USB 직접 입력은 서로 다른 설정을 사용합니다. 
 ## 렌더링과 성능 HUD
 
 - 셰이더 준비 대기열을 4ms 간격으로 확인하고, 시작 주소가 일치하는 텍스처를 찾을 때 첫 페이지만 검색합니다. 일반적인 범위 검색은 기존 방식을 사용합니다.
-- HUD에서 CPU 사용률은 **CPU 25%** 형식으로 표시합니다. 클럭 비율만 확인할 수 있을 때는 **CLK** 표시를 유지합니다.
+- `CPU 25% · Σ33.3 ms`에서 25%는 전체 코어 기준 게임 프로세스 점유율입니다. Σ는 원본 한 프레임에 쓴 모든 게임 스레드의 CPU 시간 합계의 평균입니다. 여러 코어가 동시에 일하므로 60 FPS에서도 16.7 ms를 넘을 수 있습니다. 프레임 생성 중에는 엔진이 측정한 원본 FPS로 추정하며 유효한 표본이 없으면 시간을 생략합니다. `SYS`는 기기 전체 사용률, `CLK`는 클럭 비율입니다.
 
 - **한국판 CUSA01741**에서 **비디오 메모리 영역 확장**을 켜면 설치한 게임에서 텍스처 패치 위치를 검사합니다. 일치하는 위치가 한 곳이고 메모리 검사를 통과하면 게임의 메모리 한도를 5,056 MiB에서 7,104 MiB로 늘립니다. 검사에 실패하면 기존 한도를 유지합니다. 원본 게임 파일은 바뀌지 않습니다.
 - **업데이트 후 첫 실행**에 패치 구성이 바뀌면 홈에서 **ARM64 컴파일**을 한 번 실행하세요. 저장 데이터나 셰이더 캐시를 지울 필요는 없습니다.
@@ -156,6 +158,6 @@ Android 입력과 USB 직접 입력은 서로 다른 설정을 사용합니다. 
 
 ## 프로젝트 정보
 
-[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.51/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
+[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.52/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
 
 이 프로젝트는 Sony Interactive Entertainment 및 Santa Monica Studio와 관계없는 비공식 포트입니다. 각 외부 구성 요소에는 해당 라이선스가 적용됩니다.

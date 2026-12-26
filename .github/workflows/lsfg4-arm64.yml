@@ -187,22 +187,61 @@ jobs:
           timeout 25 java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.UsbQueueTest
           javac -d /tmp/rumble-tests android-launcher/app/src/main/java/com/gow3/android/data/PortRelease.java tests/PortReleaseTest.java
           java -ea -cp /tmp/rumble-tests PortReleaseTest
-      - name: Pin unchanged Sync2 renderer to the verified Android 0.51 release
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: ci/environment.yml
+          cache-environment: true
+          init-shell: bash
+      - name: Host headers and native tools
+        shell: bash -el {0}
+        run: |
+          bash ci/setup-deps.sh "$CONDA_PREFIX"
+          echo "GOW3_BIONIC_HEADERS=$CONDA_PREFIX" >> "$GITHUB_ENV"
+          echo "GOW3_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        id: deps
+        with:
+          path: .local-deps/android/bionic-prefix
+          key: arm64-r29-26-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
+      - name: Build Bionic static dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        shell: bash -el {0}
+        run: bash tools/android/bionic/build_deps.sh
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: renderer-r29-26-${{ github.sha }}
+          restore-keys: renderer-r29-26-
+      - name: Build ARM64 renderer from source
+        shell: bash -el {0}
         run: |
           set -euo pipefail
-          echo "GOW3_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
-          curl -fsSL --retry 4 https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.51/gow3-android-port-0.51.apk -o /tmp/native.apk
-          echo '99021f315fc0b6e8aca043f9ff9fd370fa87165ccc3d841adf1e89d655b27c28  /tmp/native.apk' | sha256sum -c -
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 30 --print-certs /tmp/native.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574'
-          mkdir -p out/bionic/lib
+          export CMAKE_CXX_COMPILER_LAUNCHER=ccache CMAKE_C_COMPILER_LAUNCHER=ccache
+          export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=1400M
+          bash tools/android/bionic/build_gpu.sh
+          ccache -s
+          llvm="$GOW3_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$llvm/llvm-strip" --strip-unneeded out/bionic/lib/libgow3gpu.so
+          readelf -dW out/bionic/lib/libgow3gpu.so | grep -E 'SONAME|NEEDED|RPATH'
+          du -h out/bionic/lib/libgow3gpu.so
           python3 - <<'PY'
-          import tarfile, zipfile, pathlib, hashlib
-          with zipfile.ZipFile('/tmp/native.apk') as apk, apk.open('assets/runtime.payload') as runtime, tarfile.open(fileobj=runtime,mode='r:*') as payload:
-              data = payload.extractfile('gow3port/arm64/lib/sync2/libgow3gpu.so').read()
-          assert data.startswith(b'\x7fELF')
-          pathlib.Path('out/bionic/lib/libgow3gpu.so').write_bytes(data)
-          print('PASS: pinned 0.51 renderer',hashlib.sha256(data).hexdigest())
+          from pathlib import Path
+          lib = Path('out/bionic/lib/libgow3gpu.so').read_bytes()
+          for s in (b'PORT_LITE ', b'GOW3_PORT_LITE_DIR', b'libQnnHtp.so',b'PORT_ZEROFG starting 1.3.0 x%u zero_pacer=%d',b'engine=%s\nzero_pacer=%d',b'PORT_ZEROFG interpolate_failed=%d'):
+              assert s in lib, s
+          print("PASS: built Android renderer contains the Lite bridge and QNN loader")
           PY
+      - name: Cache completed native builds before packaging
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .local-deps/android/bionic-prefix
+          key: arm64-r29-26-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
+      - uses: actions/cache/save@v4
+        if: always() && !cancelled()
+        with:
+          path: ~/.cache/ccache
+          key: renderer-r29-26-${{ github.sha }}
       - name: Verify renderer ABI, driver commands and frame generation
         run: |
           set -euo pipefail

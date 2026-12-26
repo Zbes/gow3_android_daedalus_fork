@@ -4,7 +4,7 @@
 
 ## 한국어
 
-0.51에서는 FSR 4.1 Lite를 선택해 사용할 수 있습니다. 기본값은 꺼짐이며 모델과 Qualcomm 런타임은 배포 APK에 포함하지 않습니다. ZeroFG나 LSFG만 사용할 경우 아래 두 파일은 필요 없습니다.
+0.52에서는 FSR 4.1 Lite를 선택해 사용할 수 있습니다. 기본값은 꺼짐이며 모델과 Qualcomm 런타임은 배포 APK에 포함하지 않습니다. ZeroFG나 LSFG만 사용할 경우 아래 두 파일은 필요 없습니다.
 
 [Asterwake](https://github.com/Link-248/asterwake/blob/d9d6cf756fc3d62716ab88863042a1b804214421/android/NPU.md)의 FSR 4.1.2 Lite 코드를 Android Bionic 렌더러에 연결합니다. 게임이 마지막으로 그린 SDR 화면을 사용해 Vulkan에서 입력 변환과 전후 처리를 하고, Qualcomm QNN의 HTP 백엔드로 추론을 요청합니다. 게임의 실제 깊이와 모션 벡터는 전달하지 않습니다. 빠른 이동 중에는 한 프레임의 지연이나 잔상이 생길 수 있습니다.
 
@@ -20,7 +20,7 @@
 3. **모드 및 치트 → 패치 호환성 확인**을 실행하고 540p, 720p 또는 900p를 선택하세요. 렌더러를 **자동**으로 설정하고 **화면 → FSR 4.1 Lite**를 선택한 뒤 게임을 다시 시작하세요.
 4. 먼저 프레임 생성을 끄고 HUD에서 HTP 출력을 확인하세요. 이후 **ZeroFG 또는 LSFG 2배**와 함께 사용할 수 있습니다. 3배·4배에서는 Lite가 중단됩니다. 3배·4배로 게임을 시작했다면 끄기 또는 2배로 변경하고 게임을 다시 시작하세요.
 
-0.51부터 **홈 → 화면**에 지원 조건이 표시됩니다. 파일 가져오기 버튼이 없으면 감지된 칩셋과 모델명을 확인하세요. 프레임 생성과 함께 쓸 때 간략 표기 `F4H`는 실제 사용한 HTP 결과, `F4G`는 GPU 처리, `F4…`는 준비 중, `F4–`는 비활성 상태를 뜻합니다.
+0.52는 `QTI SM8750P`와 `TB322FC_CN_OPEN_USER_…` 같은 표기도 인식합니다. **홈 → 화면**에 지원 조건이 표시됩니다. 파일 가져오기 버튼이 없으면 감지된 칩셋과 모델명을 확인하세요. 프레임 생성과 함께 쓸 때 간략 표기 `F4H`는 실제 사용한 HTP 결과, `F4G`는 GPU 처리, `F4…`는 준비 중, `F4–`는 비활성 상태를 뜻합니다.
 
 ### 동작 조건
 
@@ -45,13 +45,13 @@
 
 ## English
 
-The 0.51 APK includes the optional Asterwake FSR 4.1.2 Lite integration. Supply the [two exact files listed above](#필요한-파일--required-files) separately if permitted. Do not install the model APK or unpack the archives.
+The 0.52 APK includes the optional Asterwake FSR 4.1.2 Lite integration. Supply the [two exact files listed above](#필요한-파일--required-files) separately if permitted. Do not install the model APK or unpack the archives.
 
 1. On a supported Android 13+ SM8750/V79 device, use **Home → Video → Import FSR 4.1 Lite files**. Select both files together or one at a time. Only verified versions are accepted.
 2. Check patch compatibility in **Mods & cheats**. Set the renderer to **Auto**, choose 540p (720p output), 720p or 900p (1080p output) and select **FSR 4.1 Lite** under **Video**. Restart the game.
 3. Test first with frame generation off. Both ZeroFG and LSFG can run at 2× with Lite. 3× and 4× suspend Lite. If you started at 3× or 4×, restart at 2× or Off.
 
-Starting with 0.51, Video shows the detected model on unsupported devices. The Lenovo Y700 Gen 4 can also be identified by TB322FC or elden. In the compact HUD, `F4H` marks a consumed HTP result, `F4G` GPU processing, `F4…` preparation and `F4–` inactivity.
+Version 0.52 also recognises `QTI SM8750P` and build IDs such as `TB322FC_CN_OPEN_USER_…`. Video shows the detected model on unsupported devices. The Lenovo Y700 Gen 4 can also be identified by TB322FC or elden. In the compact HUD, `F4H` marks a consumed HTP result, `F4G` GPU processing, `F4…` preparation and `F4–` inactivity.
 
 Sync2, a compatible DSP firmware and a matching SDR input are required. The integration uses the final colour buffer only and may add a frame of latency. The HUD reports HTP time after consuming a completed inference result. **Lite GPU** indicates GPU processing. Failed initialization returns to ordinary presentation. Compare the same scene with SGSR 1 after warm-up. Check the `PORT_LITE` counters as well as frame time and battery power.
 
