@@ -1,71 +1,56 @@
-name: Check the 16:10 landscape resume layout and sleep controls on Android 14
+name: Compare GDC1 cache snapshots on 0.54 and the Android candidate
 on:
   push:
     branches: [test-resume-0.55]
-    paths:
-      - '.github/workflows/lsfg4-arm64.yml'
-      - 'tests/android/drawer/**'
-      - 'android-launcher/app/src/main/java/**'
+    paths: ['.github/workflows/lsfg4-arm64.yml']
 permissions:
   contents: read
 jobs:
-  verify:
+  cache:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v5
+          sparse-checkout: tests/bench_driver_cache.cpp
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v4
         with:
-          distribution: temurin
-          java-version: '17'
-      - uses: android-actions/setup-android@v3
+          ref: 5fca7496434d45a3eb9fdc3f50bc92c63217a15a
+          path: old
+          persist-credentials: false
+          sparse-checkout: gpu/shadps4/video_core/renderer_vulkan/driver_cache_file.h
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v4
         with:
-          packages: 'platforms;android-36 build-tools;36.0.0'
-      - name: Exercise drawer and pause on Android 14
+          ref: f1c5f718531b239955b4f84007f87a79a1791e3c
+          path: candidate
+          persist-credentials: false
+          sparse-checkout: |
+            gpu/shadps4/video_core/renderer_vulkan/driver_cache_file.h
+            tests/test_driver_cache_file.cpp
+          sparse-checkout-cone-mode: false
+      - name: Compare identical valid snapshots and check failed saves
         run: |
           set -euo pipefail
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-          test -c /dev/kvm
-          if ! test -w /dev/kvm; then sudo -n setfacl -m "u:$USER:rw" /dev/kvm; fi
-          image="system-images;android-34;google_apis;x86_64"
-          sdkmanager --install "emulator" "platform-tools" "$image" > /tmp/avd-install.log
-          export ANDROID_USER_HOME="$HOME/.android"
-          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
-          mkdir -p "$ANDROID_AVD_HOME"
-          echo no | avdmanager create avd --name test --package "$image" --device pixel_6
-          avdmanager list avd
-          if ! test -s "$ANDROID_AVD_HOME/test.ini"; then
-            ini=$(find "$HOME" "$RUNNER_TEMP" -name test.ini -print -quit)
-            test -s "$ini"
-            export ANDROID_AVD_HOME="$(dirname "$ini")"
-          fi
-          emulator -list-avds
-          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -feature -Vulkan -no-metrics -memory 3584 > /tmp/avd.log 2>&1 &
-          trap 'tail -25 /tmp/avd.log; adb emu kill || true' EXIT
-          emupid=$!
-          for i in {1..90}; do
-            kill -0 "$emupid"
-            if adb devices | grep -q '^emulator-'; then break; fi
-            sleep 2
+          g++ -std=c++20 -O2 -Icandidate/gpu/shadps4 candidate/tests/test_driver_cache_file.cpp -o /tmp/gdc-check
+          /tmp/gdc-check
+          for v in old candidate; do
+            opt=0
+            if [ "$v" = old ]; then opt=1; fi
+            g++ -std=c++20 -O2 -I"$v/gpu/shadps4/video_core/renderer_vulkan" -DORIGINAL=$opt tests/bench_driver_cache.cpp -o "/tmp/$v"
           done
-          timeout 20 adb wait-for-device
-          for i in {1..100}; do
-            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
-            sleep 2
-          done
-          adb shell settings put system screen_off_timeout 1800000
-          adb shell input keyevent 82
-          adb shell settings put global window_animation_scale 0
-          adb shell settings put global transition_animation_scale 0
-          adb shell settings put global animator_duration_scale 0
-          adb shell settings put secure immersive_mode_confirmations confirmed
-          adb shell wm size 800x1280
-          adb shell wm density 200
-          adb shell wm user-rotation lock 1
-          adb shell settings put system accelerometer_rotation 0
-          adb shell settings put system user_rotation 1
-          sleep 2
-          python3 -m pip install -q Pillow
-          RESUME_PREVIEW=1 bash tests/android/drawer/run.sh
+          python3 - <<'PY'
+          import subprocess, statistics, filecmp
+          data={'old':[],'candidate':[]}
+          for n in range(9):
+              for v in list(data)[::(-1 if n%2 else 1)]:
+                  row=subprocess.check_output(['/tmp/'+v,'/tmp/'+v+'.bin'],text=True).strip()
+                  print(v,row)
+                  data[v].append(list(map(float,row.split())))
+          assert filecmp.cmp('/tmp/old.bin','/tmp/candidate.bin',shallow=False)
+          for k,v in data.items():
+              print("RESULT",k,"median save_ms load_ms peak_save_MiB",*[round(statistics.median(c),2) for c in zip(*v)])
+          print('PASS: identical 60 MiB GDC1 files, nine cold processes per version')
+          PY
