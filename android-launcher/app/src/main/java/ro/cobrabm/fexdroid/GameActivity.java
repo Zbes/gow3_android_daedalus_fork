@@ -307,8 +307,11 @@ public final class GameActivity extends Activity {
         perfHud=new PerfHudOverlay(this);
         perfHud.avoidControls(controllerOverlay);
         screen.addView(perfHud,frame(-1,-1,Gravity.CENTER));
-        perfHud.setActive(bionicRuntime() ? HudConfig.load(new File(BASE,"gow3.ini")).enabled
-                : getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("performance_hud",false));
+        if (bionicRuntime()) {
+            HudConfig initialHud=HudConfig.load(new File(BASE,"gow3.ini"));
+            perfHud.setConfiguration(initialHud);
+            perfHud.setActive(initialHud.enabled);
+        } else perfHud.setActive(getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("performance_hud",false));
 
         handle=new View(this);
         GradientDrawable grip=new GradientDrawable(); grip.setColor(0xff87deff); grip.setCornerRadius(dp(4));
