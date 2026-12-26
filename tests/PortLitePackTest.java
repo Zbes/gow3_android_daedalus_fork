@@ -91,6 +91,26 @@ public final class PortLitePackTest {
         String m = new String(Files.readAllBytes(Paths.get(args[2])), StandardCharsets.US_ASCII);
         Path tmp = Files.createTempDirectory("v79-test-");
         try {
+            // Bundled paths match exactly the APK asset tree, no companion installation.
+            Path models = Paths.get(args[3]);
+            PortLitePack.Assets source = name -> Files.newInputStream(models.resolve(name));
+            File standalone = tmp.resolve("qnn-only").toFile();
+            try (InputStream pkg = Files.newInputStream(aar); InputStream spec = Files.newInputStream(Paths.get(args[2]))) {
+                check(PortLitePack.acceptQnn(standalone, pkg, spec, source) == 0);
+            }
+            verify(standalone, m);
+            File migrate = tmp.resolve("previous").toFile();
+            check(select(migrate, aar, m) == 1);
+            try (InputStream in = Files.newInputStream(Paths.get(args[2]))) {
+                check(PortQnnFetch.download(migrate, in, source, (r,t) -> {throw new AssertionError();}) == 0);
+            }
+            verify(migrate, m);
+            File broken = tmp.resolve("missing-shaders").toFile();
+            try (InputStream pkg = Files.newInputStream(aar); InputStream spec = Files.newInputStream(Paths.get(args[2]))) {
+                PortLitePack.acceptQnn(broken, pkg, spec, n -> new ByteArrayInputStream(BAD));
+                throw new AssertionError("corrupt model accepted");
+            } catch (IOException expected) { check(!PortLitePack.ready(broken)); }
+            System.out.println("PASS: QNN-only import, 0.52 pending migration, both model tiers, rejected corrupt shaders");
             File root = tmp.resolve("model-first").toFile();
             check(!PortLitePack.ready(root));
             reject(root, null, m, "SHA-256");

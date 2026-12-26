@@ -503,12 +503,15 @@
     <string name="zero_unavailable">ZeroFG off · Sync2 required</string>
     <string name="fg_multiplier">Multiplier</string>
     <string name="fg_request">%1$s · %2$d× requested</string>
-    <string name="lite_import">Import FSR 4.1 Lite files</string>
-    <string name="lite_info">Experimental on SM8750. Select an authorized Asterwake model APK and Qualcomm QNN 2.52.0 AAR together or separately. The app does not install the APK.</string>
-    <string name="lite_sources">View required files and sources</string>
-    <string name="lite_busy">Verifying Lite files…</string>
-    <string name="lite_need_model">Select the model APK to finish.</string>
-    <string name="lite_need_qnn">Select the QNN 2.52.0 AAR to finish.</string>
+    <string name="lite_import">Import QNN file (.aar)</string>
+    <string name="lite_info">Lite model and shaders included. Get Qualcomm QNN 2.52.0 once to use the NPU. Keep this panel open while it downloads.</string>
+    <string name="lite_sources">Setup and file sources</string>
+    <string name="lite_busy">Verifying QNN and preparing Lite…</string>
+    <string name="lite_download">Download Qualcomm QNN</string>
+    <string name="lite_percent">Downloading QNN · %1$d%%</string>
+    <string name="lite_downloading">Downloading QNN…</string>
+    <string name="lite_net_bad">Could not prepare QNN. Check the connection and storage or import the QNN 2.52.0 AAR manually.</string>
+    <string name="lite_thanks">Thanks to AMD, Vela, Winlator-NeuralScale, GameNative, BananaNative, the Asterwake developers and pellaaa93 for bringing FSR 4.1 Lite to Android.</string>
     <string name="lite_ready">Files verified. Select FSR 4.1 Lite and save your settings.</string>
-    <string name="lite_bad">Import failed. Check the file versions and available storage.</string>
+    <string name="lite_bad">Check the QNN 2.52.0 AAR version and free space.</string>
 </resources>

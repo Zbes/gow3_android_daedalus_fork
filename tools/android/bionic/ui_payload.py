@@ -84,7 +84,7 @@ def verify_renderer(reference, built):
     actual = tar_members(payload(built, 'runtime'))
     if expected != actual:
         raise ValueError('Unapproved native payload delta')
-    print('PASS: verified pinned runtime, launch scripts and Sync2. No model or QNN payload.',len(actual))
+    print('PASS: verified pinned runtime, launch scripts and Sync2. No extra model or QNN data inside the native runtime.',len(actual))
 
 
 def contents(z):
@@ -108,6 +108,15 @@ def main():
                                         Path('gpu/third_party/zerofg/LICENSE-GPL-2.0').read_bytes())
     if os.environ.get('GOW3_BUILD_LITE') == '1':
         notices['lite_manifest.txt'] = Path('out/lite_manifest.txt').read_bytes()
+        from stage_lite import FULL, LITE, FULL_SHA, verify_tier
+        folder = Path('out/port-lite') / LITE
+        verify_tier(folder, FULL, FULL_SHA)
+        # The Android importer derives the 720p tier via the signed layout manifest.
+        # Never bundle an upstream APK, QNN library, AAR or a game file.
+        for name in FULL:
+            notices['fsr4/fsr412_lite/' + name] = (folder / name).read_bytes()
+        notices['lite_credits.txt'] = Path('docs/FSR41-CREDITS.md').read_bytes()
+        print('PASS: only the 15 verified FSR assets staged', sum(len(v) for k, v in notices.items() if k.startswith('fsr4/')))
         source = Path(os.environ['GOW3_LITE_SOURCE'])
         for name, rel in [('port_lite_notice.txt','android/NOTICE.md'),
                           ('port_lite_license.txt','dm/gfx/vk_android/fsr4npu/LICENSE.GPL-3.0')]:
@@ -118,6 +127,7 @@ def main():
             for name in ('port_lite_notice.txt','port_lite_license.txt','zerofg_notice.txt','lite_manifest.txt'):
                 (ASSETS / name).unlink(missing_ok=True)
             for name, data in notices.items():
+                (ASSETS / name).parent.mkdir(parents=True, exist_ok=True)
                 (ASSETS / name).write_bytes(data)
             for prefix in TARGETS:
                 data = payload(reference, prefix)

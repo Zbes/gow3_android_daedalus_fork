@@ -463,12 +463,15 @@
     <string name="zero_unavailable">ZeroFG 꺼짐 · Sync2 필요</string>
     <string name="fg_multiplier">프레임 배율</string>
     <string name="fg_request">%1$s · %2$d배 요청</string>
-    <string name="lite_import">FSR 4.1 Lite 파일 가져오기</string>
-    <string name="lite_info">SM8750 실험 기능입니다. 사용 권한이 있는 Asterwake 모델 APK와 Qualcomm QNN 2.52.0 AAR을 선택하세요. 두 파일을 따로 선택할 수도 있습니다. APK는 설치하지 않습니다.</string>
-    <string name="lite_sources">필요한 파일과 출처 보기</string>
-    <string name="lite_busy">Lite 파일 무결성을 확인하는 중…</string>
-    <string name="lite_need_model">모델 APK를 추가로 선택하세요.</string>
-    <string name="lite_need_qnn">QNN 2.52.0 AAR을 추가로 선택하세요.</string>
+    <string name="lite_import">QNN 파일 가져오기 (.aar)</string>
+    <string name="lite_info">Lite 모델과 셰이더가 포함돼 있습니다. NPU를 쓰려면 Qualcomm QNN 2.52.0을 한 번 받아 주세요. 다운로드 중에는 이 창을 열어 두세요.</string>
+    <string name="lite_sources">설정 방법과 파일 출처</string>
+    <string name="lite_busy">QNN 파일 확인 및 Lite 준비 중…</string>
+    <string name="lite_download">Qualcomm QNN 받기</string>
+    <string name="lite_percent">QNN 다운로드 중 · %1$d%%</string>
+    <string name="lite_downloading">QNN 다운로드 중…</string>
+    <string name="lite_net_bad">QNN을 준비하지 못했습니다. 연결과 저장 공간을 확인하거나 QNN 2.52.0 AAR을 직접 가져오세요.</string>
+    <string name="lite_thanks">FSR 4.1 Lite를 안드로이드에서 쓸 수 있도록 기여한 AMD, Vela, Winlator-NeuralScale, GameNative, BananaNative, Asterwake 개발자와 pellaaa93님께 감사드립니다.</string>
     <string name="lite_ready">파일 확인 완료. FSR 4.1 Lite를 선택한 뒤 설정을 저장하세요.</string>
-    <string name="lite_bad">가져오지 못했습니다. 안내된 파일의 버전과 남은 저장 공간을 확인하세요.</string>
+    <string name="lite_bad">QNN 2.52.0 AAR 버전과 남은 저장 공간을 확인하세요.</string>
 </resources>

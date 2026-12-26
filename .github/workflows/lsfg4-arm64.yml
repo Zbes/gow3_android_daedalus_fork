@@ -1,8 +1,8 @@
-name: Build and verify Android 0.52 for offline release signing
+name: Build and verify Android 0.53 for offline release signing
 on:
   push:
     branches:
-      - 'build-port-0.52'
+      - 'build-port-0.53'
   workflow_dispatch:
 permissions:
   contents: read
@@ -53,8 +53,9 @@ jobs:
           echo "02fb79bc70368e86a27c4d26f54cb030f51575f18ee1cc9bd5f2fdf195b30f6c  $RUNNER_TEMP/qnn.aar" | sha256sum -c -
           python3 tools/android/bionic/stage_lite.py --private "$RUNNER_TEMP/model.apk" "$RUNNER_TEMP/qnn.aar" out/port-lite --generator "$src/dm/gfx/tools/fsr4_lite_720.py"
           python3 tools/android/bionic/lite_manifest.py out/port-lite out/lite_manifest.txt
-          javac --release 11 -d /tmp/lite-import android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortLitePack.java tests/PortLitePackTest.java
-          java -ea -cp /tmp/lite-import ro.cobrabm.fexdroid.PortLitePackTest "$RUNNER_TEMP/model.apk" "$RUNNER_TEMP/qnn.aar" out/lite_manifest.txt
+          javac --release 11 -d /tmp/lite-import android-launcher/app/src/main/java/ro/cobrabm/fexdroid/{PortLitePack,PortQnnFetch}.java tests/PortLitePackTest.java tests/PortQnnFetchTest.java
+          java -ea -cp /tmp/lite-import ro.cobrabm.fexdroid.PortLitePackTest "$RUNNER_TEMP/model.apk" "$RUNNER_TEMP/qnn.aar" out/lite_manifest.txt out/port-lite/gow3port/arm64
+          java -ea -cp /tmp/lite-import ro.cobrabm.fexdroid.PortQnnFetchTest "$RUNNER_TEMP/model.apk" "$RUNNER_TEMP/qnn.aar" out/lite_manifest.txt
           clang="$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang"
           for f in fsr412_lite fsr4_qnn; do
             "$clang" -std=gnu11 -DVK_USE_PLATFORM_ANDROID_KHR=1 -fsyntax-only "gpu/third_party/port_lite/$f.c"
@@ -187,61 +188,22 @@ jobs:
           timeout 25 java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.UsbQueueTest
           javac -d /tmp/rumble-tests android-launcher/app/src/main/java/com/gow3/android/data/PortRelease.java tests/PortReleaseTest.java
           java -ea -cp /tmp/rumble-tests PortReleaseTest
-      - uses: mamba-org/setup-micromamba@v2
-        with:
-          environment-file: ci/environment.yml
-          cache-environment: true
-          init-shell: bash
-      - name: Host headers and native tools
-        shell: bash -el {0}
-        run: |
-          bash ci/setup-deps.sh "$CONDA_PREFIX"
-          echo "GOW3_BIONIC_HEADERS=$CONDA_PREFIX" >> "$GITHUB_ENV"
-          echo "GOW3_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
-        id: deps
-        with:
-          path: .local-deps/android/bionic-prefix
-          key: arm64-r29-26-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
-      - name: Build Bionic static dependencies
-        if: steps.deps.outputs.cache-hit != 'true'
-        shell: bash -el {0}
-        run: bash tools/android/bionic/build_deps.sh
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/ccache
-          key: renderer-r29-26-${{ github.sha }}
-          restore-keys: renderer-r29-26-
-      - name: Build ARM64 renderer from source
-        shell: bash -el {0}
+      - name: Pin unchanged Sync2 renderer to the verified Android 0.51 release
         run: |
           set -euo pipefail
-          export CMAKE_CXX_COMPILER_LAUNCHER=ccache CMAKE_C_COMPILER_LAUNCHER=ccache
-          export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=1400M
-          bash tools/android/bionic/build_gpu.sh
-          ccache -s
-          llvm="$GOW3_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          "$llvm/llvm-strip" --strip-unneeded out/bionic/lib/libgow3gpu.so
-          readelf -dW out/bionic/lib/libgow3gpu.so | grep -E 'SONAME|NEEDED|RPATH'
-          du -h out/bionic/lib/libgow3gpu.so
+          echo "GOW3_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          curl -fsSL --retry 4 https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.51/gow3-android-port-0.51.apk -o /tmp/native.apk
+          echo '99021f315fc0b6e8aca043f9ff9fd370fa87165ccc3d841adf1e89d655b27c28  /tmp/native.apk' | sha256sum -c -
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 30 --print-certs /tmp/native.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574'
+          mkdir -p out/bionic/lib
           python3 - <<'PY'
-          from pathlib import Path
-          lib = Path('out/bionic/lib/libgow3gpu.so').read_bytes()
-          for s in (b'PORT_LITE ', b'GOW3_PORT_LITE_DIR', b'libQnnHtp.so',b'PORT_ZEROFG starting 1.3.0 x%u zero_pacer=%d',b'engine=%s\nzero_pacer=%d',b'PORT_ZEROFG interpolate_failed=%d'):
-              assert s in lib, s
-          print("PASS: built Android renderer contains the Lite bridge and QNN loader")
+          import tarfile, zipfile, pathlib, hashlib
+          with zipfile.ZipFile('/tmp/native.apk') as apk, apk.open('assets/runtime.payload') as runtime, tarfile.open(fileobj=runtime,mode='r:*') as payload:
+              data = payload.extractfile('gow3port/arm64/lib/sync2/libgow3gpu.so').read()
+          assert data.startswith(b'\x7fELF')
+          pathlib.Path('out/bionic/lib/libgow3gpu.so').write_bytes(data)
+          print('PASS: pinned 0.51 renderer',hashlib.sha256(data).hexdigest())
           PY
-      - name: Cache completed native builds before packaging
-        if: steps.deps.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: .local-deps/android/bionic-prefix
-          key: arm64-r29-26-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
-      - uses: actions/cache/save@v4
-        if: always() && !cancelled()
-        with:
-          path: ~/.cache/ccache
-          key: renderer-r29-26-${{ github.sha }}
       - name: Verify renderer ABI, driver commands and frame generation
         run: |
           set -euo pipefail
@@ -276,7 +238,7 @@ jobs:
             echo "REQUEST_ITEM=$item"
             sdk "$file" "out/$item.work.apk"
           done
-          grep -F "package: name='com.gow3.android.port' versionCode='52' versionName='0.52'" out/approval/port.id
+          grep -F "package: name='com.gow3.android.port' versionCode='53' versionName='0.53'" out/approval/port.id
           grep -F "package: name='com.gow3.android.port' versionCode='1' versionName='upgrade-check'" out/approval/fixture.id
           unzip -Z1 out/approval/fixture.bin
           test "$(unzip -Z1 out/approval/fixture.bin | grep -vE '^(AndroidManifest.xml|resources.arsc)$' | wc -l)" -eq 0

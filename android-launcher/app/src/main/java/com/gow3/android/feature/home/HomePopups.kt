@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.gow3.android.R
 import ro.cobrabm.fexdroid.FpsSelection
+import ro.cobrabm.fexdroid.PortLitePack
+import ro.cobrabm.fexdroid.PortQnnFetch
 import androidx.compose.ui.res.stringResource
 import com.gow3.android.ui.components.LauncherColors
 import kotlinx.coroutines.Dispatchers
@@ -111,56 +113,66 @@ private fun LiteImporter(onReady: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf(R.string.lite_info) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selection ->
-        if (selection.isEmpty() || busy) return@rememberLauncherForActivityResult
-        if (selection.size > 2) {
-            message = R.string.lite_bad
-            return@rememberLauncherForActivityResult
-        }
+    var percent by remember { mutableIntStateOf(-1) }
+    val link = androidx.compose.ui.platform.LocalUriHandler.current
+    fun prepare(uri: android.net.Uri?) {
+        if (busy) return
         busy = true
+        percent = -1
         scope.launch {
             try {
-                val remaining = withContext(Dispatchers.IO) {
+                val ready = withContext(Dispatchers.IO) {
                     val root = File(ctx.filesDir, "port-lite-v79")
-                    var result = -1
-                    for (uri in selection) {
-                        if (uri.scheme != "content") throw java.io.IOException("Invalid URI")
-                        result = ctx.contentResolver.openInputStream(uri)!!.use { input ->
-                            ctx.assets.open("lite_manifest.txt").use { manifest ->
-                                ro.cobrabm.fexdroid.PortLitePack.accept(root, input, manifest)
+                    val assets = PortLitePack.Assets { name -> ctx.assets.open(name) }
+                    val job = coroutineContext[kotlinx.coroutines.Job]
+                    ctx.assets.open("lite_manifest.txt").use { manifest ->
+                        if (uri == null) {
+                            var last = -1
+                            PortQnnFetch.download(root, manifest, assets) { received, total ->
+                                if (job?.isActive == false) throw java.io.InterruptedIOException()
+                                val value = if (total > 0) (100L * received / total).toInt() else -2
+                                if (last != value) {
+                                    last = value
+                                    scope.launch { if (busy) percent = value }
+                                }
                             }
+                        } else {
+                            if (uri.scheme != "content") throw java.io.IOException("Invalid URI")
+                            val input = ctx.contentResolver.openInputStream(uri) ?: throw java.io.IOException()
+                            input.use { PortLitePack.acceptQnn(root, it, manifest, assets) }
                         }
-                        if (result == 0) break
-                    }
-                    result
+                    } == 0
                 }
-                message = when (remaining) {
-                    0 -> {
-                        Toast.makeText(ctx, R.string.lite_ready, Toast.LENGTH_LONG).show()
-                        onReady()
-                        R.string.lite_ready
-                    }
-                    1 -> R.string.lite_need_model
-                    2 -> R.string.lite_need_qnn
-                    else -> R.string.lite_bad
-                }
+                if (ready) {
+                    Toast.makeText(ctx, R.string.lite_ready, Toast.LENGTH_LONG).show()
+                    onReady()
+                } else message = R.string.lite_bad
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                message = R.string.lite_bad
+                message = if (uri == null) R.string.lite_net_bad else R.string.lite_bad
             } finally {
                 busy = false
             }
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-        Text(stringResource(if (busy) R.string.lite_busy else message), color = LauncherColors.textMuted, fontSize = 13.sp)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) prepare(uri)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+        val info = when {
+            !busy -> stringResource(message)
+            percent in 0..99 -> stringResource(R.string.lite_percent, percent)
+            percent == -2 -> stringResource(R.string.lite_downloading)
+            else -> stringResource(R.string.lite_busy)
+        }
+        Text(info, color = LauncherColors.textMuted, fontSize = 13.sp)
         if (!busy) {
-            PopupAction(stringResource(R.string.lite_import)) { picker.launch(arrayOf("*/*")) }
-            val link = androidx.compose.ui.platform.LocalUriHandler.current
+            PopupAction(stringResource(R.string.lite_download), primary = true, modifier = Modifier.fillMaxWidth()) { prepare(null) }
+            PopupAction(stringResource(R.string.lite_import), modifier = Modifier.fillMaxWidth()) { picker.launch(arrayOf("*/*")) }
             Text(stringResource(R.string.lite_sources), color = LauncherColors.accent, fontSize = 13.sp,
                 modifier = Modifier.consoleClick {
-                    runCatching { link.openUri("https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.51/docs/FSR41-LITE.md") }
+                    runCatching { link.openUri("https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.53/docs/FSR41-LITE.md") }
                         .onFailure { message = R.string.lite_bad }
                 }.padding(vertical = 6.dp))
         }

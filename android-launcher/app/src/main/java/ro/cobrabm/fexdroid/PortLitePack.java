@@ -179,42 +179,56 @@ public final class PortLitePack {
         return files;
     }
 
+    public interface Assets {
+        InputStream open(String name) throws IOException;
+    }
+
     private static void extract(ZipFile archive, String name, Path path, Member member,
                                 MessageDigest tier) throws IOException {
         ZipEntry entry = archive.getEntry(name);
         require(entry != null && !entry.isDirectory() && entry.getSize() == member.size,
                 "Missing or unexpected Lite member");
-        Files.createDirectories(path.getParent());
-        MessageDigest hash = sha();
-        byte[] block = new byte[BLOCK];
-        ByteBuffer words = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
-        try (DataInputStream in = new DataInputStream(archive.getInputStream(entry));
-             OutputStream out = Files.newOutputStream(path, CREATE_NEW)) {
-            // Keep only this writer's open descriptor. The promoted libraries
-            // must never be writable, even on first load.
-            require(path.toFile().setReadOnly(), "Cannot protect Lite member");
-            for (int offset = 0; offset < member.size; offset += BLOCK) {
-                int n = Math.min(BLOCK, member.size - offset);
-                in.readFully(block, 0, n);
-                for (Map.Entry<Integer,Integer> m : member.changes.subMap(offset, offset + n).entrySet())
-                    words.putInt(m.getKey() - offset, m.getValue());
-                hash.update(block, 0, n);
-                if (tier != null) tier.update(block, 0, n);
-                out.write(block, 0, n);
+        writeMember(archive.getInputStream(entry), path, member, tier);
+    }
+
+    private static void writeMember(InputStream input, Path path, Member member,
+                                    MessageDigest tier) throws IOException {
+        try (DataInputStream in = new DataInputStream(input)) {
+            Files.createDirectories(path.getParent());
+            MessageDigest hash = sha();
+            byte[] block = new byte[BLOCK];
+            ByteBuffer words = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
+            try (OutputStream out = Files.newOutputStream(path, CREATE_NEW)) {
+                // Keep only this writer's open descriptor. The promoted libraries
+                // must never be writable, even on first load.
+                require(path.toFile().setReadOnly(), "Cannot protect Lite member");
+                for (int offset = 0; offset < member.size; offset += BLOCK) {
+                    int n = Math.min(BLOCK, member.size - offset);
+                    in.readFully(block, 0, n);
+                    for (Map.Entry<Integer,Integer> m : member.changes.subMap(offset, offset + n).entrySet())
+                        words.putInt(m.getKey() - offset, m.getValue());
+                    hash.update(block, 0, n);
+                    if (tier != null) tier.update(block, 0, n);
+                    out.write(block, 0, n);
+                }
+                require(in.read() == -1 && hex(hash).equals(member.digest), "Lite member checksum mismatch");
             }
-            require(in.read() == -1 && hex(hash).equals(member.digest), "Lite member checksum mismatch");
         }
     }
 
-    private static void unpack(Path model, Path runtime, Path stage,
+    private static void unpack(Path model, Path runtime, Path stage, Assets assets,
                                Map<String,Member> files) throws IOException {
         MessageDigest full = sha(), small = sha();
-        try (ZipFile apk = new ZipFile(model.toFile()); ZipFile aar = new ZipFile(runtime.toFile())) {
+        try (ZipFile apk = assets == null ? new ZipFile(model.toFile()) : null; ZipFile aar = new ZipFile(runtime.toFile())) {
             for (Map.Entry<String,String> item : ENTRIES.entrySet()) {
                 String dest = item.getKey();
                 boolean asset = dest.startsWith(TIER);
                 MessageDigest tier = !asset ? null : dest.startsWith(TIER + "720_") ? small : full;
-                extract(asset ? apk : aar, item.getValue(), stage.resolve(dest), files.get(dest), tier);
+                if (asset && assets != null)
+                    writeMember(assets.open(item.getValue().substring("assets/".length())),
+                            stage.resolve(dest), files.get(dest), tier);
+                else
+                    extract(asset ? apk : aar, item.getValue(), stage.resolve(dest), files.get(dest), tier);
             }
         }
         require(hex(full).equals(FULL) && hex(small).equals(SMALL), "Unexpected Lite tiers");
@@ -266,14 +280,61 @@ public final class PortLitePack {
         });
     }
 
+    static boolean hasPendingQnn(File root) {
+        return Files.isRegularFile(root.toPath().resolve("qnn.pending"), NOFOLLOW_LINKS);
+    }
+
+    /** Complete an offline QNN-first import from a previous version. */
+    static synchronized int resumeQnn(File root, InputStream manifest, Assets assets) throws IOException {
+        Path dir = root.toPath(), pending = dir.resolve("qnn.pending");
+        require(assets != null && Files.isDirectory(dir, NOFOLLOW_LINKS)
+                && hasPendingQnn(root), "Missing QNN");
+        try (InputStream in = Files.newInputStream(pending)) {
+            if (!copy(in, null, 1L << 30).equals(QNN)) {
+                Files.delete(pending);
+                throw new IOException("Pending Lite archive checksum mismatch");
+            }
+        }
+        if (!ready(root)) installBundled(dir, pending, manifest, assets);
+        Files.deleteIfExists(pending);
+        return 0;
+    }
+
+    private static void installBundled(Path dir, Path runtime, InputStream manifest,
+                                       Assets assets) throws IOException {
+        Map<String,Member> files = parse(manifest);
+        Path live = dir.resolve("ready");
+        require(!Files.exists(live, NOFOLLOW_LINKS), "Incomplete or unsafe Lite installation");
+        Path stage = Files.createTempDirectory(dir, "install-");
+        try {
+            unpack(null, runtime, stage, assets, files);
+            Files.move(stage, live, ATOMIC_MOVE);
+        } finally {
+            if (Files.exists(stage, NOFOLLOW_LINKS)) removeStage(stage);
+        }
+        // Inputs selected on earlier versions belong to the app's staging directory.
+        Files.deleteIfExists(dir.resolve("model.pending"));
+        Files.deleteIfExists(dir.resolve("qnn.pending"));
+    }
+
+    public static synchronized int acceptQnn(File root, InputStream input, InputStream manifest,
+                                             Assets assets) throws IOException {
+        return acceptInternal(root, input, manifest, assets, true);
+    }
+
     /** Call from an I/O worker. Caller owns both streams. Returns 1 for missing
      * model APK, 2 for missing QNN AAR, 0 after the atomic promotion. */
     public static synchronized int accept(File root, InputStream input, InputStream manifest)
             throws IOException {
+        return acceptInternal(root, input, manifest, null, false);
+    }
+
+    private static int acceptInternal(File root, InputStream input, InputStream manifest,
+                                      Assets assets, boolean qnnOnly) throws IOException {
         Path dir = root.toPath();
         Files.createDirectories(dir);
         require(Files.isDirectory(dir, NOFOLLOW_LINKS), "Unsafe Lite directory");
-        Map<String,Member> files = parse(manifest);
+        Map<String,Member> files = assets == null ? parse(manifest) : null;
         Path live = dir.resolve("ready");
         Path incoming = Files.createTempFile(dir, "lite-", ".part");
         try {
@@ -283,8 +344,12 @@ public final class PortLitePack {
                 digest = copy(input, out, 1L << 30);
             }
             boolean model = MODEL.equals(digest);
-            require(model || QNN.equals(digest), "Unknown Lite file SHA-256");
+            require((!qnnOnly && model) || QNN.equals(digest), "Unknown Lite file SHA-256");
             if (ready(root)) return 0;
+            if (assets != null) {
+                installBundled(dir, incoming, manifest, assets);
+                return 0;
+            }
             require(!Files.exists(live, NOFOLLOW_LINKS), "Incomplete or unsafe Lite installation");
             Path pending = dir.resolve(model ? "qnn.pending" : "model.pending");
             if (!Files.exists(pending, NOFOLLOW_LINKS)) {
@@ -303,7 +368,7 @@ public final class PortLitePack {
             }
             Path stage = Files.createTempDirectory(dir, "install-");
             try {
-                unpack(model ? incoming : pending, model ? pending : incoming, stage, files);
+                unpack(model ? incoming : pending, model ? pending : incoming, stage, null, files);
                 Files.move(stage, live, ATOMIC_MOVE);
             } finally {
                 if (Files.exists(stage, NOFOLLOW_LINKS)) removeStage(stage);

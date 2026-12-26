@@ -90,6 +90,7 @@ internal fun AboutScreen(
         Spacer(Modifier.height(8.dp))
         ContactCard()
         GitHubCard()
+        Text(stringResource(R.string.lite_thanks), color = LauncherColors.textMuted, fontSize = 12.sp, lineHeight = 17.sp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -113,7 +114,7 @@ internal fun AboutScreen(
                 }
             }.getOrDefault(emptyList())
             val optional = listOf("upscaler_notices.txt", "zerofg_notice.txt",
-                "port_lite_notice.txt", "port_lite_license.txt").filter { name ->
+                "lite_credits.txt", "port_lite_notice.txt", "port_lite_license.txt").filter { name ->
                 runCatching { context.assets.open(name).use { it.read() != -1 } }.getOrDefault(false)
             }
             (bundled + optional).distinct()
