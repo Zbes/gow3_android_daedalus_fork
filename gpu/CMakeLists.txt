@@ -191,9 +191,8 @@ add_library(gow3gpu ${GOW3GPU_KIND} ${VIDEO_CORE} ${RECOMPILER} ${COMMON} ${SHIM
     shadps4/core/libraries/videodec/video_utils.cpp)
 add_dependencies(gow3gpu host_shaders)
 if(ANDROID AND "$ENV{GOW3_BUILD_LITE}" STREQUAL "1")
-    if(NOT ANDROID_ABI STREQUAL "arm64-v8a" OR CMAKE_SYSTEM_VERSION VERSION_LESS "30")
-        message(FATAL_ERROR "Lite requires Android ARM64 API 30 or later")
-    endif()
+    # The legacy NDK toolchain can set CMAKE_SYSTEM_VERSION to 1.
+    # Assert the actual Clang target and API in lite_pass.cpp instead.
     set(PORT_LITE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/port_lite")
     if(NOT EXISTS "${PORT_LITE_DIR}/fsr412_lite.c" OR NOT EXISTS "${PORT_LITE_DIR}/vka_ndsr_fsr4in.h")
         message(FATAL_ERROR "Run tools/android/bionic/prepare_lite_sources.py with the pinned Asterwake checkout first")

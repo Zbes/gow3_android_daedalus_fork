@@ -31,6 +31,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq spirv-tools
+          sh -n tools/android/bionic/run-bionic.sh
           python3 tests/test_stage_lite.py
           src="$RUNNER_TEMP/lite-src"
           rev=d9d6cf756fc3d62716ab88863042a1b804214421
@@ -47,6 +48,9 @@ jobs:
           for f in fsr412_lite fsr4_qnn; do
             "$clang" -std=gnu11 -DVK_USE_PLATFORM_ANDROID_KHR=1 -fsyntax-only "gpu/third_party/port_lite/$f.c"
           done
+          for mod in out/port-lite/gow3port/arm64/fsr4/fsr412_lite/*.spv; do
+            spirv-dis "$mod" | grep -F OpCapability
+          done | sort -u
           echo 'PASS: extracted source syntax, model checksums and HTP runtime staging'
       - name: Pin both ARM64 runtimes to the signed 0.25 build for the renderer update
         run: |
@@ -183,6 +187,7 @@ jobs:
           path: .local-deps/android/bionic-prefix
           key: arm64-r29-26-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
       - uses: actions/cache/save@v4
+        if: always() && !cancelled()
         with:
           path: ~/.cache/ccache
           key: renderer-r29-26-${{ github.sha }}

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check the second renderer against the real dynamic interfaces in the pinned APK."""
 import io
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -28,13 +29,25 @@ def check(apk, renderer, temp):
     probe = temp/'gow3-probe'
     cpu = temp/'libgow3cpu.so'
     assert '[libgow3gpu.so]' in subprocess.check_output(['readelf','-dW',probe],text=True)
-    assert links(prior) == links(renderer)
+    old, new = links(prior), links(renderer)
+    lite = os.environ.get("GOW3_BUILD_LITE") == "1"
+    if lite:
+        if old - new or new - old - {'liblog.so'}:
+            raise ValueError('Unexpected Lite DT_NEEDED change: '+str(old ^ new))
+    else:
+        assert old == new
     clients = symbols(probe,False) | symbols(cpu,False)
     required = symbols(prior, True) & clients
     missing = sorted(required - symbols(renderer,True))
     if not required or missing:
         raise ValueError('Incompatible renderer exports: '+str(missing[:12]))
     available = symbols(prior,False) | symbols(cpu,True) | symbols(probe,True) | symbols(temp/'libc++_shared.so',True)
+    if lite:
+        # Allow only public ARM64 symbols exported by the target API stubs.
+        # Do not assume the V79 runtime exists at link time.
+        stubs = Path(os.environ["GOW3_NDK"])/"toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/30"
+        for soname in new & {'liblog.so','libandroid.so','libnativewindow.so','libc.so','libdl.so','libm.so'}:
+            available |= symbols(stubs/soname,True)
     extra = sorted(symbols(renderer,False) - available)
     if extra:
         raise ValueError('Unverified new GPU dependencies: '+str(extra[:12]))

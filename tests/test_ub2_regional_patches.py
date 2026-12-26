@@ -91,7 +91,7 @@ class RegionalDiscovery(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(patches,'game_sfo',return_value=sfo):
             d=Path(tmp); game=d/'game'; out=d/'out'; game.mkdir(); out.mkdir()
             (game/'eboot.bin').write_bytes(b'regional test')
-            def run(data, size, arena=True, scaler='off', compile=False, executable=True, ram=16000):
+            def run(data, size, arena=True, scaler='off', compile=False, executable=True, ram=16000, lite=False):
                 img=bytearray(elf(data))
                 if not executable: struct.pack_into('<I',img,68,4)
                 (out/'eboot.elf').write_bytes(img)
@@ -99,6 +99,7 @@ class RegionalDiscovery(unittest.TestCase):
                 cfg.write_text(f'render_resolution={size}\nengine_fps=60\nexpand_video_arena={int(arena)}\nport_scaler={scaler}\n')
                 env={'GOW3_ANDROID_PORT':'1','GOW3_BIONIC_RUNNER':'1','GOW3_DEVICE_MEM_MB':str(ram),
                      'GOW3_AOT_COMPILE_ONLY':str(int(compile))}
+                if lite: env['GOW3_PORT_LITE_ELIGIBLE']='1'
                 plan=launch_env.derive(game,cfg,d/'state.json',env,regional_out=out)
                 status=json.loads((out/'patch_status.json').read_text())
                 return plan['updates'],status,(out/'patches.bin').read_bytes()
@@ -117,9 +118,24 @@ class RegionalDiscovery(unittest.TestCase):
                             self.assertEqual(len(info['half_resolution_sites']),2)
                             self.assertEqual(struct.unpack_from('<Q',binary,16)[0],10+int(arena))
                             self.assertEqual(binary,run(sample(),size,arena,scaler,True)[2])
+                    # Presentation is allowed only after the verified patch plan,
+                    # and must leave the ARM64 AOT input byte-identical.
+                    lite,_,patch=run(sample(),size,arena,'fsr41',lite=True)
+                    self.assertEqual(lite['GOW3_PORT_LITE_INPUT'],render)
+                    self.assertEqual(lite['GOW3_PORT_SCALER'],'fsr41')
+                    self.assertEqual(lite['GOW3_PORT_OUTPUT'],'1280x720' if size=='540p' else '1920x1080')
+                    self.assertEqual(patch,binary)
+                    disabled,_,other=run(sample(),size,arena,'fsr41')
+                    self.assertNotIn('GOW3_PORT_LITE_INPUT',disabled)
+                    self.assertEqual(disabled['GOW3_PORT_SCALER'],'off')
+                    self.assertEqual(disabled['GOW3_PORT_OUTPUT'],'')
+                    self.assertEqual(other,binary)
             missing=sample(); missing[0x500]^=1
             dup=sample(); dup[0x1500:0x1510]=dup[0x500:0x510]
             for data,code in ((missing,True),(dup,True),(sample(),False)):
+                lite,_,_=run(data,'720p',True,'fsr41',executable=code,lite=True)
+                self.assertNotIn('GOW3_PORT_LITE_INPUT',lite)
+                self.assertEqual(lite['GOW3_PORT_SCALER'],'off')
                 env,report,_=run(data,'720p',True,'fsr1',executable=code)
                 self.assertNotIn('GOW3_PATCH_INPUT_RES',env)
                 self.assertEqual(env['GOW3_PORT_SCALER'],'off')

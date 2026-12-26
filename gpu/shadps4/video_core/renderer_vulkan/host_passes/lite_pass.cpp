@@ -2,6 +2,9 @@
 // Android presenter integration for the Asterwake FSR 4.1.2 Lite colour-only path.
 #if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
 
+#if !defined(__aarch64__) || !defined(__ANDROID_API__) || __ANDROID_API__ < 30
+#error Lite requires Android ARM64 API 30 or later
+#endif
 #include "video_core/renderer_vulkan/host_passes/lite_pass.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -216,20 +219,37 @@ struct LitePass::State {
     bool started{}, initialized{}, last_srgb{}, last_swap{};
     Clock::time_point last_frame{}, last_log{};
     uint64_t seq{}, dispatched{}, consumed{};
-    uint32_t gpu_us{}, htp_us{};
+    uint32_t gpu_us{}, htp_us{}, missed_in_a_row{};
     const char* last_status = "";
     const char* failure = "initialization";
+    char init_error[112]{};
+    bool released{};
 
     ~State() {
         // Presenter already drained the draw timeline and reset the command buffer.
         if (started) pthread_join(worker, nullptr);
+        ReleaseResources();
+    }
+    void ReleaseResources() {
+        if (released) return;
+        released = true;
         if (ctx) wl_fsr412_lite_destroy(ctx);
+        ctx = nullptr;
         if (convert) d.DestroyPipeline(d.device, convert, nullptr);
         if (layout) d.DestroyPipelineLayout(d.device, layout, nullptr);
         if (descriptors) d.DestroyDescriptorSetLayout(d.device, descriptors, nullptr);
         if (nearest) d.DestroySampler(d.device, nearest, nullptr);
         if (opaque_result) d.DestroyImageView(d.device, opaque_result, nullptr);
         for (auto* image : {&linear, &depth, &motion, &result}) image->Destroy(d, allocator);
+    }
+
+    void FailPreparation(const char* reason) {
+        // Only before we record conversion or submit any Lite work. Copy diagnostics
+        // before freeing the C context that owns the graph/compiler error string.
+        std::snprintf(init_error, sizeof(init_error), "%s", reason ? reason : "preparation");
+        failure = init_error;
+        ReleaseResources();
+        phase.store(Failed, std::memory_order_release);
     }
 
     // No NPU claim without a completed previous-frame job. Bound diagnostic traffic
@@ -239,8 +259,8 @@ struct LitePass::State {
         const bool changed = std::strcmp(last_status, status) != 0;
         const bool switched = (*last_status == 'n' && *status == 'g') ||
                               (*last_status == 'g' && *status == 'n');
-        if ((!changed && now - last_log < std::chrono::seconds(5)) ||
-            (switched && consumed != 1 && now - last_log < std::chrono::milliseconds(500))) return;
+        if ((!changed && now - last_log < std::chrono::seconds(2)) ||
+            (switched && !(*status == 'n' && consumed == 1) && now - last_log < std::chrono::milliseconds(500))) return;
         last_log = now;
         last_status = status;
         char stats[272]{};
@@ -309,7 +329,8 @@ struct LitePass::State {
         phase.store(Loading);
         started = pthread_create(&worker, nullptr, [](void* arg) -> void* {
             auto& self = *static_cast<State*>(arg);
-            self.phase.store(self.Prepare() ? Ready : Failed, std::memory_order_release);
+            if (self.Prepare()) self.phase.store(Ready, std::memory_order_release);
+            else self.FailPreparation(self.failure);
             return nullptr;
         }, this) == 0;
         if (!started) {
@@ -420,7 +441,17 @@ struct LitePass::State {
             Report("off", why);
             return {};
         }
-        if (used) ++consumed;
+        if (used) {
+            ++consumed;
+            missed_in_a_row = 0;
+        } else if (++missed_in_a_row >= 120) {
+            // Stop spending both GPU and HTP time if no results arrive in time.
+            // This command buffer owns the resources until the draw timeline retires.
+            failure = "no_timely_htp_results";
+            phase.store(Failed);
+            Report("error", failure);
+            return {};
+        }
         Report(used ? "npu" : "gpu", why);
         return {vk::ImageView{opaque_result}, used != 0};
     }
@@ -498,9 +529,12 @@ LitePass::Result LitePass::Render(Scheduler& scheduler, vk::CommandBuffer cb, vk
         if (!std::strcmp(status, "compiling") || !std::strcmp(status, "ready")) {
             s.Report("loading", "graph");
         } else {
-            s.failure = status;
-            s.phase.store(State::Failed);
-            s.Report("error", status);
+            if (!s.initialized) s.FailPreparation(status);
+            else {
+                s.failure = status;
+                s.phase.store(State::Failed);
+            }
+            s.Report("error", s.failure);
         }
         return {};
     }
