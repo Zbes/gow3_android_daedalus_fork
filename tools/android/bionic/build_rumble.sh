@@ -47,10 +47,21 @@ for target in runtime runtime.mali; do
     python3 "$base/rumble_payload.py" replace "$target"
 done
 fi
-bash android-launcher/gradlew -p android-launcher :app:assembleRelease :app:testReleaseUnitTest \
+# Retry a transient Gradle dependency download without rerunning the native build.
+gradle_log=$(mktemp)
+for attempt in 1 2 3; do
+    if bash android-launcher/gradlew -p android-launcher :app:assembleRelease :app:testReleaseUnitTest \
     --tests com.gow3.android.GameSfoTest --tests com.gow3.android.Gow3IniTest --tests com.gow3.android.SaveArchiveTest --tests com.gow3.android.LogArchiveTest \
     -Pgow3Bionic=true -Pgow3BionicUboTest=true -Pgow3Rumble=true \
-    -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --no-daemon --max-workers=2
+    -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --no-daemon --max-workers=2 2>&1 | tee "$gradle_log"; then
+        break
+    fi
+    if [[ $attempt == 3 ]] || ! grep -Eqi 'Could not (GET|HEAD|resolve|download)|was not found in any of the following sources|timed out|connection reset|HTTP (429|50[0234])' "$gradle_log"; then
+        exit 1
+    fi
+    sleep "$((attempt * 15))"
+done
+rm -f -- "$gradle_log"
 mkdir -p out/rumble-delivery
 apk=out/rumble-delivery/gow3-android-port-0.62.apk
 "$bt/zipalign" -P 16 -f 4 android-launcher/app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk out/aligned.apk
