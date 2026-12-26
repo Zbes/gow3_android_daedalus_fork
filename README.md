@@ -4,24 +4,33 @@
 
 한국판 `CUSA01741`을 지원하는 **God of War III Remastered**의 비공식 Android 포트입니다. 기기에서 게임 코드를 ARM64로 미리 컴파일하고, Android의 Bionic과 Vulkan으로 실행합니다.
 
-**[0.56 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.56/gow3-android-port-0.56.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.56) · [0.56 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.56)
+**[0.57 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.57/gow3-android-port-0.57.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.57) · [0.57 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.57)
 
 Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
-**프로젝트 실기 테스트 기기** · Lenovo Legion Y700 Gen 4 (Snapdragon 8 Elite · Adreno 830)
+> **실기 테스트 범위**
+>
+> Lenovo Legion Y700 4세대(Snapdragon 8 Elite · Adreno 830)에서만 플레이 테스트를 진행했습니다. 엔딩까지 플레이하지 않아 후반부 진행을 포함해 아직 확인하지 못한 버그가 있을 수 있습니다. 다른 기기에서의 호환성과 성능은 확인되지 않았습니다.
 
 게임 파일은 APK에 포함되지 않습니다. 본인이 보유한 게임을 준비하세요. LSFG를 사용하려면 별도의 `Lossless.dll`을 준비하세요. ZeroFG에는 DLL이 필요 없습니다.
 
-## 0.56에서 달라진 점
+## 0.57에서 달라진 점
 
-0.54를 사용 중이라면 **정보 → 업데이트 확인 → 다운로드 및 설치**를 선택하세요. 기존 게임과 설정을 유지하려면 설치된 앱을 삭제하지 마세요.
+0.56을 사용 중이라면 **정보 → 업데이트 확인 → 다운로드 및 설치**를 선택하세요. 앱을 삭제할 필요가 없습니다. 기존 QNN 설치와 화면 설정도 그대로 유지됩니다.
 
-- **화면 설정**에서 필터를 선택한 뒤 **적용**을 누르고 게임을 다시 시작하세요. 홈에는 저장한 필터가, 게임 중 HUD에는 실제로 처리한 필터가 표시됩니다. `G1`은 Snapdragon GSR 1, `G2`는 해상도를 유지하는 GSR2입니다.
-- **FSR 4.1 Lite**에서 NPU를 쓸 수 없으면 기본적으로 GSR 1로 전환합니다. 기존 GPU 처리를 원하면 **NPU 사용 불가 시 절전**을 끄세요. `F4H`는 NPU 결과 사용, `F4G`는 GPU 처리입니다. QNN이 이미 설치돼 있으면 다시 받을 필요가 없습니다.
-- **게임 재개** 화면에서 재개 버튼을 누르세요. 패드가 연결되면 아래쪽 버튼을 A 또는 PlayStation의 ×로 안내합니다. 화면을 터치해서도 재개할 수 있습니다.
-- **그래픽 처리**에서 같은 크기의 화면 복사, 작은 텍스처를 읽을 때의 GPU 대기와 Vulkan 캐시 저장에 드는 중복 작업을 줄였습니다. MSAA 설정과 프레임 생성 해상도는 유지됩니다.
+- **게임 세션 유지**가 게임 실행과 함께 켜지고 종료할 때 꺼집니다. 알림을 허용하면 절전 후 알림을 눌러 게임으로 돌아갈 수 있습니다. **재개**를 누르기 전까지 게임은 정지해 있습니다.
+- **NPU 1.5×**는 720p 화면을 1080p로 확대하는 별도 실험 기능입니다. 스냅드래곤 8 엘리트의 HTP에서 고정 계수로 보간하고 Vulkan에서 화면을 구성합니다. FSR 4.1 Lite와 따로 선택합니다.
+- **FSR 4.1 Lite**와 새 필터 모두 QNN을 불러오는 순서를 수정하고 실제 처리에 쓸 버퍼 두 개를 먼저 검사합니다. 준비 단계에서 성공해도 게임의 프레임에 결과가 쓰여야 HUD에 표시합니다.
 
-[원본 앱과의 차이, 재개 화면과 실기 테스트 방법](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.56/docs/ANDROID-PORT-CHANGES.md)
+### NPU 1.5× 사용 방법
+
+1. **홈 → 화면**에서 필요한 경우 **Qualcomm QNN 받기**를 한 번 실행하세요. Android 13 이상, Snapdragon 8 Elite(SM8750), 자동 렌더러가 필요합니다.
+2. **NPU 1.5× · 720p → 1080p**를 선택하면 내부 해상도가 720p로 바뀝니다. **적용**을 누르고 프레임 생성을 끈 뒤 게임을 다시 시작하세요. 다른 내부 해상도를 선택하면 GSR 1으로 바뀝니다.
+3. HUD의 `N15`는 NPU 계산 결과를 사용한 프레임입니다. `G1`은 준비 중이거나 처리에 실패했거나 결과가 늦어서 GSR 1을 쓴 경우입니다. 먼저 프레임 생성을 끄고 점검한 뒤 필요하면 ZeroFG 또는 LSFG 2배와 함께 써 보세요.
+
+게임 세션 유지는 절전 중 앱이 종료될 가능성을 줄입니다. 앱 강제 종료나 메모리 회수 후에는 플레이 위치를 복원할 수 없으니 장시간 자리를 비울 때는 게임 내 저장을 권장합니다. **0.57의 장시간 절전 복귀, NPU 처리 속도와 전력 소비는 실기에서 확인이 필요합니다.**
+
+[원본 앱과의 차이, 재개 화면과 실기 테스트 방법](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.57/docs/ANDROID-PORT-CHANGES.md)
 
 ### FSR 4.1 Lite 설정
 
@@ -32,7 +41,7 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 ## 프레임 생성 및 화면 설정
 
 - **홈 → 그래픽 → ZeroFG 1.3**을 선택하면 별도 DLL 없이 Vulkan으로 프레임을 생성합니다. 자동 렌더러가 Sync2로 실행되어야 합니다. **ZeroPacer**로 출력 간격을 조절할 수 있습니다. 처음에는 게임 60 FPS와 2배를 권장합니다. 실제 출력은 원본 프레임 속도와 화면 주사율에 따라 달라집니다.
-- **홈 → 화면 → FSR 4.1 Lite**는 Android 13 이상 Snapdragon 8 Elite(SM8750)용 실험 기능입니다. [QNN 설치 및 설정 방법](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.56/docs/FSR41-LITE.md)을 확인하세요. ZeroFG 또는 LSFG 2배와 함께 사용할 수 있습니다. 3배와 4배에서는 Lite를 일시 중지합니다.
+- **홈 → 화면 → FSR 4.1 Lite**는 Android 13 이상 Snapdragon 8 Elite(SM8750)용 실험 기능입니다. [QNN 설치 및 설정 방법](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.57/docs/FSR41-LITE.md)을 확인하세요. ZeroFG 또는 LSFG 2배와 함께 사용할 수 있습니다. 3배와 4배에서는 Lite를 일시 중지합니다.
 - **설정 → 성능 HUD** 또는 게임 중 **빠른 메뉴 → 성능 HUD**에서 FPS, 그래프, CPU, GPU, RAM, 배터리 온도, 소비 전력을 개별로 선택할 수 있습니다. 간단히 보려면 **FPS와 BAT TEMP**만 남기세요.
 - 세이브 목록에서 슬롯을 식별하면 내부에 기록된 시각을 현지 시간으로 초까지 표시합니다. 구분할 수 없는 항목은 기존 표시를 유지합니다. 새 ZIP 백업은 파일 수정 시각도 보존합니다.
 
@@ -167,6 +176,6 @@ Android 입력과 USB 직접 입력은 서로 다른 설정을 사용합니다. 
 
 ## 프로젝트 정보
 
-[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.56/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
+[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.57/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
 
 이 프로젝트는 Sony Interactive Entertainment 및 Santa Monica Studio와 관계없는 비공식 포트입니다. 각 외부 구성 요소에는 해당 라이선스가 적용됩니다.

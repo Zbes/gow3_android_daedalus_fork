@@ -1,8 +1,26 @@
-# FSR 4.1 Lite 실험 · Snapdragon 8 Elite
+# NPU 1.5× 및 FSR 4.1 Lite 실험 · Snapdragon 8 Elite
 
 [한국어](#한국어) · [English](#english)
 
 ## 한국어
+
+### 0.57 · NPU 1.5× 공간 필터
+
+**홈 → 화면 → Qualcomm QNN 받기**로 준비한 뒤 **NPU 1.5×**를 선택하고 **적용**을 누르세요. 이미 준비된 QNN은 다시 받지 않아도 됩니다. 내부 해상도는 720p로 설정됩니다. 렌더러 자동, 프레임 생성 끄기 또는 2배로 게임을 다시 시작하세요. Android 13 이상, Snapdragon 8 Elite(SM8750)와 지원되는 Vulkan 드라이버가 필요합니다.
+
+게임 전용 모델 가중치를 쓰지 않는 고정 계수 필터입니다. Vulkan이 입력을 8비트로 준비하고, HTP에서 6×6 합성곱 한 번으로 입력 2×2 간격마다 출력 3×3 픽셀을 계산합니다. Vulkan이 결과를 1080p로 펼치고 가장자리 3픽셀을 보정합니다. 직전 프레임의 계산 결과를 사용하므로 한 프레임 지연될 수 있습니다. 드라이버에 따라 버퍼 복사 비용이 달라집니다.
+
+| 관찰한 표시 | 의미 |
+| --- | --- |
+| `PORT_QNN probe=port_sr_720_v1 … slots=2 rc=0x0` | 두 버퍼에서 준비용 연산 성공 |
+| `PORT_SR ready` | GPU와 HTP가 사용할 버퍼 준비 완료 |
+| `PORT_VIDEO 1280x720 1920x1080 npu15` · HUD `N15` | 실제 프레임에 NPU 결과를 사용 |
+| `PORT_LITE spatial` | HTP 처리 시간(µs), GPU 시간 자리(0), 결과 사용 횟수, 작업 제출 횟수 |
+| `G1` | 준비 중이거나 결과가 늦거나 사용할 수 없어 GSR 1 처리 |
+
+연속 120회 결과를 받지 못하거나 처리에 실패하면 해당 렌더러 세션에서는 GSR 1을 사용합니다. NPU 1.5×는 Lite GPU로 전환하지 않습니다. 전력과 화질은 같은 장면에서 비교하세요.
+
+### FSR 4.1 Lite
 
 0.53부터 FSR 4.1 Lite 모델 가중치와 셰이더, 연산 그래프가 포함되어 있습니다. Asterwake APK는 필요 없습니다. Lite는 기본으로 꺼져 있으며, ZeroFG나 LSFG만 사용할 때는 Qualcomm QNN을 받지 않아도 됩니다.
 
@@ -40,7 +58,7 @@
 3. 내보낸 로그에서 `PORT_RENDERER active=sync2`, `PORT_OUTPUT`, `PORT_VIDEO`, `PORT_LITE`를 확인합니다. `PORT_LITE` 뒤에는 상태, HTP와 GPU 시간(µs), 적용한 HTP 결과 수, 전체 처리 횟수, 사유가 붙습니다. `submitted`만 증가하고 `consumed`가 0이면 화면에 HTP 결과가 반영되지 않은 것입니다.
 4. 720p와 900p에서도 같은 비교를 반복합니다. 화면 전환, 백그라운드 복귀, 설정 해제 후 재시작도 확인합니다. 실기에서 처리 시간과 화질을 확인하기 전에는 성능 개선 수치를 제시할 수 없습니다.
 
-초기화 중에는 원래 화면을 표시합니다. 0.56은 NPU 초기화에 실패하거나 유효한 Lite 출력 120회 연속으로 NPU 결과를 쓰지 못하면 기본적으로 해당 세션에서 GSR 1로 전환합니다. **NPU 사용 불가 시 절전**을 끄면 0.54와 같은 Lite GPU 처리를 선택할 수 있습니다. 이 경우 프레임 시간과 전력 소모가 늘 수 있습니다. 초기 설정에는 검증된 QNN 파일이 필요합니다.
+초기화 중에는 원래 화면을 표시합니다. 0.56부터 NPU 초기화에 실패하거나 유효한 Lite 출력 120회 연속으로 NPU 결과를 쓰지 못하면 기본적으로 해당 세션에서 GSR 1로 전환합니다. **NPU 사용 불가 시 절전**을 끄면 0.54와 같은 Lite GPU 처리를 선택할 수 있습니다. 이 경우 프레임 시간과 전력 소모가 늘 수 있습니다. 초기 설정에는 검증된 QNN 파일이 필요합니다.
 
 `PORT_OUTPUT`은 요청한 설정입니다. `PORT_VIDEO`의 마지막 항목이 `fsr41`일 때 실제로 Lite 출력이 쓰입니다. `PORT_QNN`에서 V79 라이브러리와 장치 초기화 상태를 확인하고, `PORT_LITE_FALLBACK`에서 전환 사유를 확인하세요. Lite GPU로 전환한 뒤 `PORT_LITE gpu`와 처리 횟수 증가를 함께 확인하세요. `PORT_LITE off` 또는 `error`는 처리된 결과를 쓰지 못했다는 뜻입니다.
 
@@ -49,6 +67,16 @@
 **설정 → 로그 내보내기**를 사용하세요. `presentation-events.log`에서 `unchanged-frames`와 `frames-resumed`를 찾아 일시정지·재개 시점과 비교하세요. `android-game.log`의 `Stall:`, `Readback source`, `Wait profile:`에서 GPU 작업 하나를 오래 기다린 기록이 있는지 확인하세요. `PORT_READBACK_SLOW`는 긴 GPU 대기를, `PORT_READBACK_REUSE`는 중복 읽기 처리 횟수를 보여 줍니다.
 
 ## English
+
+### 0.57 · NPU 1.5× spatial filter
+
+Choose **Home → Video → Download Qualcomm QNN** once, then **NPU 1.5× → Apply** and restart. This selects 720p internally. Use Auto with frame generation off or 2× on Snapdragon 8 Elite, Android 13 or later and a compatible Vulkan driver.
+
+Vulkan packs the image for a fixed Catmull–Rom convolution on HTP. Each stride of two produces a 3×3 output tile. Vulkan unpacks the 1080p result and clamps the outer three pixels using the paired input. This mode uses no trained model. It can add a frame of latency.
+
+`PORT_QNN probe` tests both buffer slots. A frame that consumes the result reports `PORT_VIDEO 1280x720 1920x1080 npu15` and HUD `N15`. `PORT_LITE spatial` reports HTP microseconds, a reserved zero, consumed results and submitted jobs. The renderer uses GSR 1 (`G1`) for late results and stays on GSR 1 after a terminal error or 120 consecutive misses. Device performance and power use remain unverified.
+
+### FSR 4.1 Lite
 
 Since 0.53 the app includes the FSR 4.1.2 Lite weights, shaders and both quantised graph packs. Register the verified Qualcomm QNN runtime before selecting Lite. Completed setups carry over.
 
@@ -66,7 +94,7 @@ After a stall, use **Settings → Export logs**. In `presentation-events.log`, c
 
 ### Build and provenance
 
-- The [build workflow](https://github.com/Zbes/gow3_android_daedalus_fork/blob/4fbd9140c09493b0874e664b51e51c70698700c5/.github/workflows/lsfg4-arm64.yml) documents the complete commands. The release includes the adapter, 12 shaders, weights, two graph packs, the verified 720p layout changes and the [required notices and sources](FSR41-CREDITS.md). QNN remains external. The pinned Asterwake release is only a build input.
+- The [build workflow](https://github.com/Zbes/gow3_android_daedalus_fork/blob/c47a2055cc74847b682476bf37ff05a64d78ec23/.github/workflows/lsfg4-arm64.yml) documents the complete commands. The release includes the adapter, 12 shaders, weights, two graph packs, the verified 720p layout changes and the [required notices and sources](FSR41-CREDITS.md). QNN remains external. The pinned Asterwake release is only a build input.
 - Set `GOW3_BUILD_LITE=1` for both the renderer and packaging stages. Set `GOW3_LITE_SOURCE` to the pinned Asterwake checkout. [prepare_lite_sources.py](../tools/android/bionic/prepare_lite_sources.py) reads Git objects at `d9d6cf756fc3d62716ab88863042a1b804214421` and removes the bounded 12 ms result wait while retaining slot validation. See the [GPL source and license](https://github.com/Link-248/asterwake/tree/d9d6cf756fc3d62716ab88863042a1b804214421/dm/gfx/vk_android/fsr4npu).
 - [stage_lite.py](../tools/android/bionic/stage_lite.py) verifies the model archive and Qualcomm QNN 2.52.0 AAR before selecting the allowed files. The pinned generator creates the matching 720p shaders and graphs. Both tiers and the V79 stub and skeleton must pass verification. The project uses direct in-process QNN. It does not install a companion, provision DSP access or change device permissions.
 - Use only inputs you are permitted to use. Review the [upstream notices](https://github.com/Link-248/asterwake/blob/d9d6cf756fc3d62716ab88863042a1b804214421/android/NOTICE.md) and Qualcomm terms separately. Keep generated asset data, archives, device caches, game content and signing material out of Git.
