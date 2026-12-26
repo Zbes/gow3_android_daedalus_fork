@@ -94,10 +94,12 @@ def contents(z):
 
 
 def main():
+    notice = Path('gpu/shadps4/video_core/host_shaders/SPATIAL-NOTICES.md').read_bytes()
     pin(BASE, SHA256)
     with ZipFile(BASE) as reference:
         if sys.argv[1:] == ['prepare']:
             prepare(reference)
+            (ASSETS / 'upscaler_notices.txt').write_bytes(notice)
             for prefix in TARGETS:
                 data = payload(reference, prefix)
                 if prefix == 'runtime':
@@ -110,6 +112,8 @@ def main():
         elif len(sys.argv) == 3 and sys.argv[1] == 'verify':
             with ZipFile(sys.argv[2]) as built:
                 a, b = contents(reference), contents(built)
+                if b.pop('assets/upscaler_notices.txt', None) != digest(notice):
+                    raise ValueError('Missing or altered spatial shader notices')
                 changed = [name for name in a.keys() | b.keys() if a.get(name) != b.get(name)]
                 if set(changed) != {'assets/runtime.payload','assets/runtime.sha256'}:
                     raise ValueError('Unexpected packaged changes: '+str(changed))
