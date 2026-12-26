@@ -70,6 +70,10 @@ int main() {
     static_assert(NeedBaseline(false, true, false, 1<<20));
     static_assert(!NeedBaseline(true, true, true, 4));
     static_assert(Unchanged(17, 17) && !Unchanged(0, 0) && !Unchanged(17, 18));
+    unsetenv("GOW3_PORT_VRS");
+    assert(!PortEffects::Vrs(true) && PortEffects::Vrs(false));
+    setenv("GOW3_PORT_VRS", "10", 1);
+    assert(!PortEffects::Vrs(true));
     for (unsigned mask = 0; mask < 16; ++mask) {
         setenv("GOW3_PORT_VIEWS", mask & 1 ? "1" : "0", 1);
         setenv("GOW3_PORT_UBO", mask & 2 ? "1" : "0", 1);

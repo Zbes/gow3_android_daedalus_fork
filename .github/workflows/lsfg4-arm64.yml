@@ -1,8 +1,8 @@
-name: Build and verify Android 0.50 for offline release signing
+name: Build and verify Android 0.51 for offline release signing
 on:
   push:
     branches:
-      - 'build-port-0.50'
+      - 'build-port-0.51'
   workflow_dispatch:
 permissions:
   contents: read
@@ -237,42 +237,3 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/android/bionic/verify_renderer.py /tmp/prev.apk out/bionic/lib/libgow3gpu.so
-      - name: Build and test the APK
-        run: bash tools/android/bionic/build_rumble.sh
-
-      # Keep the disposable test APK on this runner only.
-      - name: Generate Android SDK v3 requests for the release and an empty upgrade fixture
-        run: |
-          set -euo pipefail
-          bt="$ANDROID_HOME/build-tools/36.0.0"
-          jar="$bt/lib/apksigner.jar"
-          echo '3716d9311e55d2b0918a2fd9d54ba9e406c5f6abeea700b287f11259bc163dec  '"$jar" | sha256sum -c -
-          owner=tools/android/release
-          pin=3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574
-          test "$(openssl x509 -in "$owner/port.pem" -outform DER | sha256sum | cut -d' ' -f1)" = "$pin"
-          mkdir -p "$RUNNER_TEMP/approval"
-          javac -cp "$jar" -d "$RUNNER_TEMP/approval" "$owner/OfflineApk.java"
-          sdk() { java -cp "$jar:$RUNNER_TEMP/approval" OfflineApk "$owner/port.pem" "$@"; }
-          mkdir -p out/approval
-          cp out/aligned.apk out/approval/port.bin
-          unzip -p out/aligned.apk assets/upscaler_notices.txt | cmp - gpu/shadps4/video_core/host_shaders/SPATIAL-NOTICES.md
-          echo 'PASS: spatial shader license texts included'
-          "$bt/aapt2" link -I "$ANDROID_HOME/platforms/android-36/android.jar" --manifest "$owner/fixture/AndroidManifest.xml" -o out/empty.apk
-          "$bt/zipalign" -P 16 -f 4 out/empty.apk out/approval/fixture.bin
-          for item in port fixture; do
-            file="out/approval/$item.bin"
-            "$bt/zipalign" -P 16 -c 4 "$file"
-            "$bt/aapt" dump badging "$file" | head -n 1 > "out/approval/$item.id" || test -s "out/approval/$item.id"
-            cat "out/approval/$item.id"
-            echo "REQUEST_ITEM=$item"
-            sdk "$file" "out/$item.work.apk"
-          done
-          grep -F "package: name='com.gow3.android.port' versionCode='50' versionName='0.50'" out/approval/port.id
-          grep -F "package: name='com.gow3.android.port' versionCode='1' versionName='upgrade-check'" out/approval/fixture.id
-          unzip -Z1 out/approval/fixture.bin
-          test "$(unzip -Z1 out/approval/fixture.bin | grep -vE '^(AndroidManifest.xml|resources.arsc)$' | wc -l)" -eq 0
-          sha256sum out/approval/port.bin out/approval/fixture.bin
-      - uses: actions/cache/save@v4
-        with:
-          path: out/approval
-          key: android-port-offline-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}

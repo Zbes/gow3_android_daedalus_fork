@@ -304,7 +304,7 @@ private fun EffectSettings(values: Map<String, String>, save: (String, String) -
     }
     if (expanded) {
         for (option in ro.cobrabm.fexdroid.ScreenEffect.values()) {
-            val enabled = values[option.key] != "0"
+            val enabled = option.enabled(values[option.key])
             var focused by remember { mutableStateOf(false) }
             val shape = RoundedCornerShape(6.dp)
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)

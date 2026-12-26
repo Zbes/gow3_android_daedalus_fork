@@ -218,7 +218,7 @@ final class SettingsDialog {
             heading(options,activity.getString(R.string.sync2_title));
             for (ScreenEffect option : ScreenEffect.values()) {
                 Switch control = toggle(options, activity.getString(option.label),
-                    !"0".equals(get(option.key,"1")));
+                    option.enabled(get(option.key,"")));
                 control.setMinHeight(dp(48));
                 effectOptions[option.ordinal()] = control;
                 TextView hint = new TextView(activity);
@@ -358,7 +358,7 @@ final class SettingsDialog {
                     if ("auto".equals(policy)) {
                         for (ScreenEffect option : ScreenEffect.values()) {
                             boolean enabled = effectOptions[option.ordinal()].isChecked();
-                            boolean wasEnabled = !"0".equals(get(option.key,"1"));
+                            boolean wasEnabled = option.enabled(get(option.key,""));
                             if (enabled != wasEnabled) changed.put(option.key, enabled ? "1" : "0");
                         }
                     }

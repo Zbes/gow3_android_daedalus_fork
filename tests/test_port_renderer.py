@@ -28,7 +28,7 @@ mode=$2
 export LD_LIBRARY_PATH=classic:python:custom
 choice=$3
 export FAIL=$4
-effects=${5:-1111}
+effects=${5:-}
 setting() {
   case "$1" in
     renderer_policy) echo "$choice";;
@@ -62,11 +62,11 @@ echo "RESULT ${GOW3_PORT_RENDERER:-classic} $LD_LIBRARY_PATH"
                 self.assertEqual(p.returncode,0,p)
                 prefix = tmp+'/lib/sync2:' if active=='sync2' else ''
                 self.assertIn('RESULT '+active+' '+prefix+'classic:python:custom',p.stdout,p)
-                self.assertIn('EFFECTS '+('1111' if active=='sync2' else 'xxxx'),p.stdout,p)
-            for flags in ['0111','1011','1101','1110','0000','1z1z']:
+                self.assertIn('EFFECTS '+('1101' if active=='sync2' else 'xxxx'),p.stdout,p)
+            for flags in ['0111','1011','1101','1110','0000','1z1z','1111','11z1']:
                 p = subprocess.run(['sh','-c',script,'sh',tmp,'game','auto','none',flags],
                                    text=True,capture_output=True,check=True)
-                self.assertIn('EFFECTS '+flags.replace('z','1'),p.stdout,p)
+                self.assertIn('EFFECTS '+''.join(('0' if i == 2 else '1') if v=='z' else v for i,v in enumerate(flags)),p.stdout,p)
             print('PASS: automatic renderer, migration and four independent effect controls')
             print('PASS: renderer selection, AOT isolation, missing library and safe preflight fallback')
 

@@ -138,13 +138,16 @@ if [ "$mode" != aot-compile ]; then
             unset GOW3_PORT_RENDERER
             export LD_LIBRARY_PATH="$classic_path"
         else
-            # Independent opt-outs. Leave global classic, AOT and driver settings untouched.
+            # VRS is opt-in to preserve colour detail. Leave global classic, AOT and driver settings untouched.
             effect_flag() {
                 case "$(setting "sync2_$1" || true)" in 0) echo 0 ;; *) echo 1 ;; esac
             }
             export GOW3_PORT_VIEWS="$(effect_flag views)"
             export GOW3_PORT_UBO="$(effect_flag ubo)"
-            export GOW3_PORT_VRS="$(effect_flag vrs)"
+            case "$(setting sync2_vrs || true)" in
+                1) export GOW3_PORT_VRS=1 ;;
+                *) export GOW3_PORT_VRS=0 ;;
+            esac
             export GOW3_PORT_DEFER="$(effect_flag defer)"
         fi
     fi

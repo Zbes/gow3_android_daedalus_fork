@@ -12,7 +12,11 @@ inline bool Allow(bool sync2, const char* name) {
 }
 inline bool Views(bool sync2) { return Allow(sync2, "GOW3_PORT_VIEWS"); }
 inline bool Deferred(bool sync2) { return Allow(sync2, "GOW3_PORT_DEFER"); }
-inline bool Vrs(bool sync2) { return Allow(sync2, "GOW3_PORT_VRS"); }
+inline bool Vrs(bool sync2) {
+    if (!sync2) return true;
+    const char* enabled = std::getenv("GOW3_PORT_VRS");
+    return enabled && enabled[0] == '1' && !enabled[1];
+}
 inline unsigned TurnipLevel(bool sync2, unsigned level) {
     return level == 2 && !Allow(sync2, "GOW3_PORT_UBO") ? 1 : level;
 }
