@@ -50,7 +50,7 @@ public final class PauseProbe extends Activity {
         registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED);
         try {
             owner = new ProcessBuilder("/system/bin/sh","-c",
-                    "trap 'echo cleanup' EXIT; /system/bin/sh -c 'echo \"PORT_GAME_PID $$ $0\"; exec \"$@\"' \"$$\" /system/bin/sleep 180; exit $?")
+                    "trap 'echo cleanup' EXIT; /system/bin/sh -c 'echo \"PORT_GAME_PID $$ $0\"; exec \"$@\"' \"$$\" /system/bin/sleep 600; exit $?")
                     .redirectErrorStream(true).start();
             String line = new BufferedReader(new InputStreamReader(owner.getInputStream())).readLine();
             if (line==null || !line.startsWith(GameSuspension.MARKER)) throw new AssertionError(line);
@@ -174,6 +174,12 @@ public final class PauseProbe extends Activity {
             }
             assertKept();
             if (gate.pendingConfirmation()!=owner) throw new AssertionError("missing stop on return");
+            if (stops==2) {
+                int mask = getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+                if (mask != android.content.res.Configuration.UI_MODE_NIGHT_YES)
+                    throw new AssertionError("no night transition");
+                Log.i("PauseProbe","PASS: same child survived night mode change");
+            }
             checkState(true);
             if (stops==2) ((GameResumePrompt)cross.getParent()).setGlyph(GameResumePrompt.CROSS);
             int[] pos=new int[2];

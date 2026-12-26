@@ -37,6 +37,7 @@ keytool -genkeypair -keystore "$work/test.p12" -alias fixture -keyalg RSA -keysi
     --out "$work/probe.apk" "$work/aligned.apk"
 "$adb" -e install "$work/probe.apk"
 installed=true
+"$adb" -e shell cmd uimode night no
 "$adb" -e shell pm grant "$app" android.permission.POST_NOTIFICATIONS
 "$adb" -e shell am start -W -n "$app/$activity"
 pid="$("$adb" -e shell pidof "$app" | tr -d '\r')"
@@ -91,9 +92,21 @@ expect 'B ignored 1'
 expect 'resumed 1 via A'
 "$adb" -e shell input keyevent KEYCODE_SLEEP
 expect 'stopped 2'
+"$adb" -e shell dumpsys battery unplug
+"$adb" -e shell dumpsys deviceidle force-idle
+"$adb" -e shell dumpsys deviceidle get deep | grep -w IDLE
+sleep 60
+"$adb" -e shell cmd uimode night yes
+sleep 60
+test "$pid" = "$("$adb" -e shell pidof "$app" | tr -d '\r')"
+"$adb" -e shell dumpsys activity services "$app" | grep -F 'isForeground=true'
+"$adb" -e shell dumpsys deviceidle unforce
+"$adb" -e shell dumpsys battery reset
+echo "PASS: original PID and foreground service after 120 seconds, forced Doze and night mode"
 "$adb" -e shell input keyevent KEYCODE_WAKEUP
 "$adb" -e shell wm dismiss-keyguard
 expect 'awaiting confirmation 2'
+expect 'same child survived night mode change'
 capture_prompt ps
 # Touching the dimmed background must not resume the game.
 "$adb" -e shell input tap 40 180
