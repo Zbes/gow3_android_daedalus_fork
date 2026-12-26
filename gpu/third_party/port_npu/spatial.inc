@@ -95,9 +95,9 @@ int port_sr_record(WlFsr412Lite *c, VkCommandBuffer cb, VkBuffer *read_slot, uin
     // No worker may write the previous slot again until a later frame.
     pthread_mutex_lock(&c->npu_mu);
     F4Slot result = c->results[prev];
-    const int started = __atomic_load_n(&t->started[prev], __ATOMIC_ACQUIRE);
+    const uint64_t started = __atomic_load_n(&t->started[prev], __ATOMIC_ACQUIRE);
     pthread_mutex_unlock(&c->npu_mu);
-    PortSrStatus status = port_sr_final(result, expected, started);
+    PortSrStatus status = port_sr_final(result, expected, started != 0);
     if (status == SR_ERROR) return -1;
     if (status == SR_RECOVERED) {
         if (t->probe == SR_RECHECK) ++t->recovered; else ++t->immediate;
@@ -113,7 +113,10 @@ int port_sr_record(WlFsr412Lite *c, VkCommandBuffer cb, VkBuffer *read_slot, uin
     }
     if (status == SR_HTP_PENDING) {
         ++t->htp_late;
-        if (!c->npu_ahb_staging) port_sr_mid(&t->pressure, l4_us(), 1);
+        const uint64_t now = l4_us();
+        const int slow = port_sr_slow(t->published[prev], started, now);
+        if (slow) ++t->slow;
+        if (!c->npu_ahb_staging) port_sr_mid(&t->pressure, now, slow);
     } else ++t->gpu_late;
     return 0;
 }
@@ -147,11 +150,11 @@ void port_sr_kick(WlFsr412Lite *c) {
         const double n = jobs ? (double)jobs : 1.0;
         fprintf(stderr, "PORT_SR_TIMING seq=%u immediate=%u recovered=%u prime=%u reset=%u "
                 "gpu_pending=%u htp_pending=%u busy=%u jobs=%llu release_us=%.0f htp_us=%.0f "
-                "polls=%.1f mid=%llu power_errors=%llu\n",
+                "polls=%.1f mid=%llu power_errors=%llu slow=%u\n",
                 seq, t->immediate, t->recovered, t->prime, t->reset, t->gpu_late, t->htp_late,
                 t->busy, (unsigned long long)jobs, wait/n, us/n, polls/n,
-                (unsigned long long)boosts, (unsigned long long)errors);
-        t->prime = t->reset = t->immediate = t->recovered = t->gpu_late = t->htp_late = t->busy = 0;
+                (unsigned long long)boosts, (unsigned long long)errors, t->slow);
+        t->slow = t->prime = t->reset = t->immediate = t->recovered = t->gpu_late = t->htp_late = t->busy = 0;
         t->report_at = now;
     }
 }

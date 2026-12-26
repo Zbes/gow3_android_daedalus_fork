@@ -3,32 +3,43 @@ package ro.cobrabm.fexdroid;
 
 /** Stateful, in-place gain for 48 kHz stereo PCM16LE. Owned by the audio thread. */
 final class StereoGain {
-    private static final double PLUS_3 = Math.pow(10.0, 3.0 / 20.0);
-    private static final double PLUS_6 = Math.pow(10.0, 6.0 / 20.0);
-    private static final double PLUS_9 = Math.pow(10.0, 9.0 / 20.0);
+    // The menu, saved preference and DSP share these steps. Index 0 is exact bypass.
+    private static final int[] LEVELS_DB = {0, 3, 6, 9, 12, 15, 18};
+    private static final double[] RATIOS = new double[LEVELS_DB.length];
+    static {
+        for (int i = 1; i < LEVELS_DB.length; ++i) {
+            RATIOS[i] = Math.pow(10.0, LEVELS_DB[i] / 20.0);
+        }
+    }
     private static final int HOLD_FRAMES = 480; // 10 ms
     private static final double RELEASE = 1.0 - Math.exp(-1.0 / (48000.0 * 0.120));
 
     private double gain;
     private int hold;
 
+    static int levelCount() { return LEVELS_DB.length; }
+    static int levelDb(int index) { return LEVELS_DB[index]; }
+
+    static int levelIndex(int db) {
+        for (int i = 1; i < LEVELS_DB.length; ++i) {
+            if (LEVELS_DB[i] == db) return i;
+        }
+        return 0;
+    }
+
     static int parseDb(String value) {
-        if ("3".equals(value)) return 3;
-        if ("6".equals(value)) return 6;
-        if ("9".equals(value)) return 9;
+        for (int db : LEVELS_DB) {
+            if (Integer.toString(db).equals(value)) return db;
+        }
         return 0;
     }
 
     void process(byte[] pcm, int bytes, int db) {
-        final double target;
-        switch (db) {
-            case 3: target = PLUS_3; break;
-            case 6: target = PLUS_6; break;
-            case 9: target = PLUS_9; break;
-            default:
-                gain = 0.0;
-                hold = 0;
-                return; // Exact bypass, including -32768 and any pending partial frame.
+        final double target = RATIOS[levelIndex(db)];
+        if (target == 0.0) {
+            gain = 0.0;
+            hold = 0;
+            return; // Exact bypass, including -32768 and any pending partial frame.
         }
         if (gain == 0.0 || gain > target) gain = target;
         for (int i = 0; i + 3 < bytes; i += 4) {

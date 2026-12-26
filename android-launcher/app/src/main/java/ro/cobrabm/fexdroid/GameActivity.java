@@ -119,7 +119,7 @@ public final class GameActivity extends Activity {
     private LinearLayout perfHudItem, frameGenItem, displayModeItem;
     private PadBridge pad;
     private PadRumble rumble;
-    private boolean resumed;
+    private volatile boolean resumed;
     private void updateRumble() {
         if (rumble==null) return;
         if (resumed && hasWindowFocus() && !destroyed &&
@@ -129,7 +129,8 @@ public final class GameActivity extends Activity {
     private AudioBridge audio;
     private volatile Process xvfb, game;
     private final GameSuspension suspension = new GameSuspension();
-    private boolean presenterReady, waitingForReturn;
+    private boolean presenterReady;
+    private volatile boolean waitingForReturn;
     private Process returnOwner;
     private GameResumePrompt returnPrompt;
     private boolean returnGesture, discardReturnTouch;
@@ -491,16 +492,17 @@ public final class GameActivity extends Activity {
 
     private int soundGain() {
         int db=getSharedPreferences("gow3",MODE_PRIVATE).getInt("audio_gain_db",0);
-        return db==3 || db==6 || db==9 ? db : 0;
+        return StereoGain.levelDb(StereoGain.levelIndex(db));
     }
     private String soundLabel(int db) {
         return db==0 ? getString(R.string.port_audio_default) : "Stereo · +"+db+" dB";
     }
     private void chooseSoundGain() {
-        String[] labels={soundLabel(0),soundLabel(3),soundLabel(6),soundLabel(9)};
+        String[] labels=new String[StereoGain.levelCount()];
+        for (int i=0;i<labels.length;++i) labels[i]=soundLabel(StereoGain.levelDb(i));
         ConsoleUi.dialog(this).setTitle(getString(R.string.port_audio_gain))
-            .setSingleChoiceItems(labels,soundGain()/3,(dialog,which) -> {
-                int db=which*3;
+            .setSingleChoiceItems(labels,StereoGain.levelIndex(soundGain()),(dialog,which) -> {
+                int db=StereoGain.levelDb(which);
                 getSharedPreferences("gow3",MODE_PRIVATE).edit().putInt("audio_gain_db",db).apply();
                 if (audio!=null) audio.setGainDb(Integer.toString(db));
                 setDetail(soundItem,labels[which]);
@@ -1325,6 +1327,24 @@ public final class GameActivity extends Activity {
         }
     }
 
+    private volatile long startedMs;
+    private final PerfHudMetrics.SensorLog sensors=new PerfHudMetrics.SensorLog();
+
+    private void logSensors() {
+        Process owner=game;
+        long session=startedMs;
+        long now=android.os.SystemClock.elapsedRealtime();
+        if (owner==null || perfHud==null || !sensors.due(now,session)) return;
+        final String mode=fgRequested<2 ? "off" : zeroFg() ? "zerofg" : lsfg4() ? "lsfg4" : "lsfg";
+        final String meta=" sessionMs="+session+" target="+targetFps+" fgRequested="+fgRequested+
+                " fgMode="+mode;
+        worker.execute(() -> {
+            if (destroyed || game!=owner || !resumed || waitingForReturn ||
+                    android.os.SystemClock.elapsedRealtime()-now>2000) return;
+            try { perfHud.logSensors(meta,session); } catch (RuntimeException ignored) {}
+        });
+    }
+
     private void logFrameGeneration() {
         long now=android.os.SystemClock.elapsedRealtime();
         if (fgRequested<2 || game==null || now<nextFgReport || !reportingFg.compareAndSet(false,true)) return;
@@ -1393,6 +1413,7 @@ public final class GameActivity extends Activity {
             if (!hadError && status.getVisibility()!=View.GONE && frames>0) status.setVisibility(View.GONE);
             if (nativeGame && game!=null && hasWindowFocus() && !hadError && !drawerOpen &&
                 !imeOpen && (saveList==null || !saveList.visible())) {
+                if (frames>0) logSensors();
                 String event=frameWatch.sample(android.os.SystemClock.elapsedRealtime(),frames);
                 if (event!=null) recordEvent(event);
             } else frameWatch.reset();
@@ -1659,6 +1680,7 @@ public final class GameActivity extends Activity {
                     ROOT+"/bin/sh",BASE+"/run-gow3.sh","game");
             synchronized (suspension) {
                 suspension.begin(launched);
+                startedMs=launchTime;
                 game=launched;
             }
             if (destroyed) { stopGame(); return; }

@@ -436,12 +436,26 @@ struct LitePass::State {
         image.oldLayout = initialized ? read_only : VK_IMAGE_LAYOUT_UNDEFINED;
         image.newLayout = general;
         image.subresourceRange = colour;
-        VkMemoryBarrier slots{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
-        slots.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_HOST_WRITE_BIT;
-        slots.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-        d.CmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_HOST_BIT,
-                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &slots, 0, nullptr,
-                             fused ? 0u : 1u, fused ? nullptr : &image);
+        if (fused) {
+            // Only reuse of this slot needs ordering. QNN FOREIGN ownership
+            // and the input image transition are handled independently.
+            VkBufferMemoryBarrier slot{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+            slot.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
+                                 VK_ACCESS_HOST_READ_BIT | VK_ACCESS_HOST_WRITE_BIT;
+            slot.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+            slot.srcQueueFamilyIndex = slot.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            slot.buffer = input_buf;
+            slot.size = VK_WHOLE_SIZE;
+            d.CmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_HOST_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &slot, 0, nullptr);
+        } else {
+            VkMemoryBarrier slots{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            slots.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_HOST_WRITE_BIT;
+            slots.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+            d.CmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_HOST_BIT,
+                                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &slots, 0, nullptr, 1, &image);
+        }
         initialized = true;
         const VkDescriptorImageInfo images[] = {
             {nearest, source, read_only}, {VK_NULL_HANDLE, result.view, general}};

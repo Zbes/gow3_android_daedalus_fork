@@ -80,10 +80,10 @@ final class PerfHudOverlay extends View {
     private long prevGameTicks = -1, prevGameNanos;
     private int gamePid = -1, gamePidScanCooldown;
     // GPU 节点发现状态：null = 尚未发现
-    private String[] gpuPaths;
+    private volatile String[] gpuPaths;
     private int gpuFailures;
     private String clockPath;
-    private boolean noHeadroom;
+    private volatile boolean noHeadroom;
     private long nextHeadroom;
     private String lastHeadroom;
     private long lastSampleNanos;
@@ -163,7 +163,7 @@ final class PerfHudOverlay extends View {
         samples=cursor=0;
         samplerHandler.post(() -> {
             lastSampleNanos=0; lastFrames=-1; nextMemory=0;
-            discharge.reset(); nextHudReport=0; resetEngine(); nextEngineScan=0;
+            discharge.reset(); latestPower=null; resetEngine(); nextEngineScan=0;
             noHeadroom=false; nextHeadroom=0; lastHeadroom=null; gpuPaths=null;
             prevCpuSys=null; prevGameTicks=-1;
             tick();
@@ -259,8 +259,8 @@ final class PerfHudOverlay extends View {
         return Integer.MIN_VALUE;
     }
 
-    private long nextHudReport;
-    private String gpuSource="none";
+    private volatile PowerSample latestPower;
+    private volatile String gpuSource="none";
     private volatile PerfHudMetrics.GpuTime gpuTime;
 
     String drawerScaler() {
@@ -275,21 +275,38 @@ final class PerfHudOverlay extends View {
     synchronized void finishGameTiming(PerfHudMetrics.GpuTime timing) {
         if (gpuTime == timing) gpuTime = null;
     }
-    private void reportHud(long now,String source,int status,int plugged,int mv,int current,int avg,
-                           boolean energy,boolean charge) {
-        if (now<nextHudReport) return;
-        nextHudReport=now+30000;
+    private static final class PowerSample {
+        final long at;
+        int plugged=-1,status=BatteryManager.BATTERY_STATUS_UNKNOWN,mv=-1;
+        int ua=Integer.MIN_VALUE,avg=Integer.MIN_VALUE,uah=Integer.MIN_VALUE;
+        long nwh=Long.MIN_VALUE;
+        String source="no_battery_data",power="—";
+        PowerSample(long now) { at=now; }
+    }
+
+    // Called on GameActivity's serial worker. Reuse the HUD reading when
+    // available, otherwise read only the battery without starting the HUD.
+    private final PerfHudMetrics.Discharge logMeter=new PerfHudMetrics.Discharge();
+    private long logSession;
+    void logSensors(String meta,long session) {
         File logs=new File(context.getFilesDir(),"gow3port/logs");
         if (!logs.isDirectory()) return;
-        File log=new File(logs,"hud-sensors.log");
-        try (java.io.PrintWriter out=new java.io.PrintWriter(new java.io.FileOutputStream(log,log.length()<8192))) {
-            out.println("timeMs="+System.currentTimeMillis()+" sdk="+android.os.Build.VERSION.SDK_INT+
-                " gpuSource="+gpuSource+" gpu="+gpuText()+" cpu="+cpuText()+
-                " readableGpuNodes="+(gpuPaths==null ? 0 : gpuPaths.length)+
-                " engineCounters="+(engineInfo!=null)+" gpuHeadroomDisabled="+noHeadroom+
-                " status="+status+" plugged="+plugged+" mV="+mv+
-                " nowUA="+current+" averageUA="+avg+" energyCounter="+energy+
-                " chargeCounter="+charge+" powerSource="+source+" power="+drawPower);
+        long now=SystemClock.elapsedRealtime();
+        if (session!=logSession) { logSession=session; logMeter.reset(); }
+        boolean shown=running;
+        PowerSample p=shown && HudFields.selected(fields,HudFields.POWER) ? latestPower : null;
+        if (p==null || now-p.at>1500) {
+            p=sampleBattery(now,false,true,logMeter);
+        } else logMeter.reset();
+        String[] paths=gpuPaths;
+        try {
+            PerfHudMetrics.SensorLog.append(logs,"timeMs="+System.currentTimeMillis()+" sdk="+android.os.Build.VERSION.SDK_INT+
+                " gpuSource="+(shown ? gpuSource : "off")+" gpu="+(shown ? gpuText() : "—")+
+                " cpu="+(shown ? cpuText() : "—")+" readableGpuNodes="+(shown && paths!=null ? paths.length : 0)+
+                " engineCounters="+(shown && engineInfo!=null)+" gpuHeadroomDisabled="+(shown && noHeadroom)+
+                " status="+p.status+" plugged="+p.plugged+" mV="+p.mv+" nowUA="+p.ua+" averageUA="+p.avg+
+                " energyCounter="+(p.nwh>0)+" chargeCounter="+(p.uah>0)+
+                " powerSource="+p.source+" power="+p.power+meta+" hud="+shown+" ageMs="+Math.max(0,now-p.at));
         } catch (java.io.IOException | SecurityException ignored) {}
     }
 
@@ -309,50 +326,56 @@ final class PerfHudOverlay extends View {
         boolean readTemp=HudFields.selected(mask,HudFields.TEMP);
         boolean readPower=HudFields.selected(mask,HudFields.POWER);
         if (!readPower) {
+            latestPower=null;
             discharge.reset();
             if (!readTemp) return;
         }
-        int plugged=-1,status=BatteryManager.BATTERY_STATUS_UNKNOWN,mv=-1;
-        int ua=Integer.MIN_VALUE,avg=Integer.MIN_VALUE,uah=Integer.MIN_VALUE;
-        long nwh=Long.MIN_VALUE;
-        String source="no_battery_data";
+        PowerSample sample=sampleBattery(now,readTemp,readPower,discharge);
+        if (readPower) {
+            drawPower=sample.power;
+            latestPower=sample;
+        }
+    }
+
+    private PowerSample sampleBattery(long now,boolean readTemp,boolean readPower,PerfHudMetrics.Discharge discharge) {
+        PowerSample p=new PowerSample(now);
         try {
             Intent state=context.registerReceiver(null,batteryState);
             if (state==null || !state.getBooleanExtra(BatteryManager.EXTRA_PRESENT,true)) {
-                discharge.reset(); return;
+                discharge.reset(); return p;
             }
             if (readTemp) temperature=PerfHudMetrics.batteryTemperature(state.getIntExtra(
                 BatteryManager.EXTRA_TEMPERATURE,Integer.MIN_VALUE));
-            if (!readPower) return;
-            plugged=state.getIntExtra(BatteryManager.EXTRA_PLUGGED,-1);
-            status=state.getIntExtra(BatteryManager.EXTRA_STATUS,BatteryManager.BATTERY_STATUS_UNKNOWN);
-            if (plugged<0) { discharge.reset(); return; }
-            if (plugged!=0 || status==BatteryManager.BATTERY_STATUS_CHARGING) {
+            if (!readPower) return p;
+            p.plugged=state.getIntExtra(BatteryManager.EXTRA_PLUGGED,-1);
+            p.status=state.getIntExtra(BatteryManager.EXTRA_STATUS,BatteryManager.BATTERY_STATUS_UNKNOWN);
+            if (p.plugged<0) { discharge.reset(); return p; }
+            if (p.plugged!=0 || p.status==BatteryManager.BATTERY_STATUS_CHARGING) {
                 discharge.reset();
-                source="external";
-                drawPower=context.getString(status==BatteryManager.BATTERY_STATUS_CHARGING ?
+                p.source="external";
+                p.power=context.getString(p.status==BatteryManager.BATTERY_STATUS_CHARGING ?
                         R.string.hud_charging:R.string.hud_connected);
-                return;
+                return p;
             }
-            boolean draining=status==BatteryManager.BATTERY_STATUS_DISCHARGING;
-            mv=PerfHudMetrics.voltageMv(state.getIntExtra(BatteryManager.EXTRA_VOLTAGE,-1));
-            if (mv<0) mv=powerSupply("voltage_now",true);
-            ua=batteryInt(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
-            if (Double.isNaN(PerfHudMetrics.measuredWatts(ua,mv,draining))) {
-                avg=batteryInt(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE);
-                if (Double.isNaN(PerfHudMetrics.measuredWatts(avg,mv,draining))) {
+            boolean draining=p.status==BatteryManager.BATTERY_STATUS_DISCHARGING;
+            p.mv=PerfHudMetrics.voltageMv(state.getIntExtra(BatteryManager.EXTRA_VOLTAGE,-1));
+            if (p.mv<0) p.mv=powerSupply("voltage_now",true);
+            p.ua=batteryInt(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
+            if (Double.isNaN(PerfHudMetrics.measuredWatts(p.ua,p.mv,draining))) {
+                p.avg=batteryInt(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE);
+                if (Double.isNaN(PerfHudMetrics.measuredWatts(p.avg,p.mv,draining))) {
                     int raw=powerSupply("current_now",false);
-                    if (!Double.isNaN(PerfHudMetrics.measuredWatts(raw,mv,draining))) ua=raw;
+                    if (!Double.isNaN(PerfHudMetrics.measuredWatts(raw,p.mv,draining))) p.ua=raw;
                     else {
-                        nwh=batteryEnergy();
-                        uah=batteryInt(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER);
+                        p.nwh=batteryEnergy();
+                        p.uah=batteryInt(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER);
                     }
                 }
             }
-            drawPower=discharge.reading(now,draining,mv,ua,avg,nwh,uah);
-            source=discharge.source;
+            p.power=discharge.reading(now,draining,p.mv,p.ua,p.avg,p.nwh,p.uah);
+            p.source=discharge.source;
         } catch (RuntimeException ignored) { discharge.reset(); }
-        finally { if (readPower) reportHud(now,source,status,plugged,mv,ua,avg,nwh>0,uah>0); }
+        return p;
     }
 
     private void sampleFps() {
@@ -456,7 +479,7 @@ final class PerfHudOverlay extends View {
      * GPU：节点发现一次固定使用；全部候选连续 GPU_REDISCOVER_TICKS 个 tick 读不到时
      * 重新发现，满足「计数来源恢复后恢复显示」。
      */
-    private String engineInfo;
+    private volatile String engineInfo;
     private int enginePid=-1;
     private long lastEngineTick,nextEngineScan;
     private PerfHudMetrics.EngineTime lastEngine;

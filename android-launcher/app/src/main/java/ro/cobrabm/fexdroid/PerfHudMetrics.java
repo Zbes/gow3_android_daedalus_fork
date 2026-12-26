@@ -400,6 +400,30 @@ final class PerfHudMetrics {
         }
     }
 
+    // Activity poll on the main thread, file I/O on its existing serial worker.
+    static final class SensorLog {
+        static final int LIMIT=128*1024;
+        private long next,session;
+        boolean due(long now,long started) {
+            if (session==started && now<next) return false;
+            session=started;
+            next=now+10_000;
+            return true;
+        }
+
+        static synchronized void append(File dir,String line) throws java.io.IOException {
+            if (!dir.isDirectory()) return;
+            File log=new File(dir,"hud-sensors.log");
+            if (log.length()>=LIMIT) {
+                java.nio.file.Files.move(log.toPath(),new File(dir,"hud-sensors.previous.log").toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            try (java.io.FileOutputStream out=new java.io.FileOutputStream(log,true)) {
+                out.write((line+"\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+        }
+    }
+
     static final class Discharge {
         private final CounterWindow energy=new CounterWindow(), charge=new CounterWindow();
         private long last=-1;

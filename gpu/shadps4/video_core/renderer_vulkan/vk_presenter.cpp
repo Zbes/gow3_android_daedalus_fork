@@ -531,10 +531,18 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
 
     draw_scheduler.EndRendering();
     const auto cmdbuf = draw_scheduler.CommandBuffer();
-    cmdbuf.pipelineBarrier2(vk::DependencyInfo{
-        .imageMemoryBarrierCount = 1,
-        .pImageMemoryBarriers = &pre_barrier,
-    });
+    const auto prepare_output = [&] {
+        cmdbuf.pipelineBarrier2(vk::DependencyInfo{
+            .imageMemoryBarrierCount = 1,
+            .pImageMemoryBarriers = &pre_barrier,
+        });
+    };
+#if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
+    const bool pack_first = lite_pass && pp_pass.HasNpuDecode() && !lite_pass->SpatialFallback();
+#else
+    constexpr bool pack_first = false;
+#endif
+    if (!pack_first) prepare_output();
 
     VideoCore::ImageViewInfo view_info{};
     view_info.format = GetFrameViewFormat(attribute.attrib.pixel_format);
@@ -643,6 +651,9 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
         }
     }
 #endif
+    // Record NPU input and its GPU release event before touching the
+    // presentation target, in the same command buffer and submission.
+    if (pack_first) prepare_output();
 #ifdef __ANDROID__
     // Keep the real frame on the original high-quality spatial pass. If the
     // CPU-side LSFG device is ready, feed it a native-size, colour-correct

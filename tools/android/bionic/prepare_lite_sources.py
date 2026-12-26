@@ -206,7 +206,7 @@ def spatial_worker(unit):
 
     replace('#include "fsr4_slot.h"', '#include "fsr4_slot.h"\n#include "sr_policy.h"')
     replace("    F4Slot results[2];", "    F4Slot results[2];\n    PortSrTiming sr;")
-    replace("    int htp_is_idle = 0;", "    int htp_is_idle = 0;\n    PortSrVote sr_vote = {0};")
+    replace("    int htp_is_idle = 0;", "    int htp_is_idle = 0;\n    PortSrVote sr_vote = {0};\n    PortSrWake sr_wake = {0};")
     replace("""        c->npu_q_head++;
         pthread_mutex_unlock(&c->npu_mu);
 
@@ -215,6 +215,9 @@ def spatial_worker(unit):
         const uint64_t published = c->sr.published[slot];
         pthread_mutex_unlock(&c->npu_mu);
 
+        const int sr_adaptive = c->sr.enabled && c->released[slot] && !c->npu_ahb_staging;
+        if (first_job || htp_is_idle) sr_wake = (PortSrWake){0};
+        const uint32_t sr_hint = sr_adaptive ? port_sr_hint(&sr_wake) : 0;
         int sr_boost = 0, sr_error = 0;
         unsigned sr_polls = 0;
         if (c->sr.enabled) {
@@ -230,15 +233,28 @@ def spatial_worker(unit):
                 first_job = htp_is_idle = 0;
             }
         } else if (first_job || htp_is_idle) {""")
+    replace("        int gpu_ready = 0;", """        int gpu_ready = 0;
+        const uint64_t sr_wait_start = sr_adaptive ? l4_us() : 0;""")
+    replace("            struct timespec ts = { 0, (iter == 0) ? 1000000L : 250000L };",
+            """            struct timespec ts = { 0, (iter == 0) ? 1000000L : 250000L };
+            if (sr_adaptive) {
+                const uint64_t now = l4_us();
+                const uint64_t elapsed = now - sr_wait_start;
+                if (elapsed >= 250000) break;
+                uint32_t delay = port_sr_sleep_us(sr_hint, now - published, (unsigned)iter);
+                if (delay > 250000 - elapsed) delay = (uint32_t)(250000 - elapsed);
+                ts.tv_nsec = (long)delay * 1000L;
+            }""")
     replace("            if (c->released[slot]) {",
             "            ++sr_polls;\n            if (c->released[slot]) {")
     replace("""        int success = 0;
         uint32_t elapsed = 0;""", """        const uint64_t sr_ready = c->sr.enabled ? l4_us() : 0;
+        if (sr_adaptive && gpu_ready) port_sr_observe(&sr_wake, sr_ready - published);
         int success = 0;
         uint32_t elapsed = 0;""")
     replace("""            if (wl_fsr4_qnn_exec_offsets_zc(c->npu_qnn, slot,""",
             """            if (c->sr.enabled)
-                __atomic_store_n(&c->sr.started[slot], 1, __ATOMIC_RELEASE);
+                __atomic_store_n(&c->sr.started[slot], l4_us(), __ATOMIC_RELEASE);
             if (wl_fsr4_qnn_exec_offsets_zc(c->npu_qnn, slot,""")
     replace("                // Closed-loop adaptive HTP gear shifting in Async mode", """
                 // Publish valid spatial work before logging or changing power.

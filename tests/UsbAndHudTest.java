@@ -170,6 +170,30 @@ final class UsbAndHudTest {
         assert PerfHudMetrics.sourceFrames(2,false,null,120,sec)==0;
         System.out.println("PASS: game CPU usage and summed per-source-frame time, invalid samples omitted");
         System.out.println("PASS: RAM, CPU time, battery temperature, watts, charging, external and missing data");
+        {
+            var schedule=new PerfHudMetrics.SensorLog();
+            java.io.File dir=java.nio.file.Files.createTempDirectory("hud-sensor-test").toFile();
+            java.io.File current=new java.io.File(dir,"hud-sensors.log");
+            java.io.File rotated=new java.io.File(dir,"hud-sensors.previous.log");
+            try {
+                // The old 8 KiB truncation could reduce a 14-minute run to one row.
+                for (int ms=0; ms<900_000; ms+=1000) {
+                    boolean due=schedule.due(ms,77);
+                    assert due==(ms%10_000==0);
+                    if (due) PerfHudMetrics.SensorLog.append(dir,"timeMs="+ms+" sessionMs=77 "+
+                            "x".repeat(300)+" power=≈7.7 W");
+                }
+                assert java.nio.file.Files.readAllLines(current.toPath()).size()==90;
+                assert schedule.due(899_001,78) && !schedule.due(899_002,78);
+                java.nio.file.Files.write(current.toPath(),new byte[PerfHudMetrics.SensorLog.LIMIT]);
+                PerfHudMetrics.SensorLog.append(dir,"sessionMs=78");
+                assert rotated.length()==PerfHudMetrics.SensorLog.LIMIT;
+                assert java.nio.file.Files.readString(current.toPath()).equals("sessionMs=78\n");
+            } finally {
+                current.delete(); rotated.delete(); dir.delete();
+            }
+            System.out.println("PASS: periodic power log survives long play, restart and rotation");
+        }
         PerfHudMetrics.Discharge meter=new PerfHudMetrics.Discharge();
         assert meter.reading(0,true,4000,1200000,0,0,0).equals("≈4.8 W");
         assert meter.reading(1000,false,4000,1200000,0,0,0).equals("—");

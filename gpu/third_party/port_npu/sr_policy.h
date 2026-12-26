@@ -13,12 +13,46 @@ static inline void port_sr_clear_pressure(PortSrPressure *p) {
     p->previous_late = p->mid_until = 0; // never bypass the power budget via a reset
 }
 
+// A late GPU hand-off is not a slow inference. Count only work that
+// entered QNN promptly and has been in that path for at least 3 ms.
+static inline int port_sr_slow(uint64_t published, uint64_t started, uint64_t now) {
+    return started && started >= published && started - published <= 11000 &&
+           now >= started && now - started >= 3000;
+}
+
+// Worker only. Use the fastest of the last three inputs. A sudden drop
+// immediately shortens the next wait, a rise needs three samples to persist.
+typedef struct { uint32_t age[3]; unsigned next; } PortSrWake;
+
+static inline void port_sr_observe(PortSrWake *w, uint64_t us) {
+    w->age[w->next] = us > 20000 ? 0 : (uint32_t)us;
+    w->next = (w->next + 1u) % 3u;
+}
+
+static inline uint32_t port_sr_hint(const PortSrWake *w) {
+    uint32_t us = 12000;
+    for (int i=0; i<3; ++i) if (w->age[i] < us) us = w->age[i];
+    return us;
+}
+
+static inline uint32_t port_sr_sleep_us(uint32_t hint, uint64_t age, unsigned iter) {
+    // Always check the event first. Only coalesce wakeups well before
+    // predicted completion. Preserve the usual cadence near the deadline.
+    if (iter == 0 && age < 1000) return 1000u;
+    if (hint >= 7000 && age < hint - 3500u) {
+        uint32_t early = hint - 3000u - (uint32_t)age;
+        return early < 1500u ? early : 1500u;
+    }
+    if (hint >= 10000 && age >= hint && age < 15000) return 175u;
+    return 250u;
+}
+
 static inline int port_sr_mid(PortSrPressure *p, uint64_t now, int in_qnn) {
     if (!in_qnn || now < p->retry_after) return 0;
     if (p->previous_late && now >= p->previous_late && now - p->previous_late <= 150000) {
         p->previous_late = 0;
-        p->mid_until = now + 750000;
-        p->retry_after = now + 5000000;
+        p->mid_until = now + 500000;
+        p->retry_after = now + 10000000;
         ++p->windows;
         return 1;
     }
@@ -68,11 +102,12 @@ static inline PortSrStatus port_sr_final(F4Slot result, uint32_t seq, int starte
 // pressure, stats and probe are owned by the draw thread. Job data and
 // worker counters are shared exclusively under npu_mu, except started[].
 typedef struct {
-    int enabled, started[2];
+    int enabled;
+    uint64_t started[2];
     uint64_t published[2], requested_until;
     uint64_t gpu_wait_us, htp_us, polls, jobs, boosts, power_errors;
     PortSrPressure pressure;
     PortSrStatus probe;
     uint64_t report_at;
-    unsigned prime, reset, immediate, recovered, gpu_late, htp_late, busy;
+    unsigned slow, prime, reset, immediate, recovered, gpu_late, htp_late, busy;
 } PortSrTiming;
