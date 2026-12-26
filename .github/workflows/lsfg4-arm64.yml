@@ -1,4 +1,4 @@
-name: Check experimental Lite V79 inputs
+name: Build and test V79 Lite integration without publication
 on:
   push:
     branches:
@@ -12,6 +12,7 @@ jobs:
     timeout-minutes: 60
     env:
       GOW3_JOBS: '4'
+      GOW3_BUILD_LITE: '1'
       GOW3_UB2_NATIVE_ONLY: '1'
     steps:
       - uses: actions/checkout@v4
@@ -22,7 +23,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: gradle
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-36 platforms;android-37.0 build-tools;36.0.0 ndk;29.0.14206865'
@@ -48,6 +48,90 @@ jobs:
             "$clang" -std=gnu11 -DVK_USE_PLATFORM_ANDROID_KHR=1 -fsyntax-only "gpu/third_party/port_lite/$f.c"
           done
           echo 'PASS: extracted source syntax, model checksums and HTP runtime staging'
+      - name: Pin both ARM64 runtimes to the signed 0.25 build for the renderer update
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          curl -fsSL --retry 4 --max-time 240 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.25/gow3-android-port-0.25.apk' -o /tmp/prev.apk
+          echo '4ddbce39d91542e7264c7e95fcbca60d19b40b955850fb24cd43ef1bc30a7d7f  /tmp/prev.apk' | sha256sum -c -
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 30 --print-certs /tmp/prev.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574'
+          python3 - <<'PY'
+          import io, tarfile, zipfile
+          with zipfile.ZipFile('/tmp/prev.apk') as apk:
+              data = apk.read('assets/runtime.payload')
+              with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as package:
+                  start = package.extractfile('gow3port/run-bionic.sh').read()
+                  assert b'GOW3_LSFG_SYNC=host' in start
+                  assert b'unset GOW3_LSFG_FRAMES' not in start
+                  wanted = {b'GOW3_LSFG_FRAMES', b'GOW3_LSFG_STATS', b'framegen.stats'}
+                  for member in package.getmembers():
+                      if not member.isfile() or '/arm64/' not in member.name or member.size<100000: continue
+                      blob = package.extractfile(member).read()
+                      if blob[:4]==b'\x7fELF':
+                          wanted={key for key in wanted if key not in blob}
+                          if not wanted: break
+                  if wanted: raise SystemExit("Unsupported LSFG controls: "+str(wanted))
+          print('PASS: packaged ARM64 renderer contains live LSFG frame depth, telemetry and host fence support')
+          PY
+          cp /tmp/prev.apk out/port-0.25.apk
+          echo "GOW3_DUAL_RENDERER=1" >> "$GITHUB_ENV"
+      - name: Exercise Vulkan barriers, layered texture readback and renderer selection
+        run: |
+          set -euo pipefail
+          python3 tests/test_port_renderer.py
+          python3 tests/test_port_renderer_perf.py
+          g++ -std=c++20 -O2 -pthread -Igpu/shadps4 tests/test_warmup_inbox.cpp -o /tmp/warmup
+          /tmp/warmup
+          python3 tests/test_android_partial_height.py
+          g++ -std=c++20 -O2 -Igpu/shadps4 tests/test_readback_queue.cpp -o /tmp/test-readback
+          /tmp/test-readback
+          echo 'PASS: released readback byte dependencies and neighboring writes'
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers glslang-tools spirv-tools
+          python3 tests/test_spatial_scalers.py
+          python3 tests/test_port_msaa.py
+          for t in shader_prefetch lsfg_pacing; do
+            g++ -std=c++20 -O2 -pthread -Igpu/shadps4 "tests/test_$t.cpp" -o "/tmp/$t"
+            "/tmp/$t"
+          done
+          g++ -std=c++20 -O2 -Igpu/shadps4 tests/test_port_sync2.cpp -lvulkan -o /tmp/test-sync2
+          export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -name 'lvp*.json' -print -quit)"
+          test -f "$VK_ICD_FILENAMES"
+          export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation XDG_RUNTIME_DIR="$RUNNER_TEMP"
+          export VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
+          /tmp/test-sync2 2>&1 | tee /tmp/sync-test.log
+          if grep -Eq 'VUID-|Validation Error|SYNC-HAZARD|ERROR / SPEC' /tmp/sync-test.log; then exit 1; fi
+      - name: Check regional AOT, cache validation and Android controls
+        run: |
+          set -euo pipefail
+          for t in graphics_options ub2_aot_local ub2_regional_patches ub2_native_only ub2_aot_launcher_gate gow3_dual_release gow3_release_ui android_requested_controls android_game_language gow3_fps_policy; do
+            python3 -m unittest discover -s tests -p "test_${t}.py"
+          done
+          cc -std=c11 -O2 -I. -Isrc -pthread tests/test_pad_bionic.c -o /tmp/test-pad
+          /tmp/test-pad
+          cc -std=c11 -O2 -Wall -Wextra -Werror -Isrc tests/test_save_picker.c -o /tmp/test-save
+          /tmp/test-save
+          cc -std=c11 -O2 -I. -Isrc -pthread tests/test_audio_blocks.c -o /tmp/test-blocks
+          /tmp/test-blocks
+          cc -std=c11 -O1 -I. -Isrc -pthread -fsanitize=address,undefined -fno-omit-frame-pointer tests/test_audio_blocks.c -o /tmp/test-blocks-safe
+          /tmp/test-blocks-safe --quick
+          cc -std=c11 -O2 -Itools/android/bionic/present tests/test_gow3_present_pacing.c -o /tmp/test-pacing
+          /tmp/test-pacing
+          javac -d /tmp/rumble-tests android-launcher/app/src/main/java/ro/cobrabm/fexdroid/KishiFrame.java tests/KishiFrameTest.java
+          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.KishiFrameTest
+          drv=android-launcher/app/src/main/java/ro/cobrabm/fexdroid
+          javac -d /tmp/rumble-tests "$drv"/{WiredXbox,PerfHudMetrics,FpsSelection,GameExitLog,FrameWatch}.java tests/UsbAndHudTest.java
+          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.UsbAndHudTest
+          javac -d /tmp/rumble-tests "$drv/StereoGain.java" tests/StereoGainTest.java
+          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.StereoGainTest
+          javac -d /tmp/rumble-tests "$drv/PadLayout.java" tests/PadLayoutTest.java
+          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.PadLayoutTest
+          python3 tests/check_usb_pressure.py
+          PYTHONPATH=scripts:tests python3 tests/verify_korean_resolutions.py
+          javac -d /tmp/rumble-tests "$drv/WiredXbox.java" tests/UsbQueueTest.java
+          timeout 25 java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.UsbQueueTest
+          javac -d /tmp/rumble-tests android-launcher/app/src/main/java/com/gow3/android/data/PortRelease.java tests/PortReleaseTest.java
+          java -ea -cp /tmp/rumble-tests PortReleaseTest
       - uses: mamba-org/setup-micromamba@v2
         with:
           environment-file: ci/environment.yml
@@ -68,3 +152,43 @@ jobs:
         if: steps.deps.outputs.cache-hit != 'true'
         shell: bash -el {0}
         run: bash tools/android/bionic/build_deps.sh
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: renderer-r29-26-${{ github.sha }}
+          restore-keys: renderer-r29-26-
+      - name: Build ARM64 renderer from source
+        shell: bash -el {0}
+        run: |
+          set -euo pipefail
+          export CMAKE_CXX_COMPILER_LAUNCHER=ccache CMAKE_C_COMPILER_LAUNCHER=ccache
+          export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=1400M
+          bash tools/android/bionic/build_gpu.sh
+          ccache -s
+          llvm="$GOW3_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$llvm/llvm-strip" --strip-unneeded out/bionic/lib/libgow3gpu.so
+          readelf -dW out/bionic/lib/libgow3gpu.so | grep -E 'SONAME|NEEDED|RPATH'
+          du -h out/bionic/lib/libgow3gpu.so
+          python3 - <<'PY'
+          from pathlib import Path
+          lib = Path('out/bionic/lib/libgow3gpu.so').read_bytes()
+          for s in (b'PORT_LITE ', b'GOW3_PORT_LITE_DIR', b'libQnnHtp.so'):
+              assert s in lib, s
+          print("PASS: built Android renderer contains the Lite bridge and QNN loader")
+          PY
+      - name: Cache completed native builds before packaging
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .local-deps/android/bionic-prefix
+          key: arm64-r29-26-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
+      - uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ccache
+          key: renderer-r29-26-${{ github.sha }}
+      - name: Verify renderer ABI, driver commands and frame generation
+        run: |
+          set -euo pipefail
+          python3 tools/android/bionic/verify_renderer.py /tmp/prev.apk out/bionic/lib/libgow3gpu.so
+      - name: Build and test the APK
+        run: bash tools/android/bionic/build_rumble.sh

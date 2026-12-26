@@ -629,7 +629,12 @@ public final class GameActivity extends Activity {
     /** The rows' second lines: the current settings, read when the drawer opens. */
     /** Upstream bloodframe: state file watched by the Bionic presenter every ~250ms.
      * The imported DLL is user-provided; no DLL is bundled into this APK. */
+    private volatile boolean liteSession;
     private void chooseFrameGeneration() {
+        if (liteSession) {
+            android.widget.Toast.makeText(this,R.string.lite_v79_conflict,android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
         new FrameGenDialog(this,new File(BASE),this::refreshDrawer).show();
     }
 
@@ -855,6 +860,11 @@ public final class GameActivity extends Activity {
         if (updateDir!=null) env.put("GOW3_PATCH_DIR",updateDir);
         if (bionicRuntime()) {
             GpuDriverManager.configureEnvironment(this,env);
+            if (args.length>=3 && "game".equals(args[args.length-1]) &&
+                    "fsr41".equals(setting("port_scaler")) && GpuDriverManager.hasLitePack(this) &&
+                    getSharedPreferences("gow3",MODE_PRIVATE).getInt("framegen_multiplier",0)<2) {
+                env.put("GOW3_PORT_LITE_ELIGIBLE","1");
+            }
             if (GpuDriverManager.isUb2(this)) {
                 env.put("GOW3_CPU_AOT","1");
                 // SurfaceControl onCommit is available from Android 12. The
@@ -1431,6 +1441,7 @@ public final class GameActivity extends Activity {
     private void startGame() {
         if (destroyed) return;
         hadError=false;
+        liteSession=false;
         new File(BASE,"framegen.stats").delete(); // no previous-session FG readings
         new File(BASE,"save-list.ui").delete();
         new File(BASE,"save-list.ui.reply").delete();
@@ -1466,6 +1477,11 @@ public final class GameActivity extends Activity {
                             effectPlan=null;
                         }
                         if (line.startsWith("PORT_VIDEO ")) gpuTime.videoLine(line);
+                        if (game==launched && line.startsWith("PORT_LITE ")) {
+                            gpuTime.liteLine(line,android.os.SystemClock.elapsedRealtime());
+                            // Never enable a second asynchronous producer mid-session.
+                            if (line.startsWith("PORT_LITE loading ")) liteSession=true;
+                        }
                         if (line.startsWith("UB2_COST_SUMMARY ")) {
                             gpuTime.accept(line, android.os.SystemClock.elapsedRealtime());
                         }

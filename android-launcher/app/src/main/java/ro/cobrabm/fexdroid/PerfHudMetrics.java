@@ -109,12 +109,47 @@ final class PerfHudMetrics {
      *  The sum excludes time waiting between submissions. It is not a load percentage. */
     static final class GpuTime {
         volatile String video="";
+        private volatile String lite="";
+        private volatile long liteAt;
+        // Only display HTP after the renderer consumes a result. A requested mode,
+        // compiled graph or a prior successful frame is insufficient.
+        void liteLine(String line,long now) {
+            String[] words=line.split(" ",7);
+            String status="";
+            if (words.length>=6 && "PORT_LITE".equals(words[0])) {
+                switch (words[1]) {
+                    case "loading": status="Lite …"; break;
+                    case "gpu": status="Lite GPU"; break;
+                    case "error": case "off": status="Lite off"; break;
+                    case "npu":
+                        try {
+                            long us=Long.parseLong(words[2]);
+                            long used=Long.parseLong(words[4]);
+                            if (used>0 && us>=0 && us<=1000000)
+                                status=us==0 ? "Lite HTP" :
+                                    String.format(java.util.Locale.ROOT,"HTP %.1f ms",us/1000.0);
+                        } catch (NumberFormatException ignored) {}
+                        break;
+                }
+            }
+            lite=status;
+            liteAt=now;
+        }
+        String videoText(long now) {
+            long age=now-liteAt;
+            String label=lite;
+            return age<0 || age>4500 || label.isEmpty() ? video : video+" "+label;
+        }
         private static final java.util.regex.Pattern VIDEO = java.util.regex.Pattern.compile(
-            "PORT_VIDEO ([1-9][0-9]{1,3})x([1-9][0-9]{1,3}) ([1-9][0-9]{1,3})x([1-9][0-9]{1,3}) (off|fsr1|sgsr1)");
+            "PORT_VIDEO ([1-9][0-9]{1,3})x([1-9][0-9]{1,3}) ([1-9][0-9]{1,3})x([1-9][0-9]{1,3}) (off|fsr1|sgsr1|fsr41)");
         void videoLine(String line) {
             java.util.regex.Matcher m=VIDEO.matcher(line);
             if (!m.matches()) { video=""; return; }
             String source=m.group(2)+"p";
+            if ("fsr41".equals(m.group(5))) {
+                video=source+"→"+m.group(4)+"p";
+                return;
+            }
             video="off".equals(m.group(5)) ? source :
                 source+"→"+m.group(4)+"p "+("fsr1".equals(m.group(5)) ? "FSR1" : "SGSR1");
         }

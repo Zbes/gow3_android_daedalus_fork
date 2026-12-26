@@ -270,7 +270,7 @@ def derive(game, config, state_path, env, regional_out=None, patches_dir=None, p
         # Request a larger presentation surface only for a verified guest size.
         # Never let an old spatial GSR2 selection stack with a second filter.
         scaler=ini.get('port_scaler','off')
-        if ini.get('upscaler')=='gsr2' or scaler not in ('fsr1','sgsr1'):
+        if ini.get('upscaler')=='gsr2' or scaler not in ('fsr1','sgsr1','fsr41'):
             scaler='off'
         active=updates.get('GOW3_PATCH_INPUT_RES')
         if not active:
@@ -279,6 +279,12 @@ def derive(game, config, state_path, env, regional_out=None, patches_dir=None, p
         target={'426x240':'1280x720','640x360':'1280x720','752x424':'1280x720',
                 '854x480':'1280x720','960x540':'1280x720',
                 '1280x720':'1920x1080','1600x900':'1920x1080'}.get(active)
+        if scaler == 'fsr41':
+            # This affects presentation only. AOT must still use the same guest patch plan.
+            if env.get('GOW3_PORT_LITE_ELIGIBLE') != '1' or active not in ('960x540','1280x720','1600x900'):
+                scaler='off'
+            else:
+                updates['GOW3_PORT_LITE_INPUT']=active
         updates['GOW3_PORT_SCALER']=scaler if target else 'off'
         updates['GOW3_PORT_OUTPUT']=target if target and scaler!='off' else ''
     if unified_fps:

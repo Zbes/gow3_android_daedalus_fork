@@ -484,4 +484,7 @@
     <string name="port_audio_default">Original · stereo</string>
     <string name="port_scaling_title">Upscaling and filters</string>
     <string name="port_scaling_hint">Restart with Sync2 to upscale up to 540p to 720p, or 720p and 900p to 1080p. The Korean edition checks 540p, 720p and 900p and uses native resolution if verification fails.</string>
+    <string name="lite_v79_name">FSR 4.1 Lite · NPU test</string>
+    <string name="lite_v79_hint">Turn off frame generation and restart with Auto at 540p, 720p or 900p. Colour only. The HUD shows HTP when a real NPU result is used.</string>
+    <string name="lite_v79_conflict">Disable FSR 4.1 Lite and restart before enabling frame generation.</string>
 </resources>

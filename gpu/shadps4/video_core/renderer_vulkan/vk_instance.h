@@ -49,6 +49,14 @@ public:
     bool IsMultisampleStorageImageSupported() const {
         return features.shaderStorageImageMultisample;
     }
+    // Lite's GPU pre/post passes use compute subgroup quads, fp16 and integer dots.
+    // AHB import and QUEUE_FAMILY_FOREIGN are already required for Android.
+    bool SupportsPortLite() const {
+        return vk12_features.shaderFloat16 && vk13_features.shaderIntegerDotProduct &&
+               bool(vk11_props.subgroupSupportedStages & vk::ShaderStageFlagBits::eCompute) &&
+               bool(vk11_props.subgroupSupportedOperations & vk::SubgroupFeatureFlagBits::eQuad);
+    }
+
     bool IsShaderFloat16Enabled() const {
         return vk12_features.shaderFloat16;
     }

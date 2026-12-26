@@ -32,3 +32,8 @@ local.properties
 game
 # User-approved mobile action artwork is part of the launcher.
 !android-launcher/app/src/main/assets/gow3-controls/*.png
+
+# Private, generated Lite build inputs
+/gpu/third_party/port_lite/
+/out/port-lite/
+*.aar

@@ -156,6 +156,9 @@ endforeach()
 add_custom_target(host_shaders DEPENDS ${SHADER_HEADERS})
 
 file(GLOB_RECURSE VIDEO_CORE CONFIGURE_DEPENDS shadps4/video_core/*.cpp)
+# Keep optional Android-only sources out of the recursive desktop and regular builds.
+set(PORT_LITE_PASS "${CMAKE_CURRENT_SOURCE_DIR}/shadps4/video_core/renderer_vulkan/host_passes/lite_pass.cpp")
+list(REMOVE_ITEM VIDEO_CORE "${PORT_LITE_PASS}")
 file(GLOB_RECURSE RECOMPILER CONFIGURE_DEPENDS shadps4/shader_recompiler/*.cpp)
 list(FILTER VIDEO_CORE EXCLUDE REGEX "renderdoc\\.cpp$")
 set(COMMON
@@ -187,6 +190,23 @@ add_library(gow3gpu ${GOW3GPU_KIND} ${VIDEO_CORE} ${RECOMPILER} ${COMMON} ${SHIM
     shadps4/core/libraries/kernel/equeue.cpp ${AVPLAYER}
     shadps4/core/libraries/videodec/video_utils.cpp)
 add_dependencies(gow3gpu host_shaders)
+if(ANDROID AND "$ENV{GOW3_BUILD_LITE}" STREQUAL "1")
+    if(NOT ANDROID_ABI STREQUAL "arm64-v8a" OR CMAKE_SYSTEM_VERSION VERSION_LESS "30")
+        message(FATAL_ERROR "Lite requires Android ARM64 API 30 or later")
+    endif()
+    set(PORT_LITE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/port_lite")
+    if(NOT EXISTS "${PORT_LITE_DIR}/fsr412_lite.c" OR NOT EXISTS "${PORT_LITE_DIR}/vka_ndsr_fsr4in.h")
+        message(FATAL_ERROR "Run tools/android/bionic/prepare_lite_sources.py with the pinned Asterwake checkout first")
+    endif()
+    target_sources(gow3gpu PRIVATE
+        "${PORT_LITE_DIR}/fsr412_lite.c" "${PORT_LITE_DIR}/fsr4_qnn.c" "${PORT_LITE_PASS}")
+    target_include_directories(gow3gpu PRIVATE "${PORT_LITE_DIR}")
+    target_compile_features(gow3gpu PRIVATE c_std_11)
+    target_compile_definitions(gow3gpu PRIVATE GOW3_PORT_LITE=1)
+    # Android, nativewindow and dl are already linked. The optional QNN runtime
+    # is opened by soname and Vulkan calls use the selected driver's dispatch.
+    target_link_libraries(gow3gpu PRIVATE log m)
+endif()
 # In-game settings menu: Dear ImGui (third_party/imgui, MIT) with its Vulkan backend, and an
 # embedded Cyrillic font (third_party/fonts).
 target_sources(gow3gpu PRIVATE third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp

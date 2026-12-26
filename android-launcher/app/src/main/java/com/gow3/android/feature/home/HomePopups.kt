@@ -122,8 +122,10 @@ internal fun HomePopup(
     val isBionic = ro.cobrabm.fexdroid.GpuDriverManager.supported(LocalContext.current)
     val hasSpatial = isBionic && ro.cobrabm.fexdroid.GpuDriverManager.isUb2(LocalContext.current) &&
         !ro.cobrabm.fexdroid.GpuDriverManager.useMaliRuntime(LocalContext.current)
+    val liteContext = LocalContext.current
+    val offerLite = remember(liteContext) { hasSpatial && ro.cobrabm.fexdroid.GpuDriverManager.hasLitePack(liteContext) }
     var scaler by remember(kind) { mutableStateOf(if (ini["upscaler"] == "gsr2") "gsr2"
-        else ini["port_scaler"]?.takeIf { hasSpatial && it in listOf("fsr1", "sgsr1") } ?: "off") }
+        else ini["port_scaler"]?.takeIf { (hasSpatial && it in listOf("fsr1", "sgsr1")) || (offerLite && it == "fsr41") } ?: "off") }
     var gsrPreset by remember(kind) {
         mutableStateOf((ini["preset"] ?: "0").takeIf { it in listOf("0", "1", "2", "3", "4") } ?: "0")
     }
@@ -156,6 +158,11 @@ internal fun HomePopup(
                         if (hasSpatial) {
                             OptionRow("FSR 1 · EASU", scaler == "fsr1") { scaler = "fsr1" }
                             OptionRow("Snapdragon GSR 1", scaler == "sgsr1") { scaler = "sgsr1" }
+                            if (offerLite) {
+                                OptionRow(stringResource(R.string.lite_v79_name), scaler == "fsr41") { scaler = "fsr41" }
+                                if (scaler == "fsr41") Text(stringResource(R.string.lite_v79_hint),
+                                    color = LauncherColors.accent, fontSize = 12.sp)
+                            }
                             Text(stringResource(R.string.port_scaling_hint),
                                 color = LauncherColors.textMuted, fontSize = 12.sp)
                         }

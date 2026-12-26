@@ -240,6 +240,17 @@ public final class GpuDriverManager {
         }
     }
 
+    // The private test pack only contains an SM8750/V79 stub and DSP skeleton.
+    // SoC matching permits an attempt; the driver and inference results are authoritative.
+    public static boolean hasLitePack(Context context) {
+        if (Build.VERSION.SDK_INT < 33 || !isUb2(context) || useMaliRuntime(context)) return false;
+        String soc=Build.SOC_MODEL;
+        if (soc==null || !soc.trim().matches("(?i)SM8750(?:[-_ ][A-Z0-9]+)*")) return false;
+        try (java.io.InputStream notice=context.getAssets().open("port_lite_notice.txt")) {
+            return notice.read()!=-1;
+        } catch (java.io.IOException absent) { return false; }
+    }
+
     public static boolean isUb2(Context context) {
         String name=context.getPackageName();
         return "com.gow3.android.port".equals(name) ||

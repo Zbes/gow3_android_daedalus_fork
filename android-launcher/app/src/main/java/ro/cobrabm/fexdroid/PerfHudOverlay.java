@@ -576,7 +576,7 @@ final class PerfHudOverlay extends View {
     private String rateText() {
         String rate=snapFpsSegment==null ? String.valueOf(snapFps) : snapFpsSegment;
         PerfHudMetrics.GpuTime timing=gpuTime;
-        String video=timing==null ? "" : timing.video;
+        String video=timing==null ? "" : timing.videoText(android.os.SystemClock.elapsedRealtime());
         return video.isEmpty() ? rate : rate+" · "+video;
     }
 

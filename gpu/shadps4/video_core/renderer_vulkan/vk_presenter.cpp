@@ -177,6 +177,9 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
         fsr_pass.Create(device, instance.GetAllocator(), num_images);
     }
     pp_pass.Create(device, swapchain.GetSurfaceFormat().format);
+#if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
+    lite_pass = HostPasses::LitePass::Create(instance, swapchain.GetExtent(), lsfg_requested.On());
+#endif
     Gow3Overlay::Init(instance, swapchain.GetSurfaceFormat().format, num_images);
 
     const bool binary_cache = EmulatorSettingsImpl::Flag("GOW3_PIPELINE_BINARIES", true) &&
@@ -221,6 +224,13 @@ Presenter::~Presenter() {
     Check(draw_scheduler.CommandBuffer().reset());
     Check(present_scheduler.CommandBuffer().reset());
     Check(flip_scheduler.CommandBuffer().reset());
+#if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
+    if (lite_pass) {
+        draw_scheduler.GetWorkSemaphore()->Refresh();
+        draw_scheduler.PopPendingOperations();
+        lite_pass.reset();
+    }
+#endif
 
     const vk::Device device = instance.GetDevice();
     for (auto& frame : present_frames) {
@@ -299,6 +309,9 @@ void Presenter::RecreateFrame(Frame* frame, u32 width, u32 height) {
 }
 
 Frame* Presenter::PrepareLastFrame() {
+#if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
+    if (lite_pass) lite_pass->Invalidate();
+#endif
     if (last_submit_frame == nullptr) {
         return nullptr;
     }
@@ -520,8 +533,11 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
         }
         image_view = *image.FindView(view_info).image_view;
         image_size = vk::Extent2D{image.info.size.width, image.info.size.height};
-        runtime.Transit(&image, vk::ImageLayout::eShaderReadOnlyOptimal,
-                        vk::PipelineStageFlagBits2::eFragmentShader,
+        vk::PipelineStageFlags2 readers = vk::PipelineStageFlagBits2::eFragmentShader;
+#if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
+        if (lite_pass) readers |= vk::PipelineStageFlagBits2::eComputeShader;
+#endif
+        runtime.Transit(&image, vk::ImageLayout::eShaderReadOnlyOptimal, readers,
                         vk::AccessFlagBits2::eShaderRead);
         runtime.FlushBarriers();
     }
@@ -552,10 +568,32 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     // the post process pass still sRGB encoded and has to be decoded there instead.
     pp_settings.srgb_input =
         attribute.attrib.pixel_format == Libraries::VideoOut::PixelFormat::A2R10G10B10Srgb;
-    pp_pass.Render(cmdbuf, image_view, image_size, *frame, pp_settings);
+    auto final_settings = pp_settings;
+    auto final_input = image_size;
+#if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
+    HostPasses::LitePass::Result lite{};
+    if (lite_pass) {
+        const bool sdr = !frame->is_hdr && !pp_settings.hdr &&
+            attribute.attrib.pixel_format != Libraries::VideoOut::PixelFormat::A2R10G10B10Bt2020Pq;
+        lite = lite_pass->Render(draw_scheduler, cmdbuf, image_view, image_size,
+                                 vk::Extent2D{frame->width, frame->height},
+                                 !upscaled && sdr,
+                                 pp_settings.srgb_input != 0,
+                                 view_info.mapping.r == vk::ComponentSwizzle::eB);
+        if (lite.view) {
+            image_view = lite.view;
+            final_input = vk::Extent2D{frame->width, frame->height};
+            final_settings.srgb_input = 0; // Lite returns linear RGBA16F.
+        }
+    }
+#endif
+    pp_pass.Render(cmdbuf, image_view, final_input, *frame, final_settings);
 #ifdef __ANDROID__
     // Only log dimensions from a real frame, including any scaler fallback.
-    const char* scaler = pp_pass.ActiveScaler(image_size, *frame, pp_settings);
+    const char* scaler = pp_pass.ActiveScaler(final_input, *frame, final_settings);
+#if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
+    if (lite.used_npu) scaler = "fsr41";
+#endif
     static thread_local unsigned last_w{}, last_h{}, last_out_w{}, last_out_h{};
     static thread_local const char* last_scaler{};
     if (last_w != image_size.width || last_h != image_size.height ||
@@ -609,6 +647,9 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
 }
 
 Frame* Presenter::PrepareBlankFrame(bool present_thread) {
+#if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
+    if (lite_pass) lite_pass->Invalidate();
+#endif
     // Request a free presentation frame.
     Frame* frame = GetRenderFrame();
 
@@ -1023,6 +1064,9 @@ void Presenter::ApplyLsfgState(const Gow3LsfgState::State& next) {
 }
 
 void Presenter::ApplyLsfgOutputMode() {
+#if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
+    if (lite_pass) lite_pass->SetFrameGeneration(lsfg_requested.On());
+#endif
     swapchain.SetFrameGeneration(lsfg ? lsfg->Multiplier() : 0, lsfg && lsfg->Paced());
     ApplyFramesCap();
 }

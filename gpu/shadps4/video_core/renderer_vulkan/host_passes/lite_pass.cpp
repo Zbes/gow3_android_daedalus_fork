@@ -1,0 +1,511 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Android presenter integration for the Asterwake FSR 4.1.2 Lite colour-only path.
+#if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
+
+#include "video_core/renderer_vulkan/host_passes/lite_pass.h"
+#include "video_core/renderer_vulkan/vk_instance.h"
+#include "video_core/renderer_vulkan/vk_scheduler.h"
+#include <vk_mem_alloc.h>
+#include "fsr412_lite.h"
+#include "vka_ndsr_fsr4in.h"
+
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <pthread.h>
+#include <string>
+#include <unistd.h>
+#include <utility>
+
+namespace {
+// Only the recording thread enters the three C callbacks. The HTP worker never owns
+// the draw scheduler. Its completion does not retire descriptor sets or colour images.
+thread_local Vulkan::Scheduler* recording = nullptr;
+}
+
+extern "C" uint64_t vka_rp_fence() {
+    return recording->CurrentTick();
+}
+extern "C" uint64_t vka_done() {
+    auto* timeline = recording->GetWorkSemaphore();
+    timeline->Refresh();
+    return timeline->KnownGpuTick();
+}
+extern "C" void vka_after(uint64_t fence, void (*fn)(void*), void* arg) {
+    // The adapter only retires replaced copies on the tick being recorded.
+    if (!fn || !recording || fence > recording->CurrentTick()) {
+        std::fprintf(stderr, "PORT_LITE error 0 0 0 0 invalid_retirement\n");
+        return;
+    }
+    recording->DeferOperation([fn, arg] { fn(arg); });
+}
+
+namespace Vulkan::HostPasses {
+namespace {
+constexpr VkFormat fp16 = VK_FORMAT_R16G16B16A16_SFLOAT;
+constexpr auto read_only = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+constexpr auto general = VK_IMAGE_LAYOUT_GENERAL;
+constexpr VkImageSubresourceRange colour{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+constexpr VkImageUsageFlags output_usage = VK_IMAGE_USAGE_STORAGE_BIT |
+    VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+using Clock = std::chrono::steady_clock;
+
+bool FillDispatch(const Instance& instance, WlVkDispatch& d) {
+    // Use the loader selected by this VkInstance, including custom Turnip.
+    if (!instance.SupportsPortLite()) return false;
+    d.instance = instance.GetInstance();
+    d.phys_dev = instance.GetPhysicalDevice();
+    d.device = instance.GetDevice();
+    d.graphics_qf = instance.GetGraphicsQueueFamilyIndex();
+    const auto get = VULKAN_HPP_DEFAULT_DISPATCHER.vkGetInstanceProcAddr;
+    d.GetDeviceProcAddr = VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceProcAddr;
+    if (!get || !d.GetDeviceProcAddr) return false;
+#define GET_I(name) do { \
+    d.name = reinterpret_cast<PFN_vk##name>(get(d.instance, "vk" #name)); \
+    if (!d.name) return false; \
+} while (0)
+    GET_I(GetPhysicalDeviceProperties);
+    GET_I(GetPhysicalDeviceProperties2);
+    GET_I(GetPhysicalDeviceMemoryProperties);
+    GET_I(GetPhysicalDeviceFormatProperties);
+    GET_I(GetPhysicalDeviceQueueFamilyProperties);
+#undef GET_I
+#define GET_D(name) do { \
+    d.name = reinterpret_cast<PFN_vk##name>(d.GetDeviceProcAddr(d.device, "vk" #name)); \
+    if (!d.name) return false; \
+} while (0)
+    GET_D(CreateBuffer);
+    GET_D(DestroyBuffer);
+    GET_D(GetBufferMemoryRequirements);
+    GET_D(BindBufferMemory);
+    GET_D(AllocateMemory);
+    GET_D(FreeMemory);
+    GET_D(MapMemory);
+    GET_D(UnmapMemory);
+    GET_D(CreateImage);
+    GET_D(DestroyImage);
+    GET_D(GetImageMemoryRequirements);
+    GET_D(BindImageMemory);
+    GET_D(CreateImageView);
+    GET_D(DestroyImageView);
+    GET_D(CreateSampler);
+    GET_D(DestroySampler);
+    GET_D(CreateShaderModule);
+    GET_D(DestroyShaderModule);
+    GET_D(CreateDescriptorSetLayout);
+    GET_D(DestroyDescriptorSetLayout);
+    GET_D(CreateDescriptorPool);
+    GET_D(DestroyDescriptorPool);
+    GET_D(AllocateDescriptorSets);
+    GET_D(UpdateDescriptorSets);
+    GET_D(CmdBindDescriptorSets);
+    GET_D(CreatePipelineLayout);
+    GET_D(DestroyPipelineLayout);
+    GET_D(CreateComputePipelines);
+    GET_D(DestroyPipeline);
+    GET_D(CmdBindPipeline);
+    GET_D(CmdPushConstants);
+    GET_D(CmdDispatch);
+    GET_D(CmdPipelineBarrier);
+    GET_D(CmdClearColorImage);
+    GET_D(CmdFillBuffer);
+    GET_D(CmdCopyBuffer);
+    GET_D(CmdBlitImage);
+    GET_D(CmdCopyImage);
+    GET_D(CreateEvent);
+    GET_D(DestroyEvent);
+    GET_D(ResetEvent);
+    GET_D(GetEventStatus);
+    GET_D(CmdSetEvent);
+    GET_D(CreateQueryPool);
+    GET_D(DestroyQueryPool);
+    GET_D(CmdResetQueryPool);
+    GET_D(CmdWriteTimestamp);
+    GET_D(GetQueryPoolResults);
+    GET_D(GetAndroidHardwareBufferPropertiesANDROID);
+#undef GET_D
+    // The checked Lite permutation uses compute subgroup quad operations.
+    d.has_compute_derivs = d.has_f16 = d.has_int_dot = 1;
+    d.has_ext_ahb = d.has_qf_foreign = 1; // required by this Android swapchain
+    VkPhysicalDeviceProperties props{};
+    d.GetPhysicalDeviceProperties(d.phys_dev, &props);
+    d.has_timestamps = props.limits.timestampComputeAndGraphics;
+    d.timestamp_period = props.limits.timestampPeriod;
+    // Keep the natural Adreno wave size.
+    return VULKAN_HPP_DEFAULT_DISPATCHER.vkCmdPushDescriptorSetKHR != nullptr;
+}
+
+struct Image {
+    VkImage image{};
+    VmaAllocation memory{};
+    VkImageView view{};
+    VkFormat format{};
+    vk::Extent2D size{};
+
+    bool View(const WlVkDispatch& d, VkImageView& out, bool opaque) const {
+        VkImageViewCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        ci.image = image;
+        ci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        ci.format = format;
+        ci.subresourceRange = colour;
+        if (opaque) ci.components.a = VK_COMPONENT_SWIZZLE_ONE;
+        return d.CreateImageView(d.device, &ci, nullptr, &out) == VK_SUCCESS;
+    }
+    bool Create(const WlVkDispatch& d, VmaAllocator allocator, vk::Extent2D extent,
+                VkFormat fmt, VkImageUsageFlags usage) {
+        size = extent;
+        format = fmt;
+        VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        ci.imageType = VK_IMAGE_TYPE_2D;
+        ci.format = format;
+        ci.extent = {size.width, size.height, 1};
+        ci.mipLevels = ci.arrayLayers = 1;
+        ci.samples = VK_SAMPLE_COUNT_1_BIT;
+        ci.tiling = VK_IMAGE_TILING_OPTIMAL;
+        ci.usage = usage;
+        VmaAllocationCreateInfo alloc{};
+        alloc.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+        if (vmaCreateImage(allocator, &ci, &alloc, &image, &memory, nullptr) != VK_SUCCESS) {
+            image = VK_NULL_HANDLE;
+            return false;
+        }
+        return View(d, view, false);
+    }
+    void Destroy(const WlVkDispatch& d, VmaAllocator allocator) {
+        if (view) d.DestroyImageView(d.device, view, nullptr);
+        if (image) vmaDestroyImage(allocator, image, memory);
+    }
+    WlFsr4ImageRef Ref(VkImageLayout layout) const {
+        WlFsr4ImageRef r{};
+        r.vk_image = (uint64_t)(uintptr_t)image;
+        r.vk_view = (uint64_t)(uintptr_t)view;
+        r.vk_format = format;
+        r.vk_layout = layout;
+        r.width = size.width;
+        r.height = size.height;
+        r.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+        return r;
+    }
+};
+
+bool Exact(const char* key, const char* expected) {
+    const char* p = std::getenv(key);
+    return p && std::strcmp(p, expected) == 0;
+}
+
+} // namespace
+
+struct LitePass::State {
+    enum Phase { Idle, Loading, Ready, Failed };
+    std::atomic<Phase> phase{Idle};
+    std::atomic<bool> suspended{false}, discontinuity{true};
+    WlVkDispatch d{};
+    VmaAllocator allocator{};
+    std::string directory;
+    vk::Extent2D input{}, output{};
+    WlFsr412Lite* ctx{};
+    Image linear, depth, motion, result;
+    VkImageView opaque_result{};
+    VkSampler nearest{};
+    VkDescriptorSetLayout descriptors{};
+    VkPipelineLayout layout{};
+    VkPipeline convert{};
+    pthread_t worker{};
+    bool started{}, initialized{}, last_srgb{}, last_swap{};
+    Clock::time_point last_frame{}, last_log{};
+    uint64_t seq{}, dispatched{}, consumed{};
+    uint32_t gpu_us{}, htp_us{};
+    const char* last_status = "";
+    const char* failure = "initialization";
+
+    ~State() {
+        // Presenter already drained the draw timeline and reset the command buffer.
+        if (started) pthread_join(worker, nullptr);
+        if (ctx) wl_fsr412_lite_destroy(ctx);
+        if (convert) d.DestroyPipeline(d.device, convert, nullptr);
+        if (layout) d.DestroyPipelineLayout(d.device, layout, nullptr);
+        if (descriptors) d.DestroyDescriptorSetLayout(d.device, descriptors, nullptr);
+        if (nearest) d.DestroySampler(d.device, nearest, nullptr);
+        if (opaque_result) d.DestroyImageView(d.device, opaque_result, nullptr);
+        for (auto* image : {&linear, &depth, &motion, &result}) image->Destroy(d, allocator);
+    }
+
+    // No NPU claim without a completed previous-frame job. Bound diagnostic traffic
+    // if the GPU alternates with HTP during thermal or scheduling changes.
+    void Report(const char* status, const char* reason = "") {
+        const auto now = Clock::now();
+        const bool changed = std::strcmp(last_status, status) != 0;
+        const bool switched = (*last_status == 'n' && *status == 'g') ||
+                              (*last_status == 'g' && *status == 'n');
+        if ((!changed && now - last_log < std::chrono::seconds(5)) ||
+            (switched && consumed != 1 && now - last_log < std::chrono::milliseconds(500))) return;
+        last_log = now;
+        last_status = status;
+        char stats[272]{};
+        if (dispatched && ctx) wl_fsr412_lite_stats(ctx, stats, sizeof(stats));
+        std::fprintf(stderr, "PORT_LITE %s %u %u %llu %llu %s %s\n", status,
+                     *status == 'n' ? htp_us : 0, gpu_us,
+                     static_cast<unsigned long long>(consumed),
+                     static_cast<unsigned long long>(dispatched), reason ? reason : "", stats);
+    }
+
+    bool Prepare() {
+        failure = "input_pipeline";
+        VkSamplerCreateInfo sampler_info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+        sampler_info.addressModeU = sampler_info.addressModeV = sampler_info.addressModeW =
+            VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        if (d.CreateSampler(d.device, &sampler_info, nullptr, &nearest) != VK_SUCCESS) return false;
+        const VkDescriptorSetLayoutBinding binding[] = {
+            {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+            {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+        };
+        VkDescriptorSetLayoutCreateInfo ds{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        ds.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
+        ds.bindingCount = 2;
+        ds.pBindings = binding;
+        if (d.CreateDescriptorSetLayout(d.device, &ds, nullptr, &descriptors) != VK_SUCCESS)
+            return false;
+        const VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, 3 * sizeof(uint32_t)};
+        VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        pl.setLayoutCount = pl.pushConstantRangeCount = 1;
+        pl.pSetLayouts = &descriptors;
+        pl.pPushConstantRanges = &push;
+        if (d.CreatePipelineLayout(d.device, &pl, nullptr, &layout) != VK_SUCCESS) return false;
+        VkShaderModuleCreateInfo shader{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        shader.codeSize = sizeof(vka_ndsr_fsr4in);
+        shader.pCode = vka_ndsr_fsr4in;
+        VkShaderModule module{};
+        if (d.CreateShaderModule(d.device, &shader, nullptr, &module) != VK_SUCCESS) return false;
+        VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+        ci.layout = layout;
+        ci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        ci.stage.module = module;
+        ci.stage.pName = "main";
+        const auto rc = d.CreateComputePipelines(d.device, VK_NULL_HANDLE, 1, &ci, nullptr, &convert);
+        d.DestroyShaderModule(d.device, module, nullptr);
+        if (rc != VK_SUCCESS || !convert) return false;
+
+        failure = "working_images";
+        const auto blank = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        if (!linear.Create(d, allocator, input, fp16, VK_IMAGE_USAGE_STORAGE_BIT |
+                           VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT) ||
+            !depth.Create(d, allocator, input, VK_FORMAT_R32_SFLOAT, blank) ||
+            !motion.Create(d, allocator, input, VK_FORMAT_R16G16_SFLOAT, blank) ||
+            !result.Create(d, allocator, output, fp16, output_usage) ||
+            !result.View(d, opaque_result, true)) return false;
+
+        ctx = wl_fsr412_lite_create(&d, directory.c_str(), "balanced", output.height == 720, 1);
+        if (!ctx || !wl_fsr412_lite_is_gpu_ready(ctx)) {
+            failure = ctx ? wl_fsr412_lite_fail_reason(ctx) : "lite_create";
+            return false;
+        }
+        return true;
+    }
+
+    void Start() {
+        phase.store(Loading);
+        started = pthread_create(&worker, nullptr, [](void* arg) -> void* {
+            auto& self = *static_cast<State*>(arg);
+            self.phase.store(self.Prepare() ? Ready : Failed, std::memory_order_release);
+            return nullptr;
+        }, this) == 0;
+        if (!started) {
+            failure = "init_thread";
+            phase.store(Failed);
+        }
+    }
+
+    void Transition(VkCommandBuffer cb, const Image& image, VkImageLayout before,
+                    VkImageLayout after, VkAccessFlags access) {
+        VkImageMemoryBarrier bar{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        bar.srcAccessMask = before == VK_IMAGE_LAYOUT_UNDEFINED ? 0 : VK_ACCESS_TRANSFER_WRITE_BIT;
+        bar.dstAccessMask = access;
+        bar.oldLayout = before;
+        bar.newLayout = after;
+        bar.srcQueueFamilyIndex = bar.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        bar.image = image.image;
+        bar.subresourceRange = colour;
+        d.CmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                             0, 0, nullptr, 0, nullptr, 1, &bar);
+    }
+
+    void Convert(VkCommandBuffer cb, VkImageView source, bool srgb) {
+        // All working images are private to this queue. The result was sampled by the
+        // previous PP draw. Its layout is also the Lite API's declared exit layout.
+        if (!initialized) {
+            Transition(cb, linear, VK_IMAGE_LAYOUT_UNDEFINED, general, VK_ACCESS_SHADER_WRITE_BIT);
+            Transition(cb, result, VK_IMAGE_LAYOUT_UNDEFINED, read_only, VK_ACCESS_SHADER_READ_BIT);
+            for (auto* image : {&depth, &motion}) {
+                constexpr auto dst = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+                Transition(cb, *image, VK_IMAGE_LAYOUT_UNDEFINED, dst, VK_ACCESS_TRANSFER_WRITE_BIT);
+                VkClearColorValue clear{};
+                if (image == &depth) clear.float32[0] = 0.5f;
+                d.CmdClearColorImage(cb, image->image, dst, &clear, 1, &colour);
+                Transition(cb, *image, dst, read_only, VK_ACCESS_SHADER_READ_BIT);
+            }
+            initialized = true;
+        }
+        VkMemoryBarrier memory{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        memory.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+        memory.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
+                               VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+        d.CmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             0, 1, &memory, 0, nullptr, 0, nullptr);
+        const VkDescriptorImageInfo images[] = {
+            {nearest, source, read_only}, {VK_NULL_HANDLE, linear.view, general}};
+        VkWriteDescriptorSet writes[2]{};
+        for (uint32_t i = 0; i < 2; ++i) {
+            writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[i].dstBinding = i;
+            writes[i].descriptorCount = 1;
+            writes[i].descriptorType = i ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+                                         : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            writes[i].pImageInfo = &images[i];
+        }
+        d.CmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, convert);
+        VULKAN_HPP_DEFAULT_DISPATCHER.vkCmdPushDescriptorSetKHR(
+            cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 2, writes);
+        // The Vulkan SRGB view already decodes 8-bit input. Only the 10-bit SRGB
+        // buffer, sampled as UNORM, needs the explicit transfer function.
+        const uint32_t pc[] = {input.width, input.height, srgb ? 2u : 0u};
+        d.CmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), pc);
+        d.CmdDispatch(cb, (input.width + 7) / 8, (input.height + 7) / 8, 1);
+    }
+
+    Result Dispatch(Scheduler& scheduler, VkCommandBuffer cb, VkImageView source,
+                    bool srgb, bool swap_rb) {
+        const auto now = Clock::now();
+        const bool reset = discontinuity.exchange(false) || srgb != last_srgb ||
+                           swap_rb != last_swap || now - last_frame > std::chrono::milliseconds(150);
+        last_srgb = srgb;
+        last_swap = swap_rb;
+        last_frame = now;
+        if (reset) wl_fsr412_lite_reset(ctx);
+        WlFsr4FrameDesc frame{};
+        frame.seq = seq;
+        frame.render_w = input.width;
+        frame.render_h = input.height;
+        frame.output_w = output.width;
+        frame.output_h = output.height;
+        frame.pre_exposure = frame.mv_scale_x = frame.mv_scale_y = 1.0f;
+        // Only colour is available at presentation. No inferred game jitter or motion.
+        frame.flags = WLFSR4_FLAG_COLOR_ONLY | (reset ? WLFSR4_FLAG_RESET : 0u);
+        frame.color = linear.Ref(general);
+        frame.depth = depth.Ref(read_only);
+        frame.motion = motion.Ref(read_only);
+        frame.output = result.Ref(read_only);
+        Convert(cb, source, srgb);
+        int used = 0;
+        const char* why = nullptr;
+        recording = &scheduler;
+        const int rc = wl_fsr412_lite_dispatch(
+            ctx, cb, &frame, linear.image, fp16, input.width, input.height,
+            depth.image, depth.format, motion.image, motion.format, VK_NULL_HANDLE,
+            VK_FORMAT_UNDEFINED, result.image, fp16, output_usage, output.width, output.height,
+            1, 0.0f, &used, &gpu_us, &htp_us, &dispatched, &why);
+        recording = nullptr;
+        scheduler.InvalidateGraphicsBindings();
+        if (!wl_fsr412_lite_is_npu_ready(ctx)) {
+            failure = wl_fsr412_lite_npu_state(ctx);
+            phase.store(Failed);
+            Report("error", failure);
+            return {};
+        }
+        if (rc != 2 || discontinuity.load() || suspended.load()) {
+            discontinuity.store(true);
+            Report("off", why);
+            return {};
+        }
+        if (used) ++consumed;
+        Report(used ? "npu" : "gpu", why);
+        return {vk::ImageView{opaque_result}, used != 0};
+    }
+};
+
+LitePass::LitePass(std::unique_ptr<State> value) : state{std::move(value)} {}
+LitePass::~LitePass() = default;
+
+std::unique_ptr<LitePass> LitePass::Create(const Instance& instance, vk::Extent2D target,
+                                            bool frame_generation) {
+    if (!Exact("GOW3_PORT_SCALER", "fsr41")) return nullptr;
+    const char* path = std::getenv("GOW3_PORT_LITE_DIR");
+    if (frame_generation || !instance.UsesPortSync2() || !path || path[0] != '/' ||
+        std::strlen(path) >= 512 || access(path, R_OK | W_OK | X_OK) != 0) {
+        std::fprintf(stderr, "PORT_LITE off 0 0 0 0 session_unavailable\n");
+        return nullptr;
+    }
+    auto s = std::make_unique<State>();
+    if (Exact("GOW3_PORT_LITE_INPUT", "960x540")) s->input = vk::Extent2D{960, 540};
+    if (Exact("GOW3_PORT_LITE_INPUT", "1280x720")) s->input = vk::Extent2D{1280, 720};
+    if (Exact("GOW3_PORT_LITE_INPUT", "1600x900")) s->input = vk::Extent2D{1600, 900};
+    s->output = target;
+    const auto expected = s->input.height == 540 ? vk::Extent2D{1280, 720}
+                                                : vk::Extent2D{1920, 1080};
+    if (!s->input.width || target != expected) {
+        s->Report("off", "unverified_dimensions");
+        return nullptr;
+    }
+    if (!FillDispatch(instance, s->d)) {
+        s->Report("error", "unsupported_device");
+        return nullptr;
+    }
+    s->allocator = instance.GetAllocator();
+    s->directory = path;
+    return std::unique_ptr<LitePass>(new LitePass(std::move(s)));
+}
+
+void LitePass::SetFrameGeneration(bool enabled) {
+    state->suspended.store(enabled);
+    Invalidate();
+}
+void LitePass::Invalidate() {
+    state->discontinuity.store(true);
+}
+
+LitePass::Result LitePass::Render(Scheduler& scheduler, vk::CommandBuffer cb, vk::ImageView source,
+                                  vk::Extent2D input, vk::Extent2D output, bool eligible,
+                                  bool srgb, bool swap_rb) {
+    auto& s = *state;
+    ++s.seq;
+    // Never resize or destroy resources in flight. Menus, movie transitions and unmatched
+    // VideoOut buffers bypass Lite. Returning to the verified pair starts a fresh history.
+    if (!eligible || !source || s.suspended.load() || input != s.input || output != s.output) {
+        Invalidate();
+        s.Report("off", "ineligible_frame");
+        return {};
+    }
+    switch (s.phase.load(std::memory_order_acquire)) {
+    case State::Idle:
+        s.Start();
+        [[fallthrough]];
+    case State::Loading:
+        s.Report("loading", "pipelines");
+        return {};
+    case State::Failed:
+        s.Report("error", s.failure);
+        return {};
+    case State::Ready:
+        break;
+    }
+    // Stays on the original presentation path during graph preparation. Only the
+    // SDK worker builds the graph. Never wait on that worker from the frame loop.
+    if (!wl_fsr412_lite_prepare_npu(s.ctx)) {
+        const char* status = wl_fsr412_lite_npu_state(s.ctx);
+        if (!std::strcmp(status, "compiling") || !std::strcmp(status, "ready")) {
+            s.Report("loading", "graph");
+        } else {
+            s.failure = status;
+            s.phase.store(State::Failed);
+            s.Report("error", status);
+        }
+        return {};
+    }
+    return s.Dispatch(scheduler, cb, source, srgb, swap_rb);
+}
+
+} // namespace Vulkan::HostPasses
+#endif

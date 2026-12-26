@@ -3,6 +3,7 @@
 from pathlib import Path
 from zipfile import ZipFile
 import io
+import os
 import sys
 import tarfile
 
@@ -43,6 +44,29 @@ fi"""
             .replace(before, output+b'\n'+before))
 
 
+def lite_files():
+    """No pack in normal builds. Restrict private builds to the validated V79 manifest."""
+    if os.environ.get('GOW3_BUILD_LITE') != '1':
+        return {}
+    from stage_lite import expected_files
+    root = Path('out/port-lite')
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError('Private Lite stage missing')
+    paths = {}
+    for path in root.rglob('*'):
+        if path.is_symlink():
+            raise ValueError('Symlink in Lite staging area')
+        if path.is_dir():
+            continue
+        name = path.relative_to(root).as_posix()
+        if not path.is_file() or path.stat().st_size == 0:
+            raise ValueError('Bad Lite file: '+name)
+        paths[name] = path
+    if set(paths) != set(expected_files(True)):
+        raise ValueError('Unexpected Lite payload manifest')
+    return paths
+
+
 def add_renderer(original):
     result = io.BytesIO()
     with tarfile.open(fileobj=io.BytesIO(original),mode='r:gz') as src, \
@@ -63,6 +87,12 @@ def add_renderer(original):
         info.mode,info.size = 0o755,GPU.stat().st_size
         with GPU.open('rb') as f:
             dst.addfile(info, f)
+        for name, path in sorted(lite_files().items()):
+            info = tarfile.TarInfo(name)
+            info.mode = 0o755 if name.endswith('.so') else 0o644
+            info.size = path.stat().st_size
+            with path.open('rb') as stream:
+                dst.addfile(info, stream)
     return result.getvalue()
 
 
@@ -75,10 +105,15 @@ def verify_renderer(reference, built):
     for name, local in REGIONAL.items():
         expected[name] = (*expected[name][:3], digest(local.read_bytes()))
     expected[EXTRA] = (0o755,tarfile.REGTYPE,'',digest(GPU.read_bytes()))
+    for name, path in lite_files().items():
+        if name in expected:
+            raise ValueError('Lite payload collides with runtime')
+        mode = 0o755 if name.endswith('.so') else 0o644
+        expected[name] = (mode,tarfile.REGTYPE,'',digest(path.read_bytes()))
     actual = tar_members(payload(built, 'runtime'))
     if expected != actual:
         raise ValueError('Unapproved native payload delta')
-    print('PASS: verified 0.25 runtime members, only selector, regional scripts and Sync2 GPU changed',len(actual))
+    print('PASS: verified pinned runtime, launch scripts, Sync2 and optional Lite files',len(actual),len(lite_files()))
 
 
 def contents(z):
@@ -96,10 +131,19 @@ def contents(z):
 def main():
     notice = Path('gpu/shadps4/video_core/host_shaders/SPATIAL-NOTICES.md').read_bytes()
     pin(BASE, SHA256)
+    notices = {'upscaler_notices.txt':notice}
+    if os.environ.get('GOW3_BUILD_LITE') == '1':
+        source = Path(os.environ['GOW3_LITE_SOURCE'])
+        for name, rel in [('port_lite_notice.txt','android/NOTICE.md'),
+                          ('port_lite_license.txt','dm/gfx/vk_android/fsr4npu/LICENSE.GPL-3.0')]:
+            notices[name] = (source / rel).read_bytes()
     with ZipFile(BASE) as reference:
         if sys.argv[1:] == ['prepare']:
             prepare(reference)
-            (ASSETS / 'upscaler_notices.txt').write_bytes(notice)
+            for name in ('port_lite_notice.txt','port_lite_license.txt'):
+                (ASSETS / name).unlink(missing_ok=True)
+            for name, data in notices.items():
+                (ASSETS / name).write_bytes(data)
             for prefix in TARGETS:
                 data = payload(reference, prefix)
                 if prefix == 'runtime':
@@ -112,8 +156,9 @@ def main():
         elif len(sys.argv) == 3 and sys.argv[1] == 'verify':
             with ZipFile(sys.argv[2]) as built:
                 a, b = contents(reference), contents(built)
-                if b.pop('assets/upscaler_notices.txt', None) != digest(notice):
-                    raise ValueError('Missing or altered spatial shader notices')
+                for name, data in notices.items():
+                    if b.pop('assets/'+name, None) != digest(data):
+                        raise ValueError('Missing or altered shader notices: '+name)
                 changed = [name for name in a.keys() | b.keys() if a.get(name) != b.get(name)]
                 if set(changed) != {'assets/runtime.payload','assets/runtime.sha256'}:
                     raise ValueError('Unexpected packaged changes: '+str(changed))

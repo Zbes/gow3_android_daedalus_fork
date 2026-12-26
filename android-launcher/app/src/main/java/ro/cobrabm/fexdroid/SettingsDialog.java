@@ -254,14 +254,17 @@ final class SettingsDialog {
             indexOf(anisotropyValues,get("anisotropy","0"),0));
         heading(box,"Image");
         heading(box,activity.getString(R.string.port_scaling_title));
-        final String[] filters=renderer!=null ? new String[]{"off","fsr1","sgsr1","gsr2"} : new String[]{"off","gsr2"};
+        final boolean lite=renderer!=null && GpuDriverManager.hasLitePack(activity);
+        final String[] filters=lite ? new String[]{"off","fsr1","sgsr1","fsr41","gsr2"} : renderer!=null ? new String[]{"off","fsr1","sgsr1","gsr2"} : new String[]{"off","gsr2"};
         String filter="gsr2".equals(get("upscaler","off")) ? "gsr2" : get("port_scaler","off");
         String off=activity.getString(R.string.popup_gsr2_off), spatial=activity.getString(R.string.popup_gsr2_on);
-        final RadioGroup scaler=choices(box,renderer!=null ?
+        final RadioGroup scaler=choices(box,lite ?
+            new String[]{off,"FSR 1 · EASU","Snapdragon GSR 1",activity.getString(R.string.lite_v79_name),spatial} : renderer!=null ?
             new String[]{off,"FSR 1 · EASU","Snapdragon GSR 1",spatial} : new String[]{off,spatial},
             indexOf(filters,filter,0));
         TextView scalingHint=new TextView(activity);
         scalingHint.setText(activity.getString(renderer!=null ? R.string.port_scaling_hint : R.string.popup_gsr2_spatial_notice));
+        if (lite) scalingHint.append("\n"+activity.getString(R.string.lite_v79_hint));
         scalingHint.setTextSize(13); scalingHint.setAlpha(0.7f); box.addView(scalingHint);
         final Switch sharpen=toggle(box,"Sharpening","1".equals(get("sharpen","0")));
         final TextView sharpLabel=new TextView(activity); sharpLabel.setTextSize(14); box.addView(sharpLabel);
