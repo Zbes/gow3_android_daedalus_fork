@@ -227,7 +227,10 @@ jobs:
           # Let Android finish provisioning its home screen. A fresh
           # emulator can report boot_completed before the launcher is ready.
           adb shell input keyevent KEYCODE_HOME
-          sleep 12
+          # A fresh AVD can update framework assets during early boot, which
+          # recreates foreground activities independently of the sleep test.
+          # Let first-boot provisioning finish before starting the session.
+          sleep 70
           if adb shell dumpsys window | grep 'mCurrentFocus=.*Application Not Responding: com.google.android.apps.nexuslauncher' >/dev/null; then
             adb shell am force-stop com.google.android.apps.nexuslauncher
             adb shell input keyevent KEYCODE_HOME
