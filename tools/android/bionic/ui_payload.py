@@ -40,6 +40,11 @@ fi"""
     output = script[script.index(begin):script.index(end)+len(end)]
     before = b'cd "$base"\ncompiler='
     if start.count(before) != 1: raise ValueError("Unsupported handoff to local compiler")
+    launch = b'"$probe" "$@" --content-profile'
+    wrapper = b"/system/bin/sh -c 'echo \"PORT_GAME_PID $$ $0\"; exec \"$@\"' \"$$\" "
+    if start.count(launch) != 1 or script.count(wrapper + launch) != 1:
+        raise ValueError('Unsupported game process handoff')
+    start = start.replace(launch, wrapper + launch)
     return (start.replace(old, section).replace(anchor, probe+b'\n'+anchor)
             .replace(before, output+b'\n'+before))
 

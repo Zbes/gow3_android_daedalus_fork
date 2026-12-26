@@ -358,5 +358,6 @@ export GOW3_UB2_SHADER_REFINED="${GOW3_UB2_SHADER_REFINED:-1}"
 export GOW3_UB2_MATRIX="${GOW3_UB2_MATRIX:-1}"
 set -- "$aot/boot-native.bin"
 echo "Bionic: driver=$turnip chip=$chip; starting God of War III"
-"$probe" "$@" --content-profile "$out/content.bin" \
+# Foreground exec preserves the child PID and the parent shell's EXIT cleanup.
+/system/bin/sh -c 'echo "PORT_GAME_PID $$ $0"; exec "$@"' "$$" "$probe" "$@" --content-profile "$out/content.bin" \
     --app0 "$game" --user "$base/user" --timeout "${GOW3_TIMEOUT:-0}"

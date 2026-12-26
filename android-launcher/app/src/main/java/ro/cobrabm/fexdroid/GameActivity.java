@@ -127,6 +127,13 @@ public final class GameActivity extends Activity {
     }
     private AudioBridge audio;
     private volatile Process xvfb, game;
+    private final GameSuspension suspension = new GameSuspension();
+    private boolean presenterReady, waitingForReturn;
+    private final android.content.BroadcastReceiver screenOff = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(android.content.Context context, Intent intent) {
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) pauseGameplay();
+        }
+    };
     volatile boolean koreanPatchMenu;
     private volatile int shmid=-1;
     private volatile boolean destroyed;
@@ -145,6 +152,9 @@ public final class GameActivity extends Activity {
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        android.content.IntentFilter off = new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOff, off, android.content.Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(screenOff, off);
         FILES=getFilesDir().getAbsolutePath();
         ROOT=FILES+"/rootfs"; BASE=FILES+"/gow3port";
         if (bionicRuntime()) HudConfig.migrateLegacy(this, new File(BASE,"gow3.ini"));
@@ -218,6 +228,8 @@ public final class GameActivity extends Activity {
             updatePresentationRate();
             String result=Gow3Present.start(holder,BASE+"/present.sock","1".equals(setting("android_fullscreen")));
             if (!result.startsWith("bridge running:")) throw new java.io.IOException(result);
+            presenterReady=true;
+            resumeGameplayIfReady();
             if (!displayOnly && game==null && !startingX) {
                 startingX=true;
                 worker.execute(() -> {
@@ -282,7 +294,10 @@ public final class GameActivity extends Activity {
                 } else startRuntime(h);
             }
             @Override public void surfaceChanged(SurfaceHolder h,int format,int w,int height) {}
-            @Override public void surfaceDestroyed(SurfaceHolder h) { if (!bionicRuntime()) DisplayBridge.stop(); }
+            @Override public void surfaceDestroyed(SurfaceHolder h) {
+                presenterReady=false;
+                if (!bionicRuntime()) DisplayBridge.stop();
+            }
         });
         surface.setOnTouchListener((v,e) -> {
             if (shmid<0 || drawerOpen) return true;
@@ -736,7 +751,7 @@ public final class GameActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
         if (!focus && rumble!=null) rumble.stop(); else updateRumble();
-        if (focus) immersive(); else if (pad!=null) pad.reset();
+        if (focus) { immersive(); resumeGameplayIfReady(); } else if (pad!=null) pad.reset();
     }
     @Override public void onBackPressed() {
         if(saveList!=null && saveList.visible()) { saveList.cancel(); return; }
@@ -829,7 +844,30 @@ public final class GameActivity extends Activity {
     private boolean controllerEnabled() {
         return getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("controller_overlay",false);
     }
+    private boolean screenInteractive() {
+        android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
+        return power == null || power.isInteractive();
+    }
+    private void pauseGameplay() {
+        if (destroyed || displayOnly) return;
+        waitingForReturn=true;
+        suspension.setBackground(true);
+    }
+    private void resumeGameplayIfReady() {
+        if (!waitingForReturn || !resumed || destroyed || !presenterReady ||
+                !surface.getHolder().getSurface().isValid() || !screenInteractive()) return;
+        android.app.KeyguardManager lock = getSystemService(android.app.KeyguardManager.class);
+        if (lock != null && lock.isKeyguardLocked()) return;
+        waitingForReturn=false;
+        suspension.setBackground(false);
+    }
+    @Override protected void onStop() {
+        pauseGameplay();
+        super.onStop();
+    }
     @Override protected void onPause() {
+        // Transient focus changes and visible dialogs must not stop gameplay.
+        if (!screenInteractive()) pauseGameplay();
         resumed=false; frameWatch.reset(); updateRumble(); publishPairRate(0);
         if (perfHud!=null) perfHud.setActive(false);
         if (controllerOverlay!=null) controllerOverlay.release();
@@ -844,6 +882,7 @@ public final class GameActivity extends Activity {
             else perfHud.setActive(getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("performance_hud",false));
         }
         if (audio!=null) audio.resume();
+        resumeGameplayIfReady();
     }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -1207,6 +1246,7 @@ public final class GameActivity extends Activity {
         if (destroyed) return;
         if (resumed) {
             boolean nativeGame=bionicRuntime();
+            if (waitingForReturn) resumeGameplayIfReady();
             if (nativeGame) { updatePresentationRate(); logFrameGeneration(); }
             long frames=nativeGame ? Gow3Present.framesIfLoaded() : DisplayBridge.directFrames();
             if (!hadError && status.getVisibility()!=View.GONE && frames>0) status.setVisibility(View.GONE);
@@ -1471,7 +1511,9 @@ public final class GameActivity extends Activity {
             Process launched=bionicRuntime() ? process("/system/bin/sh",BASE+"/run-bionic.sh",
                     "game")
                 : process(ROOT+"/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1",
-                    ROOT+"/bin/sh",BASE+"/run-gow3.sh","game"); game=launched;
+                    ROOT+"/bin/sh",BASE+"/run-gow3.sh","game");
+            suspension.begin(launched);
+            game=launched;
             if (destroyed) { stopGame(); return; }
             koreanPatchMenu=false;
             final PerfHudMetrics.GpuTime gpuTime = new PerfHudMetrics.GpuTime();
@@ -1487,6 +1529,10 @@ public final class GameActivity extends Activity {
                     long nextFlush=0;
                     String line;
                     while ((line=r.readLine())!=null) {
+                        if (line.startsWith(GameSuspension.MARKER)) {
+                            suspension.attach(launched, line);
+                            continue;
+                        }
                         if (line.startsWith("PORT_RENDERER ") && game == launched) rendererStatus(line);
                         if (game == launched && line.startsWith("PORT_EFFECTS ")) {
                             effectPlan=line.substring("PORT_EFFECTS ".length());
@@ -1513,6 +1559,7 @@ public final class GameActivity extends Activity {
                         }
                     }
                     int code=launched.waitFor();
+                    suspension.finish(launched);
                     if (game==launched) {
                         // This status was previously shown only in the UI, not in the exported ZIP.
                         // One line on process exit, no additional instrumentation during gameplay.
@@ -1580,10 +1627,12 @@ public final class GameActivity extends Activity {
     }
     private void stopGame() {
         Process p=game; game=null;
+        suspension.finish(p);
         if (perfHud != null) perfHud.setGameTiming(null);
         if (p!=null) { p.destroyForcibly(); try { p.waitFor(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
     }
     @Override protected void onDestroy() {
+        unregisterReceiver(screenOff);
         if(saveList!=null)saveList.release();
         destroyed=true; main.removeCallbacks(framePoll); main.removeCallbacks(hudConfigPoll); updateRumble(); if (perfHud!=null) perfHud.release();
         if (pad!=null) pad.reset();
