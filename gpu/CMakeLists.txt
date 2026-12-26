@@ -190,6 +190,14 @@ add_library(gow3gpu ${GOW3GPU_KIND} ${VIDEO_CORE} ${RECOMPILER} ${COMMON} ${SHIM
     shadps4/core/libraries/kernel/equeue.cpp ${AVPLAYER}
     shadps4/core/libraries/videodec/video_utils.cpp)
 add_dependencies(gow3gpu host_shaders)
+if(ANDROID AND "$ENV{GOW3_BUILD_ZEROFG}" STREQUAL "1")
+    get_target_property(ZEROFG_VULKAN_HEADERS_DIR Vulkan::Headers INTERFACE_INCLUDE_DIRECTORIES)
+    set(ZEROFG_PREBUILT_SHADERS ON CACHE STRING "Use the pinned ZeroFG release shaders" FORCE)
+    add_subdirectory(third_party/zerofg EXCLUDE_FROM_ALL)
+    set_target_properties(zerofg PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)
+    target_compile_definitions(gow3gpu PRIVATE GOW3_PORT_ZEROFG=1)
+    target_link_libraries(gow3gpu PRIVATE zerofg::zerofg)
+endif()
 if(ANDROID AND "$ENV{GOW3_BUILD_LITE}" STREQUAL "1")
     # The legacy NDK toolchain can set CMAKE_SYSTEM_VERSION to 1.
     # Assert the actual Clang target and API in lite_pass.cpp instead.

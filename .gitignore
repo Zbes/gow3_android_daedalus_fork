@@ -35,5 +35,6 @@ game
 
 # Private, generated Lite build inputs
 /gpu/third_party/port_lite/
+/gpu/third_party/zerofg/
 /out/port-lite/
 *.aar

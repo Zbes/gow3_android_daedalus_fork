@@ -56,6 +56,9 @@ bool Read(const char* path, State& state) {
                 parsed.multiplier = m >= 2 && m <= 4 ? static_cast<u32>(m) : 0;
                 has_multiplier = true;
             }
+        } else if (key == "zero_fg" || key == "zero_pacer") {
+            if (std::strcmp(value, "0") != 0 && std::strcmp(value, "1") != 0) return false;
+            (key == "zero_fg" ? parsed.zero_fg : parsed.zero_pacer) = *value == '1';
         } else if (key == "flow") {
             const double flow = std::strtod(value, &stop);
             if (stop != value) {

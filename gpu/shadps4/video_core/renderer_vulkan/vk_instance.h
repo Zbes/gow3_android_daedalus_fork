@@ -58,6 +58,11 @@ public:
                bool(vk11_props.subgroupSupportedOperations & vk::SubgroupFeatureFlagBits::eQuad);
     }
 
+    bool SupportsZeroFG() const {
+        return UsesPortSync2() && features.shaderStorageImageExtendedFormats &&
+               properties.apiVersion >= VK_API_VERSION_1_3;
+    }
+
     bool IsShaderFloat16Enabled() const {
         return vk12_features.shaderFloat16;
     }

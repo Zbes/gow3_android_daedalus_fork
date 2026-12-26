@@ -5,6 +5,8 @@
 // gow3.ini and names it in GOW3_LSFG_STATE_FILE. The file is the one source of truth:
 //
 //     multiplier=3      0 or missing: off; 2, 3, 4: frames shown per game frame
+//     zero_fg=1     select the independent Vulkan backend, default 0 (Bloodframe)
+//     zero_pacer=1  schedule ZeroFG interpolation phases, default 1
 //     flow=0.75         flow scale, 0.25 .. 1.0
 //     performance=1     1: the light model, 0: the quality model
 //     fp16=1            1 (default): half-precision shaders when Lossless.dll and the GPU have them
@@ -25,12 +27,16 @@ struct State {
     bool performance = true;
     bool fp16 = true; ///< half precision wanted (Bloodframe falls back to full precision when it cannot)
 
+    bool zero_fg = false;
+    bool zero_pacer = true;
+
     bool On() const {
         return multiplier >= 2;
     }
     bool operator==(const State& other) const {
         return multiplier == other.multiplier && flow == other.flow && performance == other.performance &&
-               fp16 == other.fp16;
+               fp16 == other.fp16 &&
+               zero_fg == other.zero_fg && zero_pacer == other.zero_pacer;
     }
 };
 
