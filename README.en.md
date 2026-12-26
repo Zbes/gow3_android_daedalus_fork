@@ -4,7 +4,7 @@
 
 An unofficial Android port of **God of War III Remastered** with support for the Korean edition (`CUSA01741`). The app compiles the game code to ARM64 on your device and runs it with Bionic and Vulkan.
 
-**[Download the 0.61 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.61/gow3-android-port-0.61.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.61) · [0.61 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.61)
+**[Download the 0.62 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.62/gow3-android-port-0.62.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.62) · [0.62 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.62)
 
 Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
@@ -16,7 +16,7 @@ Provide your own game files. LSFG requires your own `Lossless.dll`. ZeroFG works
 
 ## Which features work on my device?
 
-**[Mali and Immortalis setup](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/docs/MALI.md#english)** · [NPU setup and log fields](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/docs/FSR41-LITE.md#english)
+**[Mali and Immortalis setup](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.62/docs/MALI.md#english)** · [NPU setup and log fields](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.62/docs/FSR41-LITE.md#english)
 
 Check **Settings → Vulkan driver** and the driver shown next to Auto. In a running game, open the side menu and check the current renderer under graphics settings. The driver and renderer are separate choices.
 
@@ -31,14 +31,14 @@ Check **Settings → Vulkan driver** and the driver shown next to Auto. In a run
 
 These are the options exposed by this build. [Snapdragon GSR 1](https://www.qualcomm.com/news/onq/2023/04/introducing-snapdragon-game-super-resolution) can run on a range of GPUs. This port uses it with Sync2, as it does for FSR 1 and ZeroFG. Bundled Turnip targets Adreno. QNN features require a supported Qualcomm chip. Other GPUs, including Mali devices outside the R30 list and Exynos, remain unverified.
 
-## New in 0.61
+## New in 0.62
 
-In 0.60, select **About → Check for updates → Download and install**. Keep your existing app, saves and QNN installation.
+In 0.61, select **About → Check for updates → Download and install**. Keep the app, saves and QNN installation.
 
-- **FSR 4.1 Lite and NPU 1.5×** can recover from 120 consecutive late results. The first retry comes after 3 seconds. Repeated failures back off to 30 seconds. Initialization and execution errors remain terminal for the session.
-- **Game audio boost** adds +12, +15 and +18 dB to the in-game menu. Your existing selection is preserved. This affects game audio only.
-- **NPU 1.5×** records input work before output setup, narrows synchronization on buffer reuse and reduces early wakeups for shared buffers. A slow input handoff no longer triggers the additional performance request.
-- **Power logs** now sample battery estimates and frame generation settings about every 10 seconds during play, including when the HUD is hidden. Export logs in Settings. Loudness, power and HTP usage in 0.61 still need device testing.
+- **FSR 4.1 Lite remains experimental.** For 720p or 900p input with direct 1080p output, keep **Save power if NPU is unavailable** enabled to use GSR 1 while priming or waiting for a late result. This cuts redundant GPU work during retries. The 540p path and the power-saving opt-out retain their existing fallback.
+- **NPU 1.5×** checks shared input buffers less often early in the wait after three consistently slow handoffs. Checks near expected completion retain their earlier cadence. The HUD continues to show the filter used on each frame.
+- **Power logs** now include Kishi V3 Pro USB detection and acknowledged haptic reports. Compare whole-device battery estimates with the same controller, brightness, driver and game scene. [Measurement and log guide](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.62/docs/FSR41-LITE.md#english)
+- Game audio retains your selection and the +18 dB maximum from 0.61. Power and HTP recovery still need device testing.
 
 ### Introduced in 0.57
 
@@ -54,7 +54,7 @@ In 0.60, select **About → Check for updates → Download and install**. Keep y
 
 The foreground service reduces the risk of losing a suspended session. Save in-game before long breaks. Android can still reclaim a process and a force stop ends the session.
 
-[Changes from upstream, resume screenshots and test guide in Korean](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/docs/ANDROID-PORT-CHANGES.md)
+[Changes from upstream, resume screenshots and test guide in Korean](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.62/docs/ANDROID-PORT-CHANGES.md)
 
 ### Set up FSR 4.1 Lite
 
@@ -65,7 +65,7 @@ The foreground service reduces the risk of losing a suspended session. Save in-g
 ## Frame generation and video settings
 
 - Select **Home → Graphics → ZeroFG 1.3** to generate frames without a DLL. This requires Auto with Sync2 active. Toggle **ZeroPacer** to adjust frame pacing. Start with 60 FPS and 2×. Actual output depends on the source rate and display.
-- **Home → Video → FSR 4.1 Lite** is an experimental upscaler for Snapdragon 8 Elite (SM8750) on Android 13 or later. See the [QNN setup instructions](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/docs/FSR41-LITE.md#english). Use Lite with ZeroFG or LSFG at 2×. At 3× and 4×, Lite pauses.
+- **Home → Video → FSR 4.1 Lite** is an experimental upscaler for Snapdragon 8 Elite (SM8750) on Android 13 or later. See the [QNN setup instructions](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.62/docs/FSR41-LITE.md#english). Use Lite with ZeroFG or LSFG at 2×. At 3× and 4×, Lite pauses.
 - Under **Settings → Performance HUD** or the in-game HUD menu, select FPS, the graph, CPU, GPU, RAM, battery temperature or power individually. Keep just **FPS and BAT TEMP** for a compact display.
 - Identifiable save slots show their embedded local date and time to the second. Ambiguous entries retain the original label. New ZIP backups preserve file modification times.
 
@@ -188,6 +188,6 @@ Open these controls under **Auto (recommended)**. VRS defaults to off. The other
 
 ## Project
 
-[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.61/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
+[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.62/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
 
 This independent project is unaffiliated with Sony Interactive Entertainment and Santa Monica Studio. Third-party components retain their respective licenses.
