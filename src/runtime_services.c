@@ -315,9 +315,9 @@ static void save_label(char *out, size_t size, const char *dir) {
         time_t t=(time_t)mtime;
         struct tm tm;
 #ifdef _WIN32
-        if (!localtime_s(&tm,&t)) strftime(when,sizeof(when),"%d %b. %Y %H:%M",&tm);
+        if (!localtime_s(&tm,&t)) strftime(when,sizeof(when),"%Y-%m-%d %H:%M:%S",&tm);
 #else
-        if (localtime_r(&t,&tm)) strftime(when,sizeof(when),"%d %b. %Y %H:%M",&tm);
+        if (localtime_r(&t,&tm)) strftime(when,sizeof(when),"%Y-%m-%d %H:%M:%S",&tm);
 #endif
     }
     char size_text[40];

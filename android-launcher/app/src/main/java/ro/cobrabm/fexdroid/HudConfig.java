@@ -17,12 +17,13 @@ final class HudConfig {
     static final String DY = "overlay_offset_y";  // dp: 0..300
 
     final boolean enabled;
-    final int anchor, vertical, dx, dy, targetFps;
+    final int anchor, vertical, dx, dy, targetFps, fields;
 
     HudConfig(boolean enabled, int anchor, int vertical, int dx, int dy) {
-        this(enabled, anchor, vertical, dx, dy, 60);
+        this(enabled, anchor, vertical, dx, dy, 60, HudFields.ALL);
     }
-    private HudConfig(boolean enabled, int anchor, int vertical, int dx, int dy, int targetFps) {
+    private HudConfig(boolean enabled, int anchor, int vertical, int dx, int dy, int targetFps, int fields) {
+        this.fields = fields;
         this.targetFps = targetFps;
         this.enabled = enabled;
         this.anchor = anchor == 0 || anchor == 4 ? anchor : 1;
@@ -54,7 +55,7 @@ final class HudConfig {
         Map<String,String> m = readValues(file);
         return new HudConfig("1".equals(m.get(ENABLED)),
                 number(m.get(ANCHOR), 4), number(m.get(VERTICAL), 0), 0, 0,
-                Integer.parseInt(FpsSelection.selected(m)));
+                Integer.parseInt(FpsSelection.selected(m)), HudFields.parse(m.get(HudFields.KEY)));
     }
     static synchronized boolean recoverFps(File ini,int rejected) {
         if ((rejected!=120 && rejected!=240) || load(ini).targetFps!=rejected) return false;

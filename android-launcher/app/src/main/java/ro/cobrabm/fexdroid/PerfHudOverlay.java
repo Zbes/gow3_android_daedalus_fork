@@ -51,6 +51,7 @@ final class PerfHudOverlay extends View {
     private final String[] captions;
     private final String[] readings={"—","—","—","—","—","—"};
     private final float[] columns=new float[6];
+    private volatile int fields=HudFields.ALL;
     private float scale=1f, graphWidth, space;
     private String compactMemory="—",compactGpu="—",compactFps="—";
     /** 最近一次绘制出的 HUD 矩形（视图坐标系）：触摸命中与拖动夹紧都用它。 */
@@ -178,24 +179,38 @@ final class PerfHudOverlay extends View {
     private void tick() {
         Handler owner=samplerHandler;
         if (running && owner!=null && owner.getLooper()==Looper.myLooper()) {
-            try { sampleFps(); } catch (Throwable ignored) {}
-            try { sampleCpu(); } catch (RuntimeException ignored) { snapCpu=null; }
-            try { sampleGpu(); } catch (RuntimeException ignored) { snapGpu=null; }
-            try { sampleDevice(); } catch (RuntimeException unavailable) { drawPower="—"; }
+            final int mask=fields;
+            if (HudFields.selected(mask,HudFields.FPS)) {
+                try { sampleFps(); } catch (Throwable ignored) {}
+            } else {
+                lastSampleNanos=0; lastFrames=-1; snapFps=0; snapFpsSegment=null;
+            }
+            if (HudFields.selected(mask,HudFields.CPU)) {
+                try { sampleCpu(); } catch (RuntimeException ignored) { snapCpu=null; }
+            } else {
+                prevCpuSys=null; prevGameTicks=-1; snapCpu=null;
+            }
+            if (HudFields.selected(mask,HudFields.GPU)) {
+                try { sampleGpu(); } catch (RuntimeException ignored) { snapGpu=null; }
+            } else {
+                lastEngine=null; lastEngineTick=0; snapGpu=null; gpuSource="off";
+            }
+            try { sampleDevice(mask); } catch (RuntimeException unavailable) { drawPower="—"; }
             if (running && owner==samplerHandler) {
                 final int sample=snapFps;
                 final boolean valid=lastSampleNanos>0 && sample>0;
-                String rate=rateText(), cpu=cpuText(), gpu=gpuText();
+                String rate=HudFields.selected(mask,HudFields.FPS) ? rateText() : "—";
+                String cpu=cpuText(), gpu=HudFields.selected(mask,HudFields.GPU) ? gpuText() : "—";
                 int suffix=Math.max(rate.indexOf(" LSFG "),rate.indexOf(" ZeroFG "));
                 String shortRate=suffix>0 ? rate.substring(0,suffix) : rate;
                 String shortGpu=snapGpu!=null ? snapGpu : gpu;
                 String ram=memoryLong,brief=memoryShort,temp=temperature,power=drawPower;
                 uiHandler.post(() -> {
-                    if (!running || owner!=samplerHandler) return;
+                    if (!running || owner!=samplerHandler || mask!=fields) return;
                     readings[0]=rate; readings[1]=cpu; readings[2]=gpu;
                     readings[3]=ram; readings[4]=temp; readings[5]=power;
                     compactMemory=brief; compactGpu=shortGpu; compactFps=shortRate;
-                    if (valid || samples>0) {
+                    if (HudFields.graph(mask) && (valid || samples>0)) {
                         history[cursor]=Math.max(0,sample);
                         cursor=(cursor+1)%history.length;
                         samples=Math.min(samples+1,history.length);
@@ -262,9 +277,11 @@ final class PerfHudOverlay extends View {
         } catch (java.io.IOException | SecurityException ignored) {}
     }
 
-    private void sampleDevice() {
+    private void sampleDevice(int mask) {
         long now=SystemClock.elapsedRealtime();
-        if (now>=nextMemory) {
+        if (!HudFields.selected(mask,HudFields.RAM)) {
+            nextMemory=0; memoryLong=memoryShort="—";
+        } else if (now>=nextMemory) {
             nextMemory=now+3000;
             try {
                 memory.getMemoryInfo(info);
@@ -273,6 +290,12 @@ final class PerfHudOverlay extends View {
             } catch (RuntimeException ignored) { memoryLong=memoryShort="—"; }
         }
         temperature=drawPower="—";
+        boolean readTemp=HudFields.selected(mask,HudFields.TEMP);
+        boolean readPower=HudFields.selected(mask,HudFields.POWER);
+        if (!readPower) {
+            discharge.reset();
+            if (!readTemp) return;
+        }
         int plugged=-1,status=BatteryManager.BATTERY_STATUS_UNKNOWN,mv=-1;
         int ua=Integer.MIN_VALUE,avg=Integer.MIN_VALUE,uah=Integer.MIN_VALUE;
         long nwh=Long.MIN_VALUE;
@@ -282,8 +305,9 @@ final class PerfHudOverlay extends View {
             if (state==null || !state.getBooleanExtra(BatteryManager.EXTRA_PRESENT,true)) {
                 discharge.reset(); return;
             }
-            temperature=PerfHudMetrics.batteryTemperature(state.getIntExtra(
+            if (readTemp) temperature=PerfHudMetrics.batteryTemperature(state.getIntExtra(
                 BatteryManager.EXTRA_TEMPERATURE,Integer.MIN_VALUE));
+            if (!readPower) return;
             plugged=state.getIntExtra(BatteryManager.EXTRA_PLUGGED,-1);
             status=state.getIntExtra(BatteryManager.EXTRA_STATUS,BatteryManager.BATTERY_STATUS_UNKNOWN);
             if (plugged<0) { discharge.reset(); return; }
@@ -312,7 +336,7 @@ final class PerfHudOverlay extends View {
             drawPower=discharge.reading(now,draining,mv,ua,avg,nwh,uah);
             source=discharge.source;
         } catch (RuntimeException ignored) { discharge.reset(); }
-        finally { reportHud(now,source,status,plugged,mv,ua,avg,nwh>0,uah>0); }
+        finally { if (readPower) reportHud(now,source,status,plugged,mv,ua,avg,nwh>0,uah>0); }
     }
 
     private void sampleFps() {
@@ -593,14 +617,17 @@ final class PerfHudOverlay extends View {
 
     private float measureStrip() {
         float width=space*2;
+        boolean first=true;
         for (int i=0;i<readings.length;i++) {
+            if (!HudFields.visible(fields,i)) continue;
             float valueWidth=(i==0?number:pText).measureText(value(i));
             // Reserve room for small fluctuations to avoid moving the whole strip.
             if (i==0) valueWidth=Math.max(valueWidth,number.measureText("100"));
             if (i==1 || i==2) valueWidth=Math.max(valueWidth,pText.measureText("100%"));
             if (i==5) valueWidth=Math.max(valueWidth,pText.measureText("≈10.0 W"));
             columns[i]=label.measureText(captions[i])+5*density+valueWidth+(i==0?graphWidth:0);
-            width+=columns[i]+(i==0?0:2*space);
+            width+=columns[i]+(first?0:2*space);
+            first=false;
         }
         return width;
     }
@@ -608,13 +635,13 @@ final class PerfHudOverlay extends View {
     private void updateMetrics() {
         float available=Math.max(1,getWidth()-2*marginPx);
         space=11*density;
-        graphWidth=58*density;
+        graphWidth=HudFields.graph(fields) ? 58*density : 0;
         compact=false;
         float width=measureStrip();
         if (width>available) {
             compact=true;
             space=7*density;
-            graphWidth=40*density;
+            graphWidth=HudFields.graph(fields) ? 40*density : 0;
             width=measureStrip();
         }
         if (width>available) {
@@ -659,10 +686,12 @@ final class PerfHudOverlay extends View {
 
     /** Both the Android launcher and native in-game menu use the same 3x3 anchors. */
     void setConfiguration(HudConfig cfg) {
-        if (anchor == cfg.anchor && vertical == cfg.vertical) return;
+        if (anchor == cfg.anchor && vertical == cfg.vertical && fields == cfg.fields) return;
+        if (HudFields.graph(fields) != HudFields.graph(cfg.fields)) samples=cursor=0;
+        fields = cfg.fields;
         anchor = cfg.anchor;
         vertical = cfg.vertical;
-        if (!dragging && getWidth() > 0 && getHeight() > 0) {
+        if (cfg.enabled && !dragging && getWidth() > 0 && getHeight() > 0) {
             updateMetrics();
             alignToAnchor();
         }
@@ -688,11 +717,14 @@ final class PerfHudOverlay extends View {
         c.scale(scale,scale);
         final float d=density;
         float x=space;
+        boolean first=true;
         for (int i=0;i<readings.length;i++) {
-            if (i>0) {
+            if (!HudFields.visible(fields,i)) continue;
+            if (!first) {
                 c.drawRect(x+space,9*d,x+space+d,25*d,pSep);
                 x+=2*space;
             }
+            first=false;
             c.drawText(captions[i],x,21*d,label);
             float start=x+label.measureText(captions[i])+5*d;
             c.drawText(value(i),start,i==0?23*d:22*d,i==0?number:pText);

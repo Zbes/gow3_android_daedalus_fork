@@ -68,7 +68,10 @@ internal object SaveArchive {
                     zip.putNextEntry(ZipEntry("$relative/"))
                     zip.closeEntry()
                 } else {
-                    zip.putNextEntry(ZipEntry(relative))
+                    zip.putNextEntry(ZipEntry(relative).apply {
+                        val stamp = file.lastModified()
+                        if (stamp > 0) time = stamp
+                    })
                     file.inputStream().use { it.copyTo(zip) }
                     zip.closeEntry()
                 }
@@ -143,6 +146,8 @@ internal object SaveArchive {
                 } else {
                     target.parentFile?.mkdirs()
                     target.outputStream().use { zip.copyTo(it) }
+                    // Apply the archived time only to the new staging copy.
+                    if (entry.time > 0) target.setLastModified(entry.time)
                 }
             }
         }

@@ -40,6 +40,8 @@ import com.gow3.android.feature.home.GpuDriverCard
 import com.gow3.android.feature.about.LanguageSetting
 import com.gow3.android.R
 import ro.cobrabm.fexdroid.ControllerStyle
+import ro.cobrabm.fexdroid.HudFields
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextAlign
@@ -218,6 +220,31 @@ internal fun GeneralSettingsScreen(saves: SaveManager, logs: LogManager,
                     ini = ini + ("show_fps" to if (value) "1" else "0")
                 else showResult(context.getString(R.string.settings_hud_save_failed))
             })
+        }
+        if (ini["show_fps"] == "1") {
+            val fields = HudFields.parse(ini[HudFields.KEY])
+            Column(
+                Modifier.fillMaxWidth().background(LauncherColors.surface, RoundedCornerShape(5.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text(stringResource(R.string.hud_fields_help), color = LauncherColors.textMuted, fontSize = 12.sp)
+                stringArrayResource(R.array.hud_fields).forEachIndexed { index, title ->
+                    val field = HudFields.control(index)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(title, Modifier.weight(1f), color = LauncherColors.textPrimary, fontSize = 14.sp)
+                        androidx.compose.material3.Switch(
+                            checked = HudFields.selected(fields, field),
+                            enabled = HudFields.editable(fields, field),
+                            onCheckedChange = { value ->
+                                val next = HudFields.set(HudFields.parse(ini[HudFields.KEY]), field, value)
+                                val update = mapOf(HudFields.KEY to next.toString())
+                                if (Gow3Ini.write(iniFile, update)) ini = ini + update
+                                else showResult(context.getString(R.string.settings_hud_save_failed))
+                            }
+                        )
+                    }
+                }
+            }
         }
         Text(stringResource(R.string.settings_driver_section), color = LauncherColors.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         GpuDriverCard()

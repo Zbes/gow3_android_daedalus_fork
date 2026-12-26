@@ -396,7 +396,7 @@ final class SettingsDialog {
         for (Map.Entry<String,String> entry : changed.entrySet()) {
             String key = entry.getKey();
             if (!entry.getValue().equals(values.get(key)) &&
-                    !key.equals(HudConfig.ENABLED) && !key.equals(HudConfig.ANCHOR) &&
+                    !key.equals(HudFields.KEY) && !key.equals(HudConfig.ENABLED) && !key.equals(HudConfig.ANCHOR) &&
                     !key.equals(HudConfig.VERTICAL) && !key.equals(HudConfig.DX) && !key.equals(HudConfig.DY)) {
                 gameRestartNeeded = true;
             }

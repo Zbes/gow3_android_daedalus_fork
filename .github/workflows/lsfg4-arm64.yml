@@ -170,6 +170,9 @@ jobs:
           javac -d /tmp/rumble-tests "$drv/PadLayout.java" tests/PadLayoutTest.java
           java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.PadLayoutTest
           python3 tests/check_usb_pressure.py
+          python3 tests/test_android_hud_fields.py
+          cc -std=c11 -O2 -pthread -Isrc tests/test_save_times.c -o /tmp/save-times
+          /tmp/save-times
           PYTHONPATH=scripts:tests python3 tests/verify_korean_resolutions.py
           javac -d /tmp/rumble-tests "$drv/WiredXbox.java" tests/UsbQueueTest.java
           timeout 25 java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.UsbQueueTest

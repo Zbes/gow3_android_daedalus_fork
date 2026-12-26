@@ -13,6 +13,10 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import com.gow3.android.data.SaveArchive
 import com.gow3.android.data.SaveArchiveProblem
+import com.gow3.android.data.SaveTimestamps
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.time.ZoneOffset
 
 class SaveArchiveTest {
 
@@ -76,6 +80,51 @@ class SaveArchiveTest {
         val staging = File(dir, "savedata.restoring").apply { mkdirs() }
         SaveArchive.extract(zip.inputStream(), staging)
         assertEquals(listFiles(savedata), listFiles(staging))
+    }
+
+    @Test
+    fun `slot timestamps survive restore without relying on row order`() {
+        val root = tempDir()
+        val saves = File(root, "savedata")
+        val title = File(saves, "1/$TITLE")
+        fun add(id: String, subtitle: String, seconds: Long): File {
+            File(title, id).mkdirs()
+            val meta = File(title, "$id.sce_sys").apply { mkdirs() }
+            val param = File(meta, "param.bin")
+            val bytes = ByteBuffer.allocate(1328).order(ByteOrder.LITTLE_ENDIAN)
+            bytes.put("제목".toByteArray())
+            bytes.position(128)
+            bytes.put(subtitle.toByteArray())
+            bytes.putLong(1288, seconds)
+            param.writeBytes(bytes.array())
+            assertTrue(param.setLastModified(1735689600000L))
+            return param
+        }
+        val a = add("A", "심장", 1704067201L)
+        add("B", "심장", 1704067202L)
+        add("C", "별도", 1704067203L)
+        val legacy = add("D", "이전", 0)
+        assertTrue(legacy.setLastModified(1672531200000L))
+        val archive = File(root, "backup.zip")
+        SaveArchive.pack(saves, archive)
+        val stage = File(root, "staging")
+        SaveArchive.extract(archive.inputStream(), stage)
+        val restored = File(stage, "1/$TITLE")
+        assertEquals(a.lastModified(), File(restored, "A.sce_sys/param.bin").lastModified())
+        assertEquals(legacy.lastModified(), File(restored, "D.sce_sys/param.bin").lastModified())
+
+        fun label(subtitle: String) = "제목\ncommon date  |  512 B\n$subtitle"
+        val labels = arrayOf("New", label("심장"), label("심장"), label("별도"), label("심장"), label("이전"))
+        val icons = arrayOf("", "$restored/B.sce_sys/icon0.png", "$restored/A/sce_sys/preview.png",
+                            "/game/sce_sys/icon0.png", "", "")
+        val result = SaveTimestamps.lines(restored, labels, icons, 1, ZoneOffset.ofHours(9))
+        assertNull(result[0])
+        assertEquals("2024-01-01 09:00:02  |  512 B", result[1])
+        assertEquals("2024-01-01 09:00:01  |  512 B", result[2])
+        assertEquals("2024-01-01 09:00:03  |  512 B", result[3])
+        assertNull(result[4]) // No slot ID and duplicate labels: never guess.
+        assertEquals("2023-01-01 09:00:00  |  512 B", result[5])
+        assertTrue(a.readBytes().contentEquals(File(restored, "A.sce_sys/param.bin").readBytes()))
     }
 
     @Test

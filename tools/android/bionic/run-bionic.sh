@@ -289,8 +289,8 @@ fg_state="$base/framegen.state"
 if [ "$mode" = game ] && [ "${GOW3_PORT_RENDERER:-}" != sync2 ] &&
    [ -r "$fg_state" ] && grep -qx 'zero_fg=1' "$fg_state"; then
     unset GOW3_LSFG_MULTIPLIER
-    if sed 's/^multiplier=.*/multiplier=0/' "$fg_state" > "$fg_state.off.$" &&
-       mv -f "$fg_state.off.$" "$fg_state"; then
+    if sed 's/^multiplier=.*/multiplier=0/' "$fg_state" > "$fg_state.off.$$" &&
+       mv -f "$fg_state.off.$$" "$fg_state"; then
         echo 'PORT_FG off reason=classic-fallback'
     else
         export GOW3_LSFG_STATE_FILE=/dev/null

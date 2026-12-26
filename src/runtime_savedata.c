@@ -100,9 +100,14 @@ static int read_param(const char *meta, Param *p) {
     FILE *f=fopen(path,"rb");
     if (!f) return -1;
     size_t n=fread(p,sizeof(*p),1,f); fclose(f);
-    struct stat st;
-    if (!stat(path,&st)) p->mtime=st.st_mtime;
-    return n==1 ? 0 : -1;
+    if (n!=1) { memset(p,0,sizeof(*p)); return -1; }
+    /* write_param records epoch seconds inside each slot. Copying or
+     * extracting a whole save tree can reset every filesystem mtime. */
+    if (p->mtime<=0 || p->mtime>INT64_C(253402300799)) {
+        struct stat st;
+        p->mtime=!stat(path,&st) ? st.st_mtime : 0;
+    }
+    return 0;
 }
 #ifdef _WIN32
 static void remove_tree(const char *path) { compat_remove_tree(path); }

@@ -311,7 +311,17 @@
     <string name="settings_title">SETTINGS</string>
     <string name="settings_language_section">LANGUAGE</string>
     <string name="settings_hud_section">HUD &amp; CONTROLS</string>
-    <string name="settings_hud_label">Performance HUD · FPS, CPU, GPU, RAM, battery temperature and power</string>
+    <string name="settings_hud_label">Show performance HUD</string>
+    <string name="hud_fields_help">Keep at least one metric on. Enable FPS to show the graph.</string>
+    <string-array name="hud_fields">
+        <item>FPS · Frame rate</item>
+        <item>FPS graph</item>
+        <item>CPU · Processor usage</item>
+        <item>GPU · Graphics metrics</item>
+        <item>RAM · Memory usage</item>
+        <item>BAT TEMP · Battery temperature</item>
+        <item>PWR · Power draw</item>
+    </string-array>
     <string name="settings_hud_save_failed">Could not save HUD settings.</string>
     <string name="settings_driver_section">VULKAN DRIVER</string>
     <string name="settings_saves_section">SAVES &amp; LOGS</string>

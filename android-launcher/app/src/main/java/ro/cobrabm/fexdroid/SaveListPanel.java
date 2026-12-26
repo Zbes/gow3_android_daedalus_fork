@@ -11,6 +11,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.widget.*;
 import com.gow3.android.R;
+import com.gow3.android.data.SaveTimestamps;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Executors;
@@ -77,13 +78,13 @@ final class SaveListPanel {
             if (hasNew) names[0]=context.getString(R.string.save_pick_new);
             dismiss();
             token=id; lastStamp=stamp;
-            present(mode,names,images);
+            present(mode,names,images,hasNew ? 1 : 0);
         } catch (IOException e) {
             android.util.Log.w("SaveList","Incomplete save list");
         }
     }
 
-    private void present(int mode,String[] names,String[] images) {
+    private void present(int mode,String[] names,String[] images,int firstSave) {
         closeMenu.run();
         sent=false; selected=0; held=pad.saveButtons();
         panel=new LinearLayout(context);
@@ -110,6 +111,7 @@ final class SaveListPanel {
         LinearLayout list=new LinearLayout(context);
         list.setOrientation(LinearLayout.VERTICAL);
         rows=new View[names.length];
+        TextView[] dates=new TextView[names.length];
         for(int n=0;n<names.length;n++) {
             final int index=n;
             LinearLayout row=new LinearLayout(context);
@@ -125,12 +127,29 @@ final class SaveListPanel {
             lines.setOrientation(LinearLayout.VERTICAL);
             lines.setPadding(dp(12),0,0,0);
             String[] parts=names[n].split("\n",3);
-            for(int i=0;i<parts.length;i++)
-                if(!parts[i].isEmpty()) lines.addView(text(parts[i],i==0?16:12,i==0?Color.WHITE:0xffc7e5ff));
+            for(int i=0;i<parts.length;i++) {
+                if(parts[i].isEmpty()) continue;
+                TextView line=text(parts[i],i==0?16:12,i==0?Color.WHITE:0xffc7e5ff);
+                if(i==1) dates[n]=line;
+                lines.addView(line);
+            }
             row.addView(lines,new LinearLayout.LayoutParams(0,-2,1f));
             row.setOnClickListener(v->{ if (selected==index) answer(index); else highlight(index); });
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
             lp.bottomMargin=dp(3); list.addView(row,lp); rows[n]=row;
+        }
+        if (names.length > firstSave) {
+            final View owner=panel;
+            artwork.execute(()->{
+                android.content.SharedPreferences prefs=context.getSharedPreferences("gow3",Context.MODE_PRIVATE);
+                String[] labels=SaveTimestamps.resolve(request.getParentFile(),prefs.getString("update_dir",null),
+                    prefs.getString("game_dir",null),names,images,firstSave);
+                screen.post(()->{
+                    if(panel!=owner) return;
+                    for(int i=firstSave;i<labels.length;i++)
+                        if(dates[i]!=null && labels[i]!=null) dates[i].setText(labels[i]);
+                });
+            });
         }
         scroll.addView(list);
         panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1f));

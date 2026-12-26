@@ -272,7 +272,17 @@
     <string name="settings_title">설정</string>
     <string name="settings_language_section">언어</string>
     <string name="settings_hud_section">HUD 및 조작</string>
-    <string name="settings_hud_label">성능 HUD · FPS, CPU, GPU, 메모리, 배터리 온도 및 전력</string>
+    <string name="settings_hud_label">성능 HUD 표시</string>
+    <string name="hud_fields_help">최소 한 항목을 선택하세요. 그래프를 표시하려면 FPS를 켜세요.</string>
+    <string-array name="hud_fields">
+        <item>FPS · 프레임률</item>
+        <item>FPS 그래프</item>
+        <item>CPU · 프로세서 사용량</item>
+        <item>GPU · 그래픽 처리 정보</item>
+        <item>RAM · 메모리 사용량</item>
+        <item>BAT TEMP · 배터리 온도</item>
+        <item>PWR · 소비 전력</item>
+    </string-array>
     <string name="settings_hud_save_failed">HUD 설정을 저장할 수 없습니다.</string>
     <string name="settings_driver_section">Vulkan 드라이버</string>
     <string name="settings_saves_section">세이브 및 로그</string>
