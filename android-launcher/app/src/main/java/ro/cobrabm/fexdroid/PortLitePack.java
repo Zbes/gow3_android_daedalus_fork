@@ -32,6 +32,24 @@ import static java.nio.file.StandardOpenOption.CREATE_NEW;
 /** Offline SM8750 import. The host supplies a private directory and a manifest
  * from the signed launcher. Neither archive is installed or loaded as code. */
 public final class PortLitePack {
+    // Some Lenovo firmware exposes only a marketing name or "unknown" as
+    // SOC_MODEL. Match the exact Y700 Gen 4 product, never the entire Y700 line.
+    // An import still requires the manifest and a successful runtime HTP probe.
+    static boolean supportsV79(String soc, String manufacturer, String brand,
+                               String model, String device, String product) {
+        String chip = soc == null ? "" : soc.trim().toUpperCase(Locale.ROOT);
+        if (chip.matches("(?:QUALCOMM[ _-]+)?SM8750(?:[-_ ][A-Z0-9]+)*")) return true;
+        // Do not override a different chip identifier, even on a renamed device.
+        if (chip.matches(".*SM[0-9]{4}.*")) return false;
+        if (!("lenovo".equalsIgnoreCase(manufacturer) || "lenovo".equalsIgnoreCase(brand)))
+            return false;
+        for (String value : new String[]{model, device, product}) {
+            if (value != null && value.trim().toUpperCase(Locale.ROOT)
+                    .matches("(?:LENOVO[ _-]*)?(?:TB322FC|ELDEN)(?:[ _-](?:PRC|ROW|CN|WIFI))?"))
+                return true;
+        }
+        return false;
+    }
     private PortLitePack() {}
 
     // Same inputs and output digests as tools/android/bionic/stage_lite.py.

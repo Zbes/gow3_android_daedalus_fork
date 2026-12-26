@@ -225,7 +225,11 @@ internal fun HomePopup(
                         if (hasSpatial) {
                             OptionRow("FSR 1 · EASU", scaler == "fsr1") { scaler = "fsr1" }
                             OptionRow("Snapdragon GSR 1", scaler == "sgsr1") { scaler = "sgsr1" }
-                            if (canImportLite && !offerLite) LiteImporter { offerLite = true }
+                            if (canImportLite && !offerLite) {
+                                Text(stringResource(R.string.lite_v79_name), color = LauncherColors.accent,
+                                    fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+                                LiteImporter { offerLite = true }
+                            }
                             if (offerLite) {
                                 OptionRow(stringResource(R.string.lite_v79_name), scaler == "fsr41") { scaler = "fsr41" }
                                 if (scaler == "fsr41") Text(stringResource(R.string.lite_v79_hint),
@@ -237,7 +241,8 @@ internal fun HomePopup(
                         if (!canImportLite) {
                             val chip = if (android.os.Build.VERSION.SDK_INT >= 31)
                                 android.os.Build.SOC_MODEL else android.os.Build.HARDWARE
-                            Text(stringResource(R.string.lite_unavailable, chip.orEmpty().ifBlank { "—" }),
+                            Text(stringResource(R.string.lite_unavailable, listOf(chip, android.os.Build.MODEL)
+                                .filterNotNull().filter { it.isNotBlank() }.joinToString(" / ").ifEmpty { "—" }),
                                 color = LauncherColors.textMuted, fontSize = 12.sp,
                                 modifier = Modifier.padding(vertical = 6.dp))
                         }

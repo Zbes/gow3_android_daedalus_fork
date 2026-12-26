@@ -256,8 +256,8 @@ public final class GpuDriverManager {
     }
     public static boolean supportsLiteImport(Context context) {
         if (Build.VERSION.SDK_INT < 33 || !isUb2(context) || useMaliRuntime(context)) return false;
-        String soc=Build.SOC_MODEL;
-        if (soc==null || !soc.trim().matches("(?i)SM8750(?:[-_ ][A-Z0-9]+)*")) return false;
+        if (!PortLitePack.supportsV79(Build.SOC_MODEL, Build.MANUFACTURER, Build.BRAND,
+                                      Build.MODEL, Build.DEVICE, Build.PRODUCT)) return false;
         try (java.io.InputStream notice=context.getAssets().open("lite_manifest.txt")) {
             return notice.read()!=-1;
         } catch (java.io.IOException absent) { return false; }

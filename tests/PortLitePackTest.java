@@ -70,6 +70,16 @@ public final class PortLitePackTest {
     }
 
     public static void main(String[] args) throws Exception {
+        check(PortLitePack.supportsV79("SM8750-AB","other","other",null,null,null));
+        check(PortLitePack.supportsV79("Qualcomm SM8750","other","other",null,null,null));
+        check(PortLitePack.supportsV79("Snapdragon 8 Elite","LENOVO","Lenovo","Lenovo TB322FC","x","y"));
+        check(PortLitePack.supportsV79(null,"Lenovo","Lenovo","Y700","elden","x"));
+        check(PortLitePack.supportsV79("unknown","LENOVO","Lenovo","x","y","TB322FC_PRC"));
+        check(!PortLitePack.supportsV79("SM8650","Lenovo","Lenovo","TB322FC","elden","y"));
+        check(!PortLitePack.supportsV79("SM87501","x","x","x","x","x"));
+        check(!PortLitePack.supportsV79("unknown","Lenovo","Lenovo","Y700","TB321FU","sun"));
+        check(!PortLitePack.supportsV79("unknown","other","other","TB322FC","elden","sun"));
+        System.out.println("PASS: Lite SM8750 and Lenovo TB322FC eligibility, other devices excluded");
         Path apk = Paths.get(args[0]), aar = Paths.get(args[1]);
         String m = new String(Files.readAllBytes(Paths.get(args[2])), StandardCharsets.US_ASCII);
         Path tmp = Files.createTempDirectory("v79-test-");
