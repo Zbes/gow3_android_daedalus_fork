@@ -1,218 +1,33 @@
-name: Build and verify Android 0.53 for offline release signing
+name: Verify signed Android 0.53 update
 on:
   push:
-    branches:
-      - 'build-port-0.53'
-  workflow_dispatch:
+    branches: [build-port-0.53]
+    paths:
+      - '.github/workflows/lsfg4-arm64.yml'
+      - 'tools/android/release/verify_update.py'
 permissions:
   contents: read
 jobs:
-  apk:
+  verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      GOW3_JOBS: '4'
-      GOW3_BUILD_ZEROFG: '1'
-      GOW3_BUILD_LITE: '1'
-      GOW3_UB2_NATIVE_ONLY: '1'
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          submodules: true
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: '17'
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-36 platforms;android-37.0 build-tools;36.0.0 ndk;29.0.14206865'
-      - name: Validate pinned V79 pack and build-only sources
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq spirv-tools
-          sh -n tools/android/bionic/run-bionic.sh
-          python3 -m unittest discover -s tests -p test_ub2_regional_patches.py
-          python3 tests/test_stage_lite.py
-          src="$RUNNER_TEMP/lite-src"
-          rev=d9d6cf756fc3d62716ab88863042a1b804214421
-          git init -q "$src"
-          git -C "$src" fetch --no-tags --depth=1 https://github.com/Link-248/asterwake.git "$rev"
-          test "$(git -C "$src" rev-parse FETCH_HEAD)" = "$rev"
-          git -C "$src" checkout "$rev" -- android/NOTICE.md dm/gfx/tools/fsr4_lite_720.py dm/gfx/vk_android/fsr4npu/LICENSE.GPL-3.0
-          echo "GOW3_LITE_SOURCE=$src" >> "$GITHUB_ENV"
-          python3 tools/android/bionic/prepare_lite_sources.py "$src"
-          cc -std=c11 -Wall -Wextra -Werror -Igpu/third_party/port_lite tests/test_lite_slots.c -o "$RUNNER_TEMP/test-slots"
-          "$RUNNER_TEMP/test-slots"
-          curl -fLsS --retry 3 --max-time 240 'https://github.com/pellaaa93/asterwake/releases/download/v1.0.13-odin3-fsr4/asterwake-1.0.13-odin3-fsr4-debugkey.apk' -o "$RUNNER_TEMP/model.apk"
-          for mirror in https://maven-central.storage-download.googleapis.com/maven2 https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
-            if curl -fLsS --retry 1 --max-time 240 "$mirror/com/qualcomm/qti/qnn-runtime/2.52.0/qnn-runtime-2.52.0.aar" -o "$RUNNER_TEMP/qnn.aar" &&
-               echo "02fb79bc70368e86a27c4d26f54cb030f51575f18ee1cc9bd5f2fdf195b30f6c  $RUNNER_TEMP/qnn.aar" | sha256sum -c -; then break; fi
-          done
-          echo "02fb79bc70368e86a27c4d26f54cb030f51575f18ee1cc9bd5f2fdf195b30f6c  $RUNNER_TEMP/qnn.aar" | sha256sum -c -
-          python3 tools/android/bionic/stage_lite.py --private "$RUNNER_TEMP/model.apk" "$RUNNER_TEMP/qnn.aar" out/port-lite --generator "$src/dm/gfx/tools/fsr4_lite_720.py"
-          python3 tools/android/bionic/lite_manifest.py out/port-lite out/lite_manifest.txt
-          javac --release 11 -d /tmp/lite-import android-launcher/app/src/main/java/ro/cobrabm/fexdroid/{PortLitePack,PortQnnFetch}.java tests/PortLitePackTest.java tests/PortQnnFetchTest.java
-          java -ea -cp /tmp/lite-import ro.cobrabm.fexdroid.PortLitePackTest "$RUNNER_TEMP/model.apk" "$RUNNER_TEMP/qnn.aar" out/lite_manifest.txt out/port-lite/gow3port/arm64
-          java -ea -cp /tmp/lite-import ro.cobrabm.fexdroid.PortQnnFetchTest "$RUNNER_TEMP/model.apk" "$RUNNER_TEMP/qnn.aar" out/lite_manifest.txt
-          clang="$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang"
-          for f in fsr412_lite fsr4_qnn; do
-            "$clang" -std=gnu11 -DVK_USE_PLATFORM_ANDROID_KHR=1 -fsyntax-only "gpu/third_party/port_lite/$f.c"
-          done
-          for mod in out/port-lite/gow3port/arm64/fsr4/fsr412_lite/*.spv; do
-            spirv-dis "$mod" | grep -F OpCapability
-          done | sort -u
-          echo 'PASS: extracted source syntax, model checksums and HTP runtime staging'
-      - name: Stage pinned ZeroFG 1.3 engine and check Vulkan 1.3 shaders
-        run: |
-          set -euo pipefail
-          z=gpu/third_party/zerofg
-          rev=1e4b887c535d68d94051a9603026d04f60994e0b
-          git init -q "$z"
-          git -C "$z" fetch --depth=1 --no-tags https://github.com/ZeroFGLabs/ZeroFG.git "$rev"
-          test "$(git -C "$z" rev-parse FETCH_HEAD)" = "$rev"
-          git -C "$z" checkout "$rev" -- include src shaders/prebuilt CMakeLists.txt LICENSE LICENSE-GPL-2.0 ATTRIBUTION.md tools/inline_pacer_check.cc
-          python3 - <<'PY'
-          import re,struct,subprocess,pathlib
-          mods=list(pathlib.Path('gpu/third_party/zerofg/shaders/prebuilt/rc3').glob('df*.h'))
-          assert len(mods)>2
-          caps=set()
-          for f in mods:
-              data=b''.join(struct.pack('<I',int(i,16)) for i in re.findall(r'0x([a-fA-F0-9]{8})u',f.read_text()))
-              subprocess.run(['spirv-val','--target-env','vulkan1.3','-'],input=data,check=True)
-              asm=subprocess.check_output(['spirv-dis','-'],input=data).decode()
-              caps.update(re.findall(r'OpCapability (\w+)',asm))
-          print('PASS: ZeroFG shader validation',len(mods),sorted(caps))
-          PY
-      - name: Pin both ARM64 runtimes to the signed 0.25 build for the renderer update
-        run: |
-          set -euo pipefail
-          mkdir -p out
-          curl -fsSL --retry 4 --max-time 240 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.25/gow3-android-port-0.25.apk' -o /tmp/prev.apk
-          echo '4ddbce39d91542e7264c7e95fcbca60d19b40b955850fb24cd43ef1bc30a7d7f  /tmp/prev.apk' | sha256sum -c -
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 30 --print-certs /tmp/prev.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574'
-          python3 - <<'PY'
-          import io, tarfile, zipfile, sys, subprocess
-          sys.path.insert(0, "tools/android/bionic")
-          from ui_payload import select_renderer
-          with zipfile.ZipFile('/tmp/prev.apk') as apk:
-              data = apk.read('assets/runtime.payload')
-              with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as package:
-                  start = package.extractfile('gow3port/run-bionic.sh').read()
-                  staged = select_renderer(start)
-                  subprocess.run(["sh", "-n"], input=staged, check=True)
-                  assert b'mode=' in staged and b'GOW3_PORT_LITE_DIR' in staged
-                  for line in staged.splitlines():
-                      if line.startswith((b'mode=', b'runtime=', b'export GOW3_BIONIC_RUNNER=')): print(line)
-                  assert b'GOW3_LSFG_SYNC=host' in start
-                  assert b'unset GOW3_LSFG_FRAMES' not in start
-                  wanted = {b'GOW3_LSFG_FRAMES', b'GOW3_LSFG_STATS', b'framegen.stats'}
-                  for member in package.getmembers():
-                      if not member.isfile() or '/arm64/' not in member.name or member.size<100000: continue
-                      blob = package.extractfile(member).read()
-                      if blob[:4]==b'\x7fELF':
-                          wanted={key for key in wanted if key not in blob}
-                          if not wanted: break
-                  if wanted: raise SystemExit("Unsupported LSFG controls: "+str(wanted))
-          print('PASS: packaged ARM64 renderer contains live LSFG frame depth, telemetry and host fence support')
-          PY
-          cp /tmp/prev.apk out/port-0.25.apk
-          python3 tests/verify_lite_runner.py
-          echo "GOW3_DUAL_RENDERER=1" >> "$GITHUB_ENV"
-      - name: Exercise Vulkan barriers, layered texture readback and renderer selection
-        run: |
-          set -euo pipefail
-          python3 tests/test_port_renderer.py
-          python3 tests/test_port_renderer_perf.py
-          g++ -std=c++20 -O2 -pthread -Igpu/shadps4 tests/test_warmup_inbox.cpp -o /tmp/warmup
-          /tmp/warmup
-          python3 tests/test_android_partial_height.py
-          g++ -std=c++20 -O2 -Igpu/shadps4 tests/test_readback_queue.cpp -o /tmp/test-readback
-          /tmp/test-readback
-          echo 'PASS: released readback byte dependencies and neighboring writes'
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers glslang-tools spirv-tools
-          bash tests/run_zerofg_smoke.sh
-          g++ -std=c++20 -D__ANDROID__ -Igpu/shim -Igpu/shadps4 gpu/shim/gow3_lsfg_state.cpp tests/test_fg_state_050.cpp -o /tmp/fg-state
-          /tmp/fg-state "$RUNNER_TEMP/state"
-          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -Igpu/shadps4 tests/test_lsfg_startup.cpp -o /tmp/test-lsfg-startup
-          timeout 15 /tmp/test-lsfg-startup
-          g++ -std=c++20 -O2 -Wall -Wextra -Werror -Igpu/shadps4 tests/test_fg_route.cpp -o /tmp/test-fg-route
-          /tmp/test-fg-route
-          python3 tests/test_android_readback_affinity.py
-          python3 tests/test_spatial_scalers.py
-          python3 tests/test_port_msaa.py
-          for t in shader_prefetch lsfg_pacing; do
-            g++ -std=c++20 -O2 -pthread -Igpu/shadps4 "tests/test_$t.cpp" -o "/tmp/$t"
-            "/tmp/$t"
-          done
-          g++ -std=c++20 -O2 -Igpu/shadps4 tests/test_port_sync2.cpp -lvulkan -o /tmp/test-sync2
-          export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -name 'lvp*.json' -print -quit)"
-          test -f "$VK_ICD_FILENAMES"
-          export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation XDG_RUNTIME_DIR="$RUNNER_TEMP"
-          export VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
-          /tmp/test-sync2 2>&1 | tee /tmp/sync-test.log
-          if grep -Eq 'VUID-|Validation Error|SYNC-HAZARD|ERROR / SPEC' /tmp/sync-test.log; then exit 1; fi
-      - name: Check regional AOT, cache validation and Android controls
-        run: |
-          set -euo pipefail
-          for t in graphics_options ub2_aot_local ub2_regional_patches ub2_native_only ub2_aot_launcher_gate gow3_dual_release gow3_release_ui android_requested_controls android_game_language gow3_fps_policy; do
-            python3 -m unittest discover -s tests -p "test_${t}.py"
-          done
-          cc -std=c11 -O2 -I. -Isrc -pthread tests/test_pad_bionic.c -o /tmp/test-pad
-          /tmp/test-pad
-          cc -std=c11 -O2 -Wall -Wextra -Werror -Isrc tests/test_save_picker.c -o /tmp/test-save
-          /tmp/test-save
-          cc -std=c11 -O2 -I. -Isrc -pthread tests/test_audio_blocks.c -o /tmp/test-blocks
-          /tmp/test-blocks
-          cc -std=c11 -O1 -I. -Isrc -pthread -fsanitize=address,undefined -fno-omit-frame-pointer tests/test_audio_blocks.c -o /tmp/test-blocks-safe
-          /tmp/test-blocks-safe --quick
-          cc -std=c11 -O2 -Itools/android/bionic/present tests/test_gow3_present_pacing.c -o /tmp/test-pacing
-          /tmp/test-pacing
-          javac -d /tmp/rumble-tests android-launcher/app/src/main/java/ro/cobrabm/fexdroid/KishiFrame.java tests/KishiFrameTest.java
-          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.KishiFrameTest
-          drv=android-launcher/app/src/main/java/ro/cobrabm/fexdroid
-          javac -d /tmp/rumble-tests "$drv"/{WiredXbox,PerfHudMetrics,FpsSelection,GameExitLog,FrameWatch}.java tests/UsbAndHudTest.java
-          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.UsbAndHudTest
-          javac -d /tmp/rumble-tests "$drv/StereoGain.java" tests/StereoGainTest.java
-          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.StereoGainTest
-          javac -d /tmp/rumble-tests "$drv/PadLayout.java" tests/PadLayoutTest.java
-          java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.PadLayoutTest
-          python3 tests/check_usb_pressure.py
-          python3 tests/test_android_hud_fields.py
-          cc -std=c11 -O2 -pthread -Isrc tests/test_save_times.c -o /tmp/save-times
-          /tmp/save-times
-          PYTHONPATH=scripts:tests python3 tests/verify_korean_resolutions.py
-          javac -d /tmp/rumble-tests "$drv/WiredXbox.java" tests/UsbQueueTest.java
-          timeout 25 java -ea -cp /tmp/rumble-tests ro.cobrabm.fexdroid.UsbQueueTest
-          javac -d /tmp/rumble-tests android-launcher/app/src/main/java/com/gow3/android/data/PortRelease.java tests/PortReleaseTest.java
-          java -ea -cp /tmp/rumble-tests PortReleaseTest
-      - name: Pin unchanged Sync2 renderer to the verified Android 0.51 release
-        run: |
-          set -euo pipefail
-          echo "GOW3_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
-          curl -fsSL --retry 4 https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.51/gow3-android-port-0.51.apk -o /tmp/native.apk
-          echo '99021f315fc0b6e8aca043f9ff9fd370fa87165ccc3d841adf1e89d655b27c28  /tmp/native.apk' | sha256sum -c -
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 30 --print-certs /tmp/native.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574'
-          mkdir -p out/bionic/lib
-          python3 - <<'PY'
-          import tarfile, zipfile, pathlib, hashlib
-          with zipfile.ZipFile('/tmp/native.apk') as apk, apk.open('assets/runtime.payload') as runtime, tarfile.open(fileobj=runtime,mode='r:*') as payload:
-              data = payload.extractfile('gow3port/arm64/lib/sync2/libgow3gpu.so').read()
-          assert data.startswith(b'\x7fELF')
-          pathlib.Path('out/bionic/lib/libgow3gpu.so').write_bytes(data)
-          print('PASS: pinned 0.51 renderer',hashlib.sha256(data).hexdigest())
-          PY
-      - name: Verify renderer ABI, driver commands and frame generation
-        run: |
-          set -euo pipefail
-          python3 tools/android/bionic/verify_renderer.py /tmp/prev.apk out/bionic/lib/libgow3gpu.so
-      - name: Build and test the APK
-        run: bash tools/android/bionic/build_rumble.sh
-
-      # Keep the disposable test APK on this runner only.
-      - name: Generate Android SDK v3 requests for the release and an empty upgrade fixture
+          packages: 'platforms;android-36 build-tools;36.0.0'
+      - uses: actions/cache/restore@v4
+        with:
+          path: out/approval
+          key: android-port-offline-465bdf0c7a8502698cdf4b162f3daa515a2090a7-51897218366-1
+          fail-on-cache-miss: true
+      - name: Assemble the two SDK v3 signatures and check the immutable application bytes
         run: |
           set -euo pipefail
           bt="$ANDROID_HOME/build-tools/36.0.0"
@@ -224,26 +39,170 @@ jobs:
           mkdir -p "$RUNNER_TEMP/approval"
           javac -cp "$jar" -d "$RUNNER_TEMP/approval" "$owner/OfflineApk.java"
           sdk() { java -cp "$jar:$RUNNER_TEMP/approval" OfflineApk "$owner/port.pem" "$@"; }
-          mkdir -p out/approval
-          cp out/aligned.apk out/approval/port.bin
-          unzip -p out/aligned.apk assets/upscaler_notices.txt | cmp - gpu/shadps4/video_core/host_shaders/SPATIAL-NOTICES.md
-          echo 'PASS: spatial shader license texts included'
-          "$bt/aapt2" link -I "$ANDROID_HOME/platforms/android-36/android.jar" --manifest "$owner/fixture/AndroidManifest.xml" -o out/empty.apk
-          "$bt/zipalign" -P 16 -f 4 out/empty.apk out/approval/fixture.bin
-          for item in port fixture; do
-            file="out/approval/$item.bin"
+          echo "BT=$bt" >> "$GITHUB_ENV"
+          mkdir -p delivery
+          echo '085d41ccad835541018cdbb8e8030582a62c28c2adc1b815a0aa4aff3567faf8  out/approval/port.bin' | sha256sum -c -
+          echo '70d9ffa4137b1e31407c916ecedb9d3ea7768f7e860b3200b9b635ef34c40e38  out/approval/fixture.bin' | sha256sum -c -
+          apk=delivery/gow3-android-port-0.53.apk
+          sdk out/approval/port.bin "$apk" "$owner/port-0.53.sig"
+          sdk out/approval/fixture.bin /tmp/fixture.apk "$owner/upgrade-check.sig"
+          for file in "$apk" /tmp/fixture.apk; do
+            "$bt/apksigner" verify --min-sdk-version 30 --verbose --print-certs "$file" | tee /tmp/verified
+            grep -Fx "Signer #1 certificate SHA-256 digest: $pin" /tmp/verified
+            grep -Fx 'Number of signers: 1' /tmp/verified
+            grep -Fx 'Verified using v3 scheme (APK Signature Scheme v3): true' /tmp/verified
             "$bt/zipalign" -P 16 -c 4 "$file"
-            "$bt/aapt" dump badging "$file" | head -n 1 > "out/approval/$item.id" || test -s "out/approval/$item.id"
-            cat "out/approval/$item.id"
-            echo "REQUEST_ITEM=$item"
-            sdk "$file" "out/$item.work.apk"
           done
-          grep -F "package: name='com.gow3.android.port' versionCode='53' versionName='0.53'" out/approval/port.id
-          grep -F "package: name='com.gow3.android.port' versionCode='1' versionName='upgrade-check'" out/approval/fixture.id
-          unzip -Z1 out/approval/fixture.bin
-          test "$(unzip -Z1 out/approval/fixture.bin | grep -vE '^(AndroidManifest.xml|resources.arsc)$' | wc -l)" -eq 0
-          sha256sum out/approval/port.bin out/approval/fixture.bin
-      - uses: actions/cache/save@v4
+          "$bt/aapt" dump badging "$apk" > /tmp/report
+          grep -F "package: name='com.gow3.android.port' versionCode='53' versionName='0.53'" /tmp/report
+          python3 tools/android/bionic/validate_apk.py "$apk" --aapt "$bt/aapt" --dual-release --rumble
+          python3 - <<'PY'
+          from hashlib import sha256
+          from zipfile import ZipFile
+          import tarfile, io, re
+          with ZipFile("delivery/gow3-android-port-0.53.apk") as apk:
+              for notice in ('zerofg_notice.txt','port_lite_notice.txt','port_lite_license.txt'):
+                  assert len(apk.read('assets/'+notice)) > 80, notice
+              rows=apk.read('assets/lite_manifest.txt').decode('ascii').splitlines()
+              assert len(rows)==36 and all(re.fullmatch(r'[a-zA-Z0-9._/-]+ [0-9a-f]{64} [0-9]+ (?:-|[0-9:,]+)',row) for row in rows)
+              assert b'Asterwake' in apk.read("assets/lite_credits.txt")
+              prefix = 'assets/fsr4/fsr412_lite/'
+              models = {prefix+('%04d.spv'%n) for n in (*range(11),13)}
+              models.update(prefix+n for n in ['weights.bin','fsr412_lite_zc_s8.wpack','fsr412_lite_zc_i8.wpack'])
+              assert {p for p in apk.namelist() if p.startswith('assets/fsr4/') and not p.endswith('/')}==models
+              spec = {'assets/'+row.split()[0]:row.split()[1] for row in rows}
+              for item in models:
+                  assert sha256(apk.read(item)).hexdigest() == spec[item],item
+              print('PASS: verified exactly 12 Lite shaders, two graph packs, weights and credits from signed APK')
+              def allowed(p):
+                  n=p.lower().split('/')[-1]
+                  assert n not in {'lossless.dll','weights.bin','eboot.bin','eboot.elf','param.sfo','param.bin','memory.dat'} and not n.startswith('libqnn') and not n.endswith(('.aar','.apk','.pfx','.jks','.keystore','.p12','.dpapi')),p
+              for name in apk.namelist():
+                  if name not in models: allowed(name)
+              for payload in ('runtime','runtime.mali'):
+                  with tarfile.open(fileobj=io.BytesIO(apk.read('assets/'+payload+'.payload')),mode='r:gz') as arc:
+                      for entry in arc:
+                          if entry.isfile(): allowed(entry.name)
+          print('PASS: generator and Lite notices, 36 metadata entries, external APK, QNN, DLL and game files excluded')
+          def digests(p):
+              with ZipFile(p) as z:
+                  assert len(set(z.namelist())) == len(z.namelist())
+                  return {k:sha256(z.read(k)).digest() for k in z.namelist()}
+          for src,dest in [('port','delivery/gow3-android-port-0.53.apk'),('fixture','/tmp/fixture.apk')]:
+              a,b=digests('out/approval/'+src+'.bin'),digests(dest)
+              assert not any(n.endswith(('.RSA','.SF','.DSA')) for n in b)
+              assert {n for n in a.keys()|b.keys() if a.get(n)!=b.get(n)}.issubset({'META-INF/MANIFEST.MF'})
+          print('PASS: identical contents for both original unsigned inputs and offline-signed packages')
+          PY
+          (cd delivery && sha256sum gow3-android-port-0.53.apk | tee SHA256SUMS)
+      - name: Verify the one-download path with real Maven Central and signed model data
+        run: |
+          set -euo pipefail
+          src=android-launcher/app/src/main/java/ro/cobrabm/fexdroid
+          cat > /tmp/LiteDownloadCheck.java <<'JAVA'
+          package ro.cobrabm.fexdroid;
+          import java.io.*;
+          import java.nio.file.*;
+          import java.util.zip.ZipFile;
+          public class LiteDownloadCheck {
+              public static void main(String[] args) throws Exception {
+                  File dir = Files.createTempDirectory("qnn-test-").toFile();
+                  try (ZipFile apk = new ZipFile(args[0]);
+                       InputStream manifest = apk.getInputStream(apk.getEntry("assets/lite_manifest.txt"))) {
+                      long[] bytes = {0};
+                      int status = PortQnnFetch.download(dir,manifest,
+                          name -> apk.getInputStream(apk.getEntry("assets/"+name)),
+                          (n, total) -> bytes[0]=n);
+                      if (status!=0 || bytes[0]<=0 || !PortLitePack.ready(dir) ||
+                              new File(dir,"model.pending").exists() || new File(dir,"qnn.pending").exists())
+                          throw new AssertionError("Incomplete install");
+                      System.out.println("PASS: live HTTPS QNN download and install from signed FSR assets, bytes="+bytes[0]);
+                  }
+              }
+          }
+          javac --release 11 -d /tmp/qnn-check "$src"/{PortLitePack,PortQnnFetch}.java /tmp/LiteDownloadCheck.java
+          java -ea -cp /tmp/qnn-check ro.cobrabm.fexdroid.LiteDownloadCheck delivery/gow3-android-port-0.53.apk
+      - name: Test the Korean AOT and game plans with scripts and catalog from the signed APK
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import io, pathlib, tarfile, zipfile, shutil, tempfile, subprocess
+          from pathlib import Path
+          with tempfile.TemporaryDirectory() as td, zipfile.ZipFile("delivery/gow3-android-port-0.53.apk") as apk:
+              target=Path(td)
+              with tarfile.open(fileobj=io.BytesIO(apk.read("assets/runtime.payload")),mode="r:gz") as archive:
+                  runner=archive.extractfile("gow3port/run-bionic.sh").read()
+                  assert runner.index(b"--prepare") < runner.index(b"--check-effects") < runner.index(b"launch_env=$(")
+                  assert b'PORT_GAME_PID' in runner and b'exec "$@"' in runner
+                  assert b'GOW3_EFFECT_CHECK' in runner and b'GOW3_PORT_OUTPUT' in runner
+                  for entry in archive:
+                      if not entry.isfile() or not (entry.name.startswith("gow3port/scripts/") and entry.name.endswith(".py") or entry.name=="gow3port/patches/God_of_War_III_Remastered.xml"):
+                          continue
+                      dest=target/entry.name.removeprefix("gow3port/")
+                      assert dest.resolve().is_relative_to(target)
+                      dest.parent.mkdir(parents=True,exist_ok=True)
+                      dest.write_bytes(archive.extractfile(entry).read())
+              for name in ("scripts/launch_env.py", "scripts/patches.py", "patches/God_of_War_III_Remastered.xml"):
+                  assert (target/name).read_bytes()==Path(name).read_bytes(), name
+              (target/"tests").mkdir()
+              test="tests/test_ub2_regional_patches.py"
+              shutil.copyfile(test,target/test)
+              shutil.copyfile("tools/android/release/verify_korean.py",target/"tests/verify_korean.py")
+              subprocess.run(["python3","tests/verify_korean.py"],cwd=target,check=True)
+              subprocess.run(["python3",test,"RegionalDiscovery.test_korean_render_and_output","RegionalDiscovery.test_korean_texture_plan","RegionalDiscovery.test_effect_preflight_and_opt_in"],cwd=target,check=True)
+          print("PASS: signed APK Korean regional scripts and XML tested with synthetic ELF fixtures")
+          PY
+      - name: Exercise the actual signed release on Android 14
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 4 --max-time 240 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.52/gow3-android-port-0.52.apk' -o /tmp/prev.apk
+          echo '5b6154f78077f6907542ad94437f4cfee8c6e70aea3df08e5bfa18ee37743622  /tmp/prev.apk' | sha256sum -c -
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 30 --print-certs /tmp/prev.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574'
+          python3 tools/android/release/compare_plans.py
+          (cd delivery && sha256sum -c SHA256SUMS)
+          mkdir -p /tmp/device-check /tmp/device-build
+          javac --release 11 -cp "$ANDROID_HOME/platforms/android-36/android.jar" -d /tmp/device-build tools/android/release/DeviceCheck.java
+          "$BT/d8" --min-api 30 --lib "$ANDROID_HOME/platforms/android-36/android.jar" --output /tmp/device-check /tmp/device-build/ro/cobrabm/fexdroid/DeviceCheck.class
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          test -c /dev/kvm
+          if ! test -w /dev/kvm; then sudo -n setfacl -m "u:$USER:rw" /dev/kvm; fi
+          image="system-images;android-34;google_apis;x86_64"
+          sdkmanager --install "emulator" "platform-tools" "$image" > /tmp/avd-install.log
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --name test --package "$image" --device pixel_6
+          avdmanager list avd
+          if ! test -s "$ANDROID_AVD_HOME/test.ini"; then
+            ini=$(find "$HOME" "$RUNNER_TEMP" -name test.ini -print -quit)
+            test -s "$ini"
+            export ANDROID_AVD_HOME="$(dirname "$ini")"
+          fi
+          emulator -list-avds
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -feature -Vulkan -no-metrics -memory 3584 > /tmp/avd.log 2>&1 &
+          trap 'tail -25 /tmp/avd.log; adb emu kill || true' EXIT
+          emupid=$!
+          for i in {1..90}; do
+            kill -0 "$emupid"
+            if adb devices | grep -q '^emulator-'; then break; fi
+            sleep 2
+          done
+          timeout 20 adb wait-for-device
+          for i in {1..100}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell settings put system screen_off_timeout 1800000
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          bash tests/android/drawer/run.sh
+          python3 -u tools/android/release/verify_update.py
+
+      - uses: actions/upload-artifact@v4
         with:
-          path: out/approval
-          key: android-port-offline-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: verified-port-0.53
+          path: delivery
+          retention-days: 1
+          if-no-files-found: error
