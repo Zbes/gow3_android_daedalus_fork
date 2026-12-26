@@ -1,45 +1,63 @@
-name: Exercise FSR Lite on software Vulkan
+name: Exercise the game resume prompt and stopped process on Android 14
 on:
   push:
     branches: [test-lite-gpu-0.54]
+    paths:
+      - '.github/workflows/lsfg4-arm64.yml'
+      - 'tests/android/drawer/**'
+      - 'android-launcher/app/src/main/java/**'
 permissions:
   contents: read
 jobs:
-  check:
+  verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Stage the pinned Lite source and weights
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-36 build-tools;36.0.0'
+      - name: Exercise drawer and pause on Android 14
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq spirv-tools libvulkan-dev mesa-vulkan-drivers vulkan-tools gcc
-          src="$RUNNER_TEMP/lite-src"
-          rev=d9d6cf756fc3d62716ab88863042a1b804214421
-          git init -q "$src"
-          git -C "$src" fetch --no-tags --depth=1 https://github.com/Link-248/asterwake.git "$rev"
-          test "$(git -C "$src" rev-parse FETCH_HEAD)" = "$rev"
-          git -C "$src" checkout "$rev" -- android/NOTICE.md dm/gfx/tools/fsr4_lite_720.py dm/gfx/vk_android/fsr4npu/LICENSE.GPL-3.0
-          echo "GOW3_LITE_SOURCE=$src" >> "$GITHUB_ENV"
-          python3 tools/android/bionic/prepare_lite_sources.py "$src"
-          cc -std=c11 -Wall -Wextra -Werror -Igpu/third_party/port_lite tests/test_lite_slots.c -o "$RUNNER_TEMP/test-slots"
-          "$RUNNER_TEMP/test-slots"
-          curl -fLsS --retry 3 --max-time 240 'https://github.com/pellaaa93/asterwake/releases/download/v1.0.13-odin3-fsr4/asterwake-1.0.13-odin3-fsr4-debugkey.apk' -o "$RUNNER_TEMP/model.apk"
-          for mirror in https://maven-central.storage-download.googleapis.com/maven2 https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
-            if curl -fLsS --retry 1 --max-time 240 "$mirror/com/qualcomm/qti/qnn-runtime/2.52.0/qnn-runtime-2.52.0.aar" -o "$RUNNER_TEMP/qnn.aar" &&
-               echo "02fb79bc70368e86a27c4d26f54cb030f51575f18ee1cc9bd5f2fdf195b30f6c  $RUNNER_TEMP/qnn.aar" | sha256sum -c -; then break; fi
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          test -c /dev/kvm
+          if ! test -w /dev/kvm; then sudo -n setfacl -m "u:$USER:rw" /dev/kvm; fi
+          image="system-images;android-34;google_apis;x86_64"
+          sdkmanager --install "emulator" "platform-tools" "$image" > /tmp/avd-install.log
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --name test --package "$image" --device pixel_6
+          avdmanager list avd
+          if ! test -s "$ANDROID_AVD_HOME/test.ini"; then
+            ini=$(find "$HOME" "$RUNNER_TEMP" -name test.ini -print -quit)
+            test -s "$ini"
+            export ANDROID_AVD_HOME="$(dirname "$ini")"
+          fi
+          emulator -list-avds
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -feature -Vulkan -no-metrics -memory 3584 > /tmp/avd.log 2>&1 &
+          trap 'tail -25 /tmp/avd.log; adb emu kill || true' EXIT
+          emupid=$!
+          for i in {1..90}; do
+            kill -0 "$emupid"
+            if adb devices | grep -q '^emulator-'; then break; fi
+            sleep 2
           done
-          echo "02fb79bc70368e86a27c4d26f54cb030f51575f18ee1cc9bd5f2fdf195b30f6c  $RUNNER_TEMP/qnn.aar" | sha256sum -c -
-          python3 tools/android/bionic/stage_lite.py --private "$RUNNER_TEMP/model.apk" "$RUNNER_TEMP/qnn.aar" out/port-lite --generator "$src/dm/gfx/tools/fsr4_lite_720.py"
-          python3 tools/android/bionic/lite_manifest.py out/port-lite out/lite_manifest.txt
-      - name: Dispatch the Lite shaders and read back a synthetic frame
-        run: |
-          set -euo pipefail
-          export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -name 'lvp*.json' -print -quit)"
-          test -f "$VK_ICD_FILENAMES"
-          export XDG_RUNTIME_DIR="$RUNNER_TEMP"
-          vulkaninfo --summary
-          bash tests/lite_gpu/run.sh "$PWD/out/port-lite/gow3port/arm64/fsr4"
+          timeout 20 adb wait-for-device
+          for i in {1..100}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell settings put system screen_off_timeout 1800000
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          bash tests/android/drawer/run.sh

@@ -17,6 +17,8 @@ final class GameSuspension {
     private int child, shell;
     private long birth;
     private boolean background, stopped;
+    private long stopElapsed, stopUptime;
+    private String lastResume;
 
     private static long startTime(int pid, int parent) {
         if (pid <= 1 || parent <= 1 || pid == android.os.Process.myPid()) return -1;
@@ -71,9 +73,22 @@ final class GameSuspension {
     synchronized boolean confirmResume(Process expected) {
         if (expected == null || owner != expected || !stopped) return false;
         setBackground(false);
+        if (!stopped) {
+            long elapsed = android.os.SystemClock.elapsedRealtime() - stopElapsed;
+            long awake = android.os.SystemClock.uptimeMillis() - stopUptime;
+            lastResume = "resume pausedMs=" + elapsed + " deepSleepEstimateMs=" + sleepEstimate(elapsed, awake);
+        }
         if (stopped) background = true; // Signal failed. Keep the gate and allow another attempt.
         return !stopped;
     }
+
+    // elapsedRealtime includes system suspend. uptimeMillis excludes it.
+    // Sample only on entry and confirmation, with no recurring wake-up.
+    static long sleepEstimate(long elapsed, long awake) {
+        return Math.max(0L, elapsed - Math.max(0L, awake));
+    }
+
+    synchronized String resumeReport() { return lastResume; }
 
     private boolean signal(int sig) {
         if (child <= 1 || owner == null || !owner.isAlive() ||
@@ -92,6 +107,11 @@ final class GameSuspension {
         if (background == stopped || child == 0) return;
         if (signal(background ? OsConstants.SIGSTOP : OsConstants.SIGCONT)) {
             stopped = background;
+            if (stopped) {
+                stopUptime = android.os.SystemClock.uptimeMillis();
+                stopElapsed = android.os.SystemClock.elapsedRealtime();
+                lastResume = null;
+            }
             android.util.Log.i("GameSuspension", stopped ? "Game suspended" : "Game resumed");
         }
     }

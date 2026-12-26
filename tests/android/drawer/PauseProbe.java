@@ -7,7 +7,7 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.KeyEvent;
-import android.widget.Button;
+import android.widget.TextView;
 import java.io.*;
 
 /** Stand-in for the foreground probe, without loading game data or touching the installed APK. */
@@ -16,16 +16,19 @@ public final class PauseProbe extends Activity {
     private Process owner;
     private int child, stops, returns;
     private boolean paused, foreground, ready;
-    private Button cross;
+    private TextView cross;
     private final BroadcastReceiver screenOff = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent intent) { suspendGame(); }
     };
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
-        cross=new Button(this);
-        cross.setText("×");
-        cross.setOnClickListener(v -> confirm("tap"));
-        setContentView(cross);
+        if (GameSuspension.sleepEstimate(65000L, 5000L)!=60000L ||
+                GameSuspension.sleepEstimate(10L, 11L)!=0L ||
+                GameSuspension.sleepEstimate(500L, 500L)!=0L) throw new AssertionError("sleep estimate");
+        GameResumePrompt prompt=new GameResumePrompt(this, "Press A on your controller or tap × to resume.",
+                "Resume game", v -> confirm("tap"));
+        cross=prompt.cross;
+        setContentView(prompt);
         registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED);
         try {
             owner = new ProcessBuilder("/system/bin/sh","-c",
@@ -96,6 +99,11 @@ public final class PauseProbe extends Activity {
             }
             if (gate.pendingConfirmation()!=owner) throw new AssertionError("missing stop on return");
             checkState(true);
+            int[] pos=new int[2];
+            cross.getLocationOnScreen(pos);
+            if (cross.getWidth()<=0 || cross.getHeight()<=0 || !cross.isShown())
+                throw new AssertionError("missing foreground cross");
+            Log.i("PauseProbe","CrossCenter " + (pos[0]+cross.getWidth()/2) + " " + (pos[1]+cross.getHeight()/2));
             ready=true;
             Log.i("PauseProbe","PASS: awaiting confirmation " + stops);
         }
@@ -118,6 +126,10 @@ public final class PauseProbe extends Activity {
         checkState(true);
         if (!gate.confirmResume(owner)) throw new AssertionError("resume rejected");
         checkState(false);
+        String report=gate.resumeReport();
+        if (report==null || !report.matches("resume pausedMs=[0-9]+ deepSleepEstimateMs=[0-9]+"))
+            throw new AssertionError(report);
+        Log.i("PauseProbe", "PASS: " + report);
         ready=paused=false;
         Log.i("PauseProbe","PASS: resumed " + (++returns) + " via " + input);
         if (returns==2) {
