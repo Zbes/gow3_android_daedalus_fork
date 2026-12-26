@@ -4,7 +4,7 @@
 
 An unofficial Android port of **God of War III Remastered** with support for the Korean edition (`CUSA01741`). The app compiles the game code to ARM64 on your device and runs it with Bionic and Vulkan.
 
-**[Download the 0.60 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.60/gow3-android-port-0.60.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.60) · [0.60 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.60)
+**[Download the 0.61 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.61/gow3-android-port-0.61.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.61) · [0.61 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.61)
 
 Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
@@ -14,15 +14,31 @@ Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
 Provide your own game files. LSFG requires your own `Lossless.dll`. ZeroFG works without it.
 
-## New in 0.60
+## Which features work on my device?
 
-In 0.59, choose **About → Check for updates → Download and install**. Keep the existing app and QNN installation.
+**[Mali and Immortalis setup](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/docs/MALI.md#english)** · [NPU setup and log fields](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/docs/FSR41-LITE.md#english)
 
-- The renderer checks the preceding NPU result again after recording the next input. A late frame uses GSR 1 without waiting for the NPU.
-- On supported drivers the final draw reads directly from the NPU buffer, skipping the write and read of a temporary 1080p image. The previous path remains available if the new pipeline cannot be created.
-- A fresh start or resume clears the consecutive miss count. Repeated delays inside the QNN path can trigger a brief request for extra performance.
+Check **Settings → Vulkan driver** and the driver shown next to Auto. In a running game, open the side menu and check the current renderer under graphics settings. The driver and renderer are separate choices.
 
-The full HUD shows `NPU 1.5×` for a frame using HTP output and `SGSR1` for GSR 1. The compact equivalents are `N15` and `G1`. [Reading the logs](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.60/docs/FSR41-LITE.md)
+| Feature | Snapdragon / Adreno with Sync2 | Mali / Immortalis with the dedicated R30 runtime |
+| --- | --- | --- |
+| Driver | Bundled Turnip or system Vulkan | Auto prefers PanVK 3.2. System Vulkan is selectable |
+| GSR 1 and FSR 1 EASU | Scale smaller SDR frames to 720p or 1080p | Unavailable |
+| GSR 2 spatial filter | Processes the current frame at 1:1 | Same 1:1 mode |
+| NPU 1.5× and FSR 4.1 Lite | Android 13+, Snapdragon 8 Elite SM8750/V79, QNN and compatible firmware | Unavailable |
+| ZeroFG 1.3 | Requires Sync2, no separate DLL | Unavailable |
+| LSFG 3.1 and 4.0 | Requires your own `Lossless.dll` | Settings available, output untested on hardware |
+
+These are the options exposed by this build. [Snapdragon GSR 1](https://www.qualcomm.com/news/onq/2023/04/introducing-snapdragon-game-super-resolution) can run on a range of GPUs. This port uses it with Sync2, as it does for FSR 1 and ZeroFG. Bundled Turnip targets Adreno. QNN features require a supported Qualcomm chip. Other GPUs, including Mali devices outside the R30 list and Exynos, remain unverified.
+
+## New in 0.61
+
+In 0.60, select **About → Check for updates → Download and install**. Keep your existing app, saves and QNN installation.
+
+- **FSR 4.1 Lite and NPU 1.5×** can recover from 120 consecutive late results. The first retry comes after 3 seconds. Repeated failures back off to 30 seconds. Initialization and execution errors remain terminal for the session.
+- **Game audio boost** adds +12, +15 and +18 dB to the in-game menu. Your existing selection is preserved. This affects game audio only.
+- **NPU 1.5×** records input work before output setup, narrows synchronization on buffer reuse and reduces early wakeups for shared buffers. A slow input handoff no longer triggers the additional performance request.
+- **Power logs** now sample battery estimates and frame generation settings about every 10 seconds during play, including when the HUD is hidden. Export logs in Settings. Loudness, power and HTP usage in 0.61 still need device testing.
 
 ### Introduced in 0.57
 
@@ -36,9 +52,9 @@ The full HUD shows `NPU 1.5×` for a frame using HTP output and `SGSR1` for GSR 
 2. Choose **NPU 1.5× · 720p → 1080p**. This sets the internal resolution to 720p. Press **Apply**, turn frame generation off and restart the game. Selecting another internal resolution switches to GSR 1.
 3. Look for `N15` when the frame uses an HTP result. `G1` means the renderer used GSR 1 while waiting for setup or after a failure or late result. Try 2× ZeroFG or LSFG after checking the baseline.
 
-The foreground service reduces the risk of losing a suspended session. Save in-game before long breaks. Android can still reclaim a process and a force stop ends the session. **Long sleep, HTP performance and battery use in 0.60 need device testing.**
+The foreground service reduces the risk of losing a suspended session. Save in-game before long breaks. Android can still reclaim a process and a force stop ends the session.
 
-[Changes from upstream, resume screenshots and test guide in Korean](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.60/docs/ANDROID-PORT-CHANGES.md)
+[Changes from upstream, resume screenshots and test guide in Korean](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/docs/ANDROID-PORT-CHANGES.md)
 
 ### Set up FSR 4.1 Lite
 
@@ -49,7 +65,7 @@ The foreground service reduces the risk of losing a suspended session. Save in-g
 ## Frame generation and video settings
 
 - Select **Home → Graphics → ZeroFG 1.3** to generate frames without a DLL. This requires Auto with Sync2 active. Toggle **ZeroPacer** to adjust frame pacing. Start with 60 FPS and 2×. Actual output depends on the source rate and display.
-- **Home → Video → FSR 4.1 Lite** is an experimental upscaler for Snapdragon 8 Elite (SM8750) on Android 13 or later. See the [QNN setup instructions](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.60/docs/FSR41-LITE.md#english). Use Lite with ZeroFG or LSFG at 2×. At 3× and 4×, Lite pauses.
+- **Home → Video → FSR 4.1 Lite** is an experimental upscaler for Snapdragon 8 Elite (SM8750) on Android 13 or later. See the [QNN setup instructions](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/docs/FSR41-LITE.md#english). Use Lite with ZeroFG or LSFG at 2×. At 3× and 4×, Lite pauses.
 - Under **Settings → Performance HUD** or the in-game HUD menu, select FPS, the graph, CPU, GPU, RAM, battery temperature or power individually. Keep just **FPS and BAT TEMP** for a compact display.
 - Identifiable save slots show their embedded local date and time to the second. Ambiguous entries retain the original label. New ZIP backups preserve file modification times.
 
@@ -114,7 +130,7 @@ Each preset targets 60 FPS and requests video arena expansion. MSAA 1× remains 
 
 - In **Home → Video**, select FSR 1 EASU or Snapdragon GSR 1 and restart the game. Sync2 scales SDR inputs up to 540p to 720p, and 720p or 900p to 1080p. The filter runs only when enlarging both dimensions.
 - With frame generation off and enough space, the **Performance HUD** shows measured input height and any active spatial scaler. For example, `720p→1080p SGSR1` means SGSR 1 scales 720p frames to 1080p.
-- Open the **in-game drawer → Game audio boost** for live stereo gain. Original is the default. The +3, +6 and +9 dB settings limit both channels together on loud peaks to preserve stereo balance.
+- Open the **in-game drawer → Game audio boost** for live stereo gain. Original is the default. The +3, +6, +9, +12, +15 and +18 dB settings limit both channels together on loud peaks to preserve stereo balance.
 - Existing pipeline caches remain usable. Sync2 can prefetch compatible newly saved shaders on subsequent runs.
 
 ## Rendering and performance HUD
@@ -172,6 +188,6 @@ Open these controls under **Auto (recommended)**. VRS defaults to off. The other
 
 ## Project
 
-[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.60/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
+[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.61/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
 
 This independent project is unaffiliated with Sony Interactive Entertainment and Santa Monica Studio. Third-party components retain their respective licenses.

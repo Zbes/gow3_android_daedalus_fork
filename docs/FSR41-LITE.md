@@ -4,7 +4,55 @@
 
 ## 한국어
 
-### 0.60 · NPU가 가끔 GSR 1로 바뀔 때
+### 0.61 · NPU로 무엇을 처리하나요?
+
+**NPU 1.5×**는 게임이 그린 1280×720 화면을 1920×1080으로 확대합니다. 가로와 세로가 각각 1.5배, 전체 픽셀 수는 2.25배가 됩니다. 게임 로직과 3D 렌더링은 기존 CPU와 GPU가 계속 담당합니다. 프레임 수를 늘리려면 별도의 프레임 생성 설정이 필요합니다.
+
+| 선택 | 처리 과정 | 확인할 HUD |
+| --- | --- | --- |
+| NPU 1.5× | GPU가 720p 입력을 준비하고 Qualcomm HTP가 고정 계수로 보간한 뒤 GPU가 1080p 화면을 표시 | `NPU 1.5×` 또는 `N15` |
+| FSR 4.1 Lite | Vulkan 전후 처리와 Lite 모델 추론을 결합. 540p·720p·900p 지원 | `F4H`는 HTP 결과, `F4G`는 GPU 처리 |
+| Snapdragon GSR 1 | GPU가 현재 프레임을 한 번에 확대. QNN 불필요 | `SGSR1` 또는 `G1` |
+| GSR 2 공간 필터 | 원본 해상도에서 현재 화면을 처리. 이 앱에서는 프레임 크기 유지 | 화면 설정과 실행 로그에서 `gsr2=1` 또는 `GSR2: spatial-only` 확인 |
+
+**처음 비교한다면** 자동 렌더러와 720p를 선택하고 프레임 생성을 끈 상태에서 GSR 1로 시작하세요. 이어서 **홈 → 화면 → Qualcomm QNN 받기**로 준비한 뒤 **NPU 1.5× → 적용**을 누르고 게임을 다시 시작하세요. 같은 장면에서 실제 필터와 화면 움직임을 확인한 후 2배 프레임 생성을 시험하세요. 시작할 때 3배·4배가 설정돼 있으면 NPU 경로가 열리지 않습니다. 배율을 내리고 게임을 다시 시작하세요.
+
+### 기기 조건과 권한
+
+이 앱은 [Qualcomm AI Engine Direct](https://www.qualcomm.com/developer/software/qualcomm-ai-engine-direct-sdk)의 QNN 런타임을 통해 Hexagon NPU의 HTP 백엔드에 작업을 전달합니다. 배포본은 **Android 13 이상, Snapdragon 8 Elite SM8750 계열, V79, Sync2, 호환되는 펌웨어**를 기준으로 준비했습니다. Snapdragon이라는 이름만으로는 지원 여부를 알 수 없습니다. [Mali 전용 R30](MALI.md)에서는 이 기능을 제공하지 않습니다.
+
+앱에 별도 NPU 권한을 주거나 루팅하는 절차는 없습니다. 알림 권한은 게임 세션 알림을 표시할 때 사용합니다. QNN 설치가 끝나도 펌웨어의 FastRPC 통신, 그래프 초기화, 버퍼 연결과 추론이 성공해야 합니다. **QNN 설치 완료**는 준비 상태이고, **HUD의 N15**가 실제 결과 사용을 나타냅니다.
+
+### 화면이 늦지 않도록 처리하는 방법
+
+1. GPU는 현재 화면을 입력 버퍼에 기록합니다. 0.61의 직접 출력 경로에서는 출력 이미지를 준비하기 전에 이 명령과 준비 완료 신호를 먼저 기록합니다.
+2. NPU 작업 스레드는 준비 신호를 확인한 뒤 계산합니다. 최근 입력이 일정하게 늦게 준비됐다면 초반 확인 간격을 넓힙니다. 준비 예상 시점에는 간격을 다시 좁힙니다.
+3. 그동안 GPU는 직전 화면과 짝이 맞는 결과를 확인합니다. 첫 확인 때 없으면 다음 입력을 기록한 뒤 한 번 더 확인합니다. 늦은 프레임에는 GSR 1을 쓰고, 이미 사용한 화면을 반복하지 않습니다. 직전 결과를 사용하므로 한 프레임 정도의 추가 지연이 생길 수 있습니다.
+4. `memory=shared`는 공유 버퍼, `memory=staged`는 복사가 필요한 경로입니다. `decode=fragment`는 표시할 때 버퍼를 바로 읽고 `decode=compute`는 중간 이미지를 사용합니다. 두 출력 경로 모두 NPU 결과를 표시할 수 있습니다.
+
+### HTP → Lite GPU → SGSR1으로 바뀌는 이유
+
+`HTP`는 Qualcomm Hexagon Tensor Processor를 가리킵니다. Lite가 NPU에서 처리한 결과를 제때 받으면 HTP, GPU에서 처리한 결과를 쓰면 Lite GPU가 표시됩니다. 준비가 끝났어도 장면 부하나 입력 준비 시간에 따라 두 표시가 번갈아 나올 수 있습니다.
+
+0.60까지는 NPU 결과를 120회 연속으로 제때 쓰지 못하면 해당 실행에서 계속 대체 경로를 사용했습니다. **0.61부터는 일시적인 지연이 풀리면 게임을 종료하지 않아도 NPU로 복귀할 수 있습니다.** NPU 1.5×도 같은 재시도 규칙을 사용합니다.
+
+| 로그 | 앱에서 일어나는 일 |
+| --- | --- |
+| `PORT_SR cooldown` | NPU 작업을 잠시 쉽니다. 기본값은 GSR 1입니다. Lite의 절전 옵션을 끈 경우에는 Lite GPU를 사용합니다. |
+| `PORT_SR retry` | 처음에는 3초 뒤, 처리할 수 있는 다음 화면에서 재시도합니다. 이전 화면 이력을 지우고 준비 프레임은 검사에서 뺍니다. |
+| `PORT_SR recovered` | 최대 12회 검사 중 실제 결과를 3회 사용하면 정상 처리로 돌아갑니다. HUD에는 각 프레임에 실제 사용된 경로만 표시합니다. |
+| `PORT_LITE_FALLBACK` | 그래프 초기화, 버퍼 연결 또는 실제 추론 오류입니다. 해당 실행 중에는 오류가 난 경로를 계속 재시도하지 않습니다. |
+
+재시도에 실패하면 대기 시간을 6초, 12초, 24초, 최대 30초로 늘립니다. 다시 정상적으로 NPU 결과 60개를 사용하면 다음 대기는 3초로 돌아갑니다. 화면을 멈추고 계산이 끝나기를 기다리지 않습니다. **NPU 사용 불가 시 절전**을 끄면 Lite에서 대기 중 사용할 필터가 바뀝니다. NPU를 강제로 켜는 기능은 아닙니다.
+
+### 전력을 비교하는 방법
+
+- 같은 저장 지점에서 화면 밝기, 기기 주사율, FPS 제한, 해상도, 드라이버, 프레임 생성 배율을 고정하세요. 충전 케이블을 빼고 첫 로딩과 셰이더 준비가 끝난 다음 각 설정을 3분 이상 비교하세요. 게임 장면이 다르면 수치의 차이를 버전 탓으로 단정하기 어렵습니다.
+- **설정 → 로그 내보내기**에서 `logs/hud-sensors.log`와 필요한 경우 `logs/hud-sensors.previous.log`를 확인하세요. 0.61은 게임 실행 중 약 10초 간격으로 HUD를 숨긴 상태에서도 기록합니다. `sessionMs`로 실행을 구분하고 `target`, `fgMode`, `fgRequested`가 같은 구간끼리 비교하세요. 요청한 배율과 실제 프레임 수는 다를 수 있습니다.
+- `power`는 화면과 CPU 등을 포함한 **기기 전체의 배터리 소비전력 추정치**입니다. 충전 중이거나 센서가 값을 제공하지 않는 구간은 제외하세요. 순간값 하나보다 같은 길이 구간의 중앙값과 범위를 보세요. NPU 사용만으로 전력 감소가 보장되지는 않습니다.
+- `PORT_LITE spatial`의 두 누적 카운터는 사용한 결과 수와 제출한 작업 수입니다. 같은 실행에서 구간 끝과 시작의 차이를 각각 구한 뒤 사용 수 증가분을 제출 수 증가분으로 나누면 그 구간의 사용 비율을 추정할 수 있습니다. 메뉴 전환과 첫 준비 프레임도 영향을 줍니다.
+
+### NPU가 가끔 GSR 1로 바뀔 때
 
 `PORT_SR decode=fragment`는 1080p 중간 이미지를 생략하는 경로입니다. `compute`는 기존 2단계 경로입니다. 두 경로 모두 NPU 결과를 사용할 수 있습니다. HUD에서 실제로 사용한 필터를 확인하세요.
 
@@ -19,7 +67,7 @@
 | `release_us` · `htp_us` · `polls` | 작업 전달부터 GPU 준비를 확인하기까지의 평균 시간, QNN 실행 평균 시간(μs), 작업당 평균 준비 확인 횟수 |
 | `mid` · `power_errors` | 추가 성능 요청이 수락된 횟수와 이 경로의 전력 설정 오류 수 |
 
-공유 버퍼에서 QNN 진입 후 지연이 150ms 안에 두 번 생기면 750ms 동안 중간 성능 단계를 요청할 수 있습니다. 이 추가 요청은 최소 5초 간격이며 기존 자동 성능 조절은 유지됩니다. 원래 단계로 복귀 요청이 실패하면 작업이 진행되는 동안 1초 이상 간격을 두고 재시도합니다. 초기 준비와 이력 초기화는 120회 연속 지연에 포함하지 않습니다. 오래된 결과를 다시 표시하거나 NPU를 기다리며 렌더링을 멈추지 않습니다.
+0.61의 `slow`는 작업 전달 후 11ms 이내에 QNN에 진입했지만, 진입 후 3ms 이상 지나도 결과를 받지 못한 경우입니다. 공유 경로에서 이 조건이 150ms 안에 두 번 발생하면 최대 500ms의 중간 성능 단계를 요청할 수 있습니다. 추가 요청은 최소 10초 간격이며 평상시 자동 성능 조절은 따로 동작합니다. 복귀 요청 실패 시 작업 중 1초 이상 간격으로 재시도합니다. 초기 준비는 120회 연속 지연에 포함하지 않습니다.
 
 ### 0.59 · NPU 대신 SGSR1이 표시될 때
 
@@ -30,7 +78,7 @@ NPU 1.5×는 런처의 **홈 → 화면** 또는 게임 중 **사이드메뉴 �
 | `NPU 1.5×` | `N15` | NPU에서 계산한 결과를 실제 화면에 사용 |
 | `SGSR1` | `G1` | 해당 프레임은 GSR 1 사용. 초기 준비 중에도 표시될 수 있음 |
 | `SGSR1 · RPC!` | `G1` | FastRPC 라이브러리를 불러오지 못해 초기화 실패 |
-| `SGSR1 · NPU!` | `G1` | 그 밖의 NPU 준비 또는 처리 실패, 연속 지연 등. 사이드메뉴의 설명과 로그에서 구분 |
+| `SGSR1 · NPU!` | `G1` | 그 밖의 NPU 준비 또는 처리 실패. 사이드메뉴의 설명과 로그에서 구분 |
 
 **설정 → 로그 내보내기**로 받은 `logs/android-game.log`를 순서대로 확인하세요.
 
@@ -55,7 +103,7 @@ NPU 1.5×는 런처의 **홈 → 화면** 또는 게임 중 **사이드메뉴 �
 | `PORT_LITE spatial` | HTP 처리 시간(µs), GPU 시간 자리(0), 결과 사용 횟수, 작업 제출 횟수 |
 | `G1` | 준비 중이거나 결과가 늦거나 사용할 수 없어 GSR 1 처리 |
 
-연속 120회 결과를 받지 못하거나 처리에 실패하면 해당 렌더러 세션에서는 GSR 1을 사용합니다. NPU 1.5×는 Lite GPU로 전환하지 않습니다. 전력과 화질은 같은 장면에서 비교하세요.
+연속 지연이면 GSR 1을 사용하다 다시 시험하고, 초기화나 처리 오류가 확인되면 그 실행에서는 GSR 1을 유지합니다. NPU 1.5×는 Lite GPU로 전환하지 않습니다. 전력과 화질은 같은 장면에서 비교하세요.
 
 ### FSR 4.1 Lite
 
@@ -71,7 +119,7 @@ NPU 1.5×는 런처의 **홈 → 화면** 또는 게임 중 **사이드메뉴 �
 
 1. **홈 → 화면 → Qualcomm QNN 받기**를 누르세요. 이 창을 열어 두면 앱이 Maven Central에서 QNN을 내려받고 검증합니다. 이전에 설치를 마쳤다면 바로 3단계로 넘어가세요.
 2. 오프라인에서는 위 파일을 저장한 뒤 **QNN 파일 가져오기 (.aar)**로 선택하세요. 앱은 정확한 버전과 해시를 확인한 뒤 필요한 라이브러리와 고지문만 앱 전용 저장소에 설치합니다.
-3. **모드 및 치트 → 패치 호환성 확인**을 실행하고 540p, 720p 또는 900p를 선택하세요. 렌더러를 **자동**으로 설정하고 **화면 → FSR 4.1 Lite**를 선택하고 **적용**을 누른 뒤 게임을 다시 시작하세요.
+3. **패치 → 패치 확인**을 실행하고 540p, 720p 또는 900p를 선택하세요. 렌더러를 **자동**으로 설정하고 **화면 → FSR 4.1 Lite**를 선택하고 **적용**을 누른 뒤 게임을 다시 시작하세요.
 4. 먼저 프레임 생성을 끄고 HUD에서 `HTP`, `G1` 또는 `Lite GPU` 중 어떤 표시가 나오는지 확인하세요. 이후 **ZeroFG 또는 LSFG 2배**와 함께 사용할 수 있습니다. 3배·4배에서는 Lite가 중단됩니다. 3배·4배로 게임을 시작했다면 끄기 또는 2배로 변경하고 게임을 다시 시작하세요.
 
 0.52부터 `QTI SM8750P`와 `TB322FC_CN_OPEN_USER_…` 같은 표기도 인식합니다. **홈 → 화면**에 지원 조건이 표시됩니다. QNN 받기 버튼이 없으면 감지된 칩셋과 모델명을 확인하세요. 프레임 생성과 함께 쓸 때 간략 표기 `F4H`는 실제 사용한 HTP 결과, `F4G`는 Lite GPU 처리, `G1`은 GSR 1 처리, `F4…`는 준비 중, `F4–`는 비활성 상태를 뜻합니다.
@@ -95,7 +143,7 @@ NPU 1.5×는 런처의 **홈 → 화면** 또는 게임 중 **사이드메뉴 �
 3. 내보낸 로그에서 `PORT_RENDERER active=sync2`, `PORT_OUTPUT`, `PORT_VIDEO`, `PORT_LITE`를 확인합니다. `PORT_LITE` 뒤에는 상태, HTP와 GPU 시간(µs), 적용한 HTP 결과 수, 전체 처리 횟수, 사유가 붙습니다. `submitted`만 증가하고 `consumed`가 0이면 화면에 HTP 결과가 반영되지 않은 것입니다.
 4. 720p와 900p에서도 같은 비교를 반복합니다. 화면 전환, 백그라운드 복귀, 설정 해제 후 재시작도 확인합니다. 실기에서 처리 시간과 화질을 확인하기 전에는 성능 개선 수치를 제시할 수 없습니다.
 
-초기화 중에는 원래 화면을 표시합니다. 0.56부터 NPU 초기화에 실패하거나 유효한 Lite 출력 120회 연속으로 NPU 결과를 쓰지 못하면 기본적으로 해당 세션에서 GSR 1로 전환합니다. **NPU 사용 불가 시 절전**을 끄면 0.54와 같은 Lite GPU 처리를 선택할 수 있습니다. 이 경우 프레임 시간과 전력 소모가 늘 수 있습니다. 초기 설정에는 검증된 QNN 파일이 필요합니다.
+초기화 중에는 원래 화면을 표시합니다. NPU 초기화에 실패하거나 결과가 120회 연속 늦으면 기본적으로 GSR 1을 사용합니다. 0.61부터는 연속 지연일 때 자동으로 재시도합니다. **NPU 사용 불가 시 절전**을 끄면 0.54와 같은 Lite GPU 처리를 선택할 수 있습니다. 이 경우 프레임 시간과 전력 소모가 늘 수 있습니다. 초기 설정에는 검증된 QNN 파일이 필요합니다.
 
 `PORT_OUTPUT`은 요청한 설정입니다. `PORT_VIDEO`의 마지막 항목이 `fsr41`일 때 실제로 Lite 출력이 쓰입니다. `PORT_QNN`에서 V79 라이브러리와 장치 초기화 상태를 확인하고, `PORT_LITE_FALLBACK`에서 전환 사유를 확인하세요. Lite GPU로 전환한 뒤 `PORT_LITE gpu`와 처리 횟수 증가를 함께 확인하세요. `PORT_LITE off` 또는 `error`는 처리된 결과를 쓰지 못했다는 뜻입니다.
 
@@ -105,17 +153,38 @@ NPU 1.5×는 런처의 **홈 → 화면** 또는 게임 중 **사이드메뉴 �
 
 ## English
 
-### 0.60 · Intermittent GSR 1 frames
+### 0.61 · Picking a filter and checking power
+
+NPU 1.5× scales a 1280×720 image to 1920×1080. Width and height each increase by 1.5×, giving 2.25× as many pixels. The CPU and GPU still run the game. A separate frame generator can increase output cadence.
+
+| Option | Processing | What to check |
+| --- | --- | --- |
+| NPU 1.5× | Fixed filter on Qualcomm HTP, with GPU input preparation and display | `N15` means a paired result was used |
+| FSR 4.1 Lite | Lite graph with Vulkan pre- and post-processing | `F4H` for HTP, `F4G` for GPU |
+| GSR 1 | Single-pass GPU scaling, no QNN required | `G1` or `SGSR1` |
+| GSR 2 | Current-frame spatial filtering at the input resolution | Check the selected filter and launch log |
+
+Start with Auto, 720p and frame generation off. Compare GSR 1 with NPU 1.5× from the same save. Use Android 13+, SM8750/V79, compatible firmware and Sync2. There is no separate NPU permission step. Installing QNN only prepares the libraries. FastRPC, graph setup, buffer sharing and inference must succeed. NPU 1.5× can add a frame of latency and falls back to GSR 1 for a late frame. At launch, use up to 2× frame generation. Restart after changing 3× or 4× back to 2× or off.
+
+For power comparisons, unplug the device and keep brightness, refresh rate, frame cap, resolution and frame generation fixed. After warmup, compare several minutes of the same scene. In **Settings → Export logs**, check `logs/hud-sensors.log` and the previous file if present. During active play, 0.61 records battery estimates about every 10 seconds even with the HUD hidden. Group by `sessionMs`, `target`, `fgMode` and `fgRequested`. Compare the median and spread of valid whole-device readings. The last two counters in `PORT_LITE spatial` track results used and jobs submitted. Use differences within the same run.
+
+### When HTP changes to Lite GPU and then SGSR1
+
+HTP stands for Hexagon Tensor Processor. The HUD reports the processor whose result was used for that frame. In 0.61, after 120 consecutive misses both Lite and NPU 1.5× pause new NPU work. With the default power-saving option the renderer uses GSR 1 during the pause. Disabling it allows Lite GPU on the Lite path.
+
+After 3 seconds the next eligible frame starts a probe with fresh history. Three consumed results within 12 eligible checks restore normal operation. Failed probes back off for 6, 12, 24 and then 30 seconds. After 60 more successful results the delay returns to 3 seconds. Look for `PORT_SR cooldown`, `PORT_SR retry` and `PORT_SR recovered`. Setup, binding and inference errors remain terminal for the session and report `PORT_LITE_FALLBACK`.
+
+### Intermittent GSR 1 frames
 
 `PORT_SR decode=fragment` reads the NPU buffer in the final draw. `compute` uses the original two passes. Both paths can show NPU frames. In `PORT_SR_TIMING`, `immediate` and `recovered` count paired results ready at the first and second checks. `prime` and `reset` may overlap. `gpu_pending` includes queue delays before the worker enters QNN. `htp_pending` means the worker entered QNN but had yet to publish the result. `busy` means a write slot was still in use. `release_us` includes scheduling, and `htp_us` reports average inference time. `polls` is the average number of readiness checks per job.
 
-Two pending QNN results within 150 ms on the shared path can request a 750 ms mid-level performance window, at most once every five seconds. `mid` counts successful requests and `power_errors` counts failed power requests in this path. If a return to the original profile fails, the worker retries at most once per second during processing. Normal load-based adjustments remain active. Priming clears the miss streak. Use the same scene, brightness, frame cap and frame generation settings for comparisons.
+In 0.61, `slow` counts pending results that entered QNN within 11 ms of dispatch and were still pending after at least 3 ms in that path. Two such delays within 150 ms on shared memory can request a 500 ms mid-level window at most once every 10 seconds. `mid` counts accepted requests and `power_errors` records setting failures. Failed restores can retry once per second during work. Normal load-based control remains active. Priming clears the miss streak.
 
 ### 0.59 · When the HUD says SGSR1
 
 Select NPU 1.5× from **Home → Video** or **In-game menu → Graphics settings**, apply and restart with frame generation off. This selects Auto and 720p. Changing to another resolution switches to GSR 1.
 
-In the full HUD, `SGSR1` means GSR 1 drew the frame. `RPC!` indicates a FastRPC loading failure and `NPU!` flags another NPU initialization or processing issue, including repeated late results. Check the side menu for the reason. The compact HUD shows `G1` for GSR 1 and `N15` for an actual NPU result.
+In the full HUD, `SGSR1` means GSR 1 drew the frame. `RPC!` indicates a FastRPC loading failure and `NPU!` flags another NPU initialization or processing issue. Check the side menu for the reason. The compact HUD shows `G1` for GSR 1 and `N15` for an actual NPU result.
 
 In `logs/android-game.log`, look for `PORT_SCALER requested=npu15`, then `PORT_QNN scope=game rpc_order=system_first` after the last cache check. `unavailable` means the vendor library was unreadable. `probe_failed` means the startup check failed. `PORT_QNN public_cdsprpc=loaded` and `v79_stub=1` indicate loaded libraries. Confirm actual output with `PORT_VIDEO` below. If the game exits unexpectedly, export logs from Settings and include `logs/last-game-exit.log`.
 
@@ -125,7 +194,7 @@ Choose **Home → Video → Download Qualcomm QNN** once, then **NPU 1.5× → A
 
 Vulkan packs the image for a fixed Catmull–Rom convolution on HTP. Each stride of two produces a 3×3 output tile. Vulkan unpacks the 1080p result and clamps the outer three pixels using the paired input. This mode uses no trained model. It can add a frame of latency.
 
-`PORT_QNN probe` tests both buffer slots. A frame that consumes the result reports `PORT_VIDEO 1280x720 1920x1080 npu15` and HUD `N15`. `PORT_LITE spatial` reports HTP microseconds, a reserved zero, consumed results and submitted jobs. The renderer uses GSR 1 (`G1`) for late results and stays on GSR 1 after a terminal error or 120 consecutive misses. Device performance and power use remain unverified.
+`PORT_QNN probe` tests both buffer slots. A frame that consumes the result reports `PORT_VIDEO 1280x720 1920x1080 npu15` and HUD `N15`. `PORT_LITE spatial` reports HTP microseconds, a reserved zero, consumed results and submitted jobs. The renderer uses GSR 1 (`G1`) for late results and stays on GSR 1 after a terminal error. Repeated lateness triggers a temporary pause. Device performance and power use remain unverified.
 
 ### FSR 4.1 Lite
 
@@ -137,7 +206,7 @@ Since 0.53 the app includes the FSR 4.1.2 Lite weights, shaders and both quantis
 
 Version 0.52 also recognises `QTI SM8750P` and build IDs such as `TB322FC_CN_OPEN_USER_…`. Video shows the detected model on unsupported devices. The Lenovo Y700 Gen 4 can also be identified by TB322FC or elden. In the compact HUD, `F4H` marks a consumed HTP result, `F4G` GPU processing, `F4…` preparation and `F4–` inactivity.
 
-Lite needs Sync2 and a matching SDR input. NPU processing also needs compatible DSP firmware. The integration uses the final colour buffer only and may add a frame of latency. The HUD reports HTP time after consuming a completed inference result. **Lite GPU** indicates GPU processing. In 0.56, an HTP setup failure or 120 consecutive Lite outputs without a consumed NPU result switches the current session to GSR 1 (`G1`) by default. Turn off **Save power if NPU is unavailable** to keep the 0.54 Lite GPU fallback, which can increase power use. The unscaled source remains available when no valid Lite result is ready. Check `PORT_QNN` for device setup, `PORT_LITE_FALLBACK` for the reason, and `PORT_LITE gpu` with increasing dispatch counts for GPU work. Compare the same scene with SGSR 1 after warm-up. Check the `PORT_LITE` counters as well as frame time and battery power.
+Lite needs Sync2 and a matching SDR input. NPU processing also needs compatible DSP firmware. The integration uses the final colour buffer only and may add a frame of latency. The HUD reports HTP time after consuming a completed inference result. **Lite GPU** indicates GPU processing. With 0.61, a setup error switches the current session to GSR 1 (`G1`) by default, while a missed deadline streak allows a later retry. Turn off **Save power if NPU is unavailable** to keep the 0.54 Lite GPU fallback, which can increase power use. The unscaled source remains available when no valid Lite result is ready. Check `PORT_QNN` for device setup, `PORT_LITE_FALLBACK` for the reason, and `PORT_LITE gpu` with increasing dispatch counts for GPU work. Compare the same scene with SGSR 1 after warm-up. Check the `PORT_LITE` counters as well as frame time and battery power.
 
 ### Checking a pause or a stalled frame
 
@@ -145,7 +214,7 @@ After a stall, use **Settings → Export logs**. In `presentation-events.log`, c
 
 ### Build and provenance
 
-- The [build workflow](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.60/.github/workflows/lsfg4-arm64.yml) documents the complete commands. The release includes the adapter, 12 shaders, weights, two graph packs, the verified 720p layout changes and the [required notices and sources](FSR41-CREDITS.md). QNN remains external. The pinned Asterwake release is only a build input.
+- The [build workflow](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/.github/workflows/lsfg4-arm64.yml) documents the complete commands. The release includes the adapter, 12 shaders, weights, two graph packs, the verified 720p layout changes and the [required notices and sources](FSR41-CREDITS.md). QNN remains external. The pinned Asterwake release is only a build input.
 - Set `GOW3_BUILD_LITE=1` for both the renderer and packaging stages. Set `GOW3_LITE_SOURCE` to the pinned Asterwake checkout. [prepare_lite_sources.py](../tools/android/bionic/prepare_lite_sources.py) reads Git objects at `d9d6cf756fc3d62716ab88863042a1b804214421` and removes the bounded 12 ms result wait while retaining slot validation. See the [GPL source and license](https://github.com/Link-248/asterwake/tree/d9d6cf756fc3d62716ab88863042a1b804214421/dm/gfx/vk_android/fsr4npu).
 - [stage_lite.py](../tools/android/bionic/stage_lite.py) verifies the model archive and Qualcomm QNN 2.52.0 AAR before selecting the allowed files. The pinned generator creates the matching 720p shaders and graphs. Both tiers and the V79 stub and skeleton must pass verification. The project uses direct in-process QNN. It does not install a companion, provision DSP access or change device permissions.
 - Use only inputs you are permitted to use. Review the [upstream notices](https://github.com/Link-248/asterwake/blob/d9d6cf756fc3d62716ab88863042a1b804214421/android/NOTICE.md) and Qualcomm terms separately. Keep generated asset data, archives, device caches, game content and signing material out of Git.
