@@ -4,7 +4,7 @@
 
 한국판 `CUSA01741`을 지원하는 **God of War III Remastered**의 비공식 Android 포트입니다. 기기에서 게임 코드를 ARM64로 미리 컴파일하고, Android의 Bionic과 Vulkan으로 실행합니다.
 
-**[0.52 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.52/gow3-android-port-0.52.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.52) · [0.52 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.52)
+**[0.53 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.53/gow3-android-port-0.53.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.53) · [0.53 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.53)
 
 Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
@@ -12,18 +12,16 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
 게임 파일은 APK에 포함되지 않습니다. 본인이 보유한 게임을 준비하세요. LSFG를 사용하려면 별도의 `Lossless.dll`을 준비하세요. ZeroFG에는 DLL이 필요 없습니다.
 
-## 0.52에서 달라진 점
+## 0.53에서 달라진 점
 
-- **자동 일시정지**가 화면을 끄거나 홈으로 나갈 때 게임 진행을 멈춥니다. 잠금을 풀고 게임 화면으로 돌아오면 이어서 진행합니다. 알림창처럼 잠깐 포커스만 바뀌는 경우에는 계속 실행합니다.
-- **성능 HUD**가 게임의 CPU 점유율과 원본 프레임당 CPU 시간을 함께 표시합니다. INPUT 항목은 삭제하고 나머지 표시 설정은 유지합니다.
-- **홈 → 화면**에서 `SM8750P`, `QTI SM8750P`와 Lenovo TB322FC의 추가 펌웨어 표기를 인식합니다. FSR 4.1 Lite 파일을 가져온 뒤 실제 NPU 사용 여부는 별도로 확인합니다.
-- **게임 중 왼쪽 메뉴**에서 화면에 보이는 행과 터치 좌표가 어긋날 때 위치를 보정합니다. 스크롤과 드래그에도 같은 기준을 적용합니다.
-- 0.51의 Sync2 렌더러와 프레임 생성 방식을 유지합니다.
+- **홈 → 화면 → Qualcomm QNN 받기**를 누르면 앱이 QNN 2.52.0을 내려받고 무결성을 확인한 뒤 등록합니다. 다운로드가 끝날 때까지 창을 열어 두세요. 오프라인에서는 **QNN 파일 가져오기 (.aar)**를 선택하세요.
+- **FSR 4.1 Lite** 가중치와 셰이더, 연산 그래프를 포함했습니다. Asterwake APK는 필요 없습니다. 이전 버전에서 설치를 마쳤다면 다시 받을 필요가 없습니다.
+- 등록 후 **FSR 4.1 Lite**를 선택하고 저장한 뒤 게임을 재시작하세요. 실제 NPU 결과가 화면에 반영되면 HUD에 `HTP` 또는 `F4H`가 표시됩니다.
 
 ## 프레임 생성 및 화면 설정
 
 - **홈 → 그래픽 → ZeroFG 1.3**을 선택하면 별도 DLL 없이 Vulkan으로 프레임을 생성합니다. 자동 렌더러가 Sync2로 실행되어야 합니다. **ZeroPacer**로 출력 간격을 조절할 수 있습니다. 처음에는 게임 60 FPS와 2배를 권장합니다. 실제 출력은 원본 프레임 속도와 화면 주사율에 따라 달라집니다.
-- **홈 → 화면 → FSR 4.1 Lite 파일 가져오기**는 Android 13 이상 Snapdragon 8 Elite(SM8750)용 실험 기능입니다. [필요한 두 파일과 설정 방법](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.52/docs/FSR41-LITE.md)을 확인하세요. Lite는 화면 확대에 NPU를 활용하며 ZeroFG 또는 LSFG 2배와 함께 사용할 수 있습니다. 3배와 4배에서는 Lite를 일시 중지합니다.
+- **홈 → 화면 → FSR 4.1 Lite**는 Android 13 이상 Snapdragon 8 Elite(SM8750)용 실험 기능입니다. [QNN 설치 및 설정 방법](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.53/docs/FSR41-LITE.md)을 확인하세요. Lite는 화면 확대에 NPU를 활용하며 ZeroFG 또는 LSFG 2배와 함께 사용할 수 있습니다. 3배와 4배에서는 Lite를 일시 중지합니다.
 - **설정 → 성능 HUD** 또는 게임 중 **빠른 메뉴 → 성능 HUD**에서 FPS, 그래프, CPU, GPU, RAM, 배터리 온도, 소비 전력을 개별로 선택할 수 있습니다. 간단히 보려면 **FPS와 BAT TEMP**만 남기세요.
 - 세이브 목록에서 슬롯을 식별하면 내부에 기록된 시각을 현지 시간으로 초까지 표시합니다. 구분할 수 없는 항목은 기존 표시를 유지합니다. 새 ZIP 백업은 파일 수정 시각도 보존합니다.
 
@@ -158,6 +156,6 @@ Android 입력과 USB 직접 입력은 서로 다른 설정을 사용합니다. 
 
 ## 프로젝트 정보
 
-[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.52/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
+[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.53/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
 
 이 프로젝트는 Sony Interactive Entertainment 및 Santa Monica Studio와 관계없는 비공식 포트입니다. 각 외부 구성 요소에는 해당 라이선스가 적용됩니다.

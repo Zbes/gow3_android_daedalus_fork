@@ -4,23 +4,22 @@
 
 ## 한국어
 
-0.52에서는 FSR 4.1 Lite를 선택해 사용할 수 있습니다. 기본값은 꺼짐이며 모델과 Qualcomm 런타임은 배포 APK에 포함하지 않습니다. ZeroFG나 LSFG만 사용할 경우 아래 두 파일은 필요 없습니다.
+0.53에는 FSR 4.1 Lite 모델 가중치와 셰이더, 연산 그래프가 포함되어 있습니다. Asterwake APK는 필요 없습니다. Lite는 기본으로 꺼져 있으며, ZeroFG나 LSFG만 사용할 때는 Qualcomm QNN을 받지 않아도 됩니다.
 
 [Asterwake](https://github.com/Link-248/asterwake/blob/d9d6cf756fc3d62716ab88863042a1b804214421/android/NPU.md)의 FSR 4.1.2 Lite 코드를 Android Bionic 렌더러에 연결합니다. 게임이 마지막으로 그린 SDR 화면을 사용해 Vulkan에서 입력 변환과 전후 처리를 하고, Qualcomm QNN의 HTP 백엔드로 추론을 요청합니다. 게임의 실제 깊이와 모션 벡터는 전달하지 않습니다. 빠른 이동 중에는 한 프레임의 지연이나 잔상이 생길 수 있습니다.
 
-### 필요한 파일 · Required files
+### Qualcomm QNN 2.52.0
 
 | 파일 | 출처 | SHA-256 |
 | --- | --- | --- |
-| [asterwake-1.0.13-odin3-fsr4-debugkey.apk](https://github.com/pellaaa93/asterwake/releases/download/v1.0.13-odin3-fsr4/asterwake-1.0.13-odin3-fsr4-debugkey.apk) | Asterwake V79 | `85d43fd29b74858023ba9391edc9242235b97c7ef220498aaf0577079b17c96d` |
 | [qnn-runtime-2.52.0.aar](https://repo.maven.apache.org/maven2/com/qualcomm/qti/qnn-runtime/2.52.0/qnn-runtime-2.52.0.aar) | Qualcomm QNN · Maven Central | `02fb79bc70368e86a27c4d26f54cb030f51575f18ee1cc9bd5f2fdf195b30f6c` |
 
-1. 사용 권한이 있는 위 두 파일을 기기에 저장하세요. APK를 설치하거나 압축을 풀 필요가 없습니다.
-2. **홈 → 화면 → FSR 4.1 Lite 파일 가져오기**에서 두 파일을 선택하세요. 하나씩 선택해도 됩니다. 앱은 파일과 구성 요소를 검증한 뒤 앱 전용 저장소에 준비합니다. 다른 버전은 거부합니다.
+1. **홈 → 화면 → Qualcomm QNN 받기**를 누르세요. 이 창을 열어 두면 앱이 Maven Central에서 QNN을 내려받고 검증합니다. 이전에 설치를 마쳤다면 바로 3단계로 넘어가세요.
+2. 오프라인에서는 위 파일을 저장한 뒤 **QNN 파일 가져오기 (.aar)**로 선택하세요. 앱은 정확한 버전과 해시를 확인한 뒤 필요한 라이브러리와 고지문만 앱 전용 저장소에 설치합니다.
 3. **모드 및 치트 → 패치 호환성 확인**을 실행하고 540p, 720p 또는 900p를 선택하세요. 렌더러를 **자동**으로 설정하고 **화면 → FSR 4.1 Lite**를 선택한 뒤 게임을 다시 시작하세요.
 4. 먼저 프레임 생성을 끄고 HUD에서 HTP 출력을 확인하세요. 이후 **ZeroFG 또는 LSFG 2배**와 함께 사용할 수 있습니다. 3배·4배에서는 Lite가 중단됩니다. 3배·4배로 게임을 시작했다면 끄기 또는 2배로 변경하고 게임을 다시 시작하세요.
 
-0.52는 `QTI SM8750P`와 `TB322FC_CN_OPEN_USER_…` 같은 표기도 인식합니다. **홈 → 화면**에 지원 조건이 표시됩니다. 파일 가져오기 버튼이 없으면 감지된 칩셋과 모델명을 확인하세요. 프레임 생성과 함께 쓸 때 간략 표기 `F4H`는 실제 사용한 HTP 결과, `F4G`는 GPU 처리, `F4…`는 준비 중, `F4–`는 비활성 상태를 뜻합니다.
+0.52부터 `QTI SM8750P`와 `TB322FC_CN_OPEN_USER_…` 같은 표기도 인식합니다. **홈 → 화면**에 지원 조건이 표시됩니다. QNN 받기 버튼이 없으면 감지된 칩셋과 모델명을 확인하세요. 프레임 생성과 함께 쓸 때 간략 표기 `F4H`는 실제 사용한 HTP 결과, `F4G`는 GPU 처리, `F4…`는 준비 중, `F4–`는 비활성 상태를 뜻합니다.
 
 ### 동작 조건
 
@@ -45,9 +44,9 @@
 
 ## English
 
-The 0.52 APK includes the optional Asterwake FSR 4.1.2 Lite integration. Supply the [two exact files listed above](#필요한-파일--required-files) separately if permitted. Do not install the model APK or unpack the archives.
+Version 0.53 includes the FSR 4.1.2 Lite weights, shaders and both quantised graph packs. You only need Qualcomm QNN for the optional NPU path. Completed setups carry over.
 
-1. On a supported Android 13+ SM8750/V79 device, use **Home → Video → Import FSR 4.1 Lite files**. Select both files together or one at a time. Only verified versions are accepted.
+1. On a supported Android 13+ SM8750/V79 device, choose **Home → Video → Download Qualcomm QNN**. Leave this panel open until verification finishes. Alternatively use **Import QNN file (.aar)** with the [exact runtime above](#qualcomm-qnn-2520). No Asterwake APK is required.
 2. Check patch compatibility in **Mods & cheats**. Set the renderer to **Auto**, choose 540p (720p output), 720p or 900p (1080p output) and select **FSR 4.1 Lite** under **Video**. Restart the game.
 3. Test first with frame generation off. Both ZeroFG and LSFG can run at 2× with Lite. 3× and 4× suspend Lite. If you started at 3× or 4×, restart at 2× or Off.
 
@@ -57,7 +56,7 @@ Sync2, a compatible DSP firmware and a matching SDR input are required. The inte
 
 ### Build and provenance
 
-- The [build workflow](../.github/workflows/lsfg4-arm64.yml) documents the complete commands. The APK contains the adapter, a manifest of file hashes and geometry changes, and license notices. The model and QNN runtime remain external.
+- The [build workflow](../.github/workflows/lsfg4-arm64.yml) documents the complete commands. The release includes the adapter, 12 shaders, weights, two graph packs, the verified 720p layout changes and the [required notices and sources](FSR41-CREDITS.md). QNN remains external. The pinned Asterwake release is only a build input.
 - Set `GOW3_BUILD_LITE=1` for both the renderer and packaging stages. Set `GOW3_LITE_SOURCE` to the pinned Asterwake checkout. [prepare_lite_sources.py](../tools/android/bionic/prepare_lite_sources.py) reads Git objects at `d9d6cf756fc3d62716ab88863042a1b804214421` and removes the bounded 12 ms result wait while retaining slot validation. See the [GPL source and license](https://github.com/Link-248/asterwake/tree/d9d6cf756fc3d62716ab88863042a1b804214421/dm/gfx/vk_android/fsr4npu).
 - [stage_lite.py](../tools/android/bionic/stage_lite.py) verifies the model archive and Qualcomm QNN 2.52.0 AAR before selecting the allowed files. The pinned generator creates the matching 720p shaders and graphs. Both tiers and the V79 stub and skeleton must pass verification. The project uses direct in-process QNN. It does not install a companion, provision DSP access or change device permissions.
-- Use only inputs you are permitted to use. Review the [upstream notices](https://github.com/Link-248/asterwake/blob/d9d6cf756fc3d62716ab88863042a1b804214421/android/NOTICE.md) and Qualcomm terms separately. Keep model data, device caches, proprietary binaries, game content and signing material out of Git.
+- Use only inputs you are permitted to use. Review the [upstream notices](https://github.com/Link-248/asterwake/blob/d9d6cf756fc3d62716ab88863042a1b804214421/android/NOTICE.md) and Qualcomm terms separately. Keep generated asset data, archives, device caches, game content and signing material out of Git.
