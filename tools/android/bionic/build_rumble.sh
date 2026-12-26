@@ -48,7 +48,7 @@ for target in runtime runtime.mali; do
 done
 fi
 bash android-launcher/gradlew -p android-launcher :app:assembleRelease :app:testReleaseUnitTest \
-    --tests com.gow3.android.GameSfoTest --tests com.gow3.android.Gow3IniTest --tests com.gow3.android.LogArchiveTest \
+    --tests com.gow3.android.GameSfoTest --tests com.gow3.android.Gow3IniTest --tests com.gow3.android.SaveArchiveTest --tests com.gow3.android.LogArchiveTest \
     -Pgow3Bionic=true -Pgow3BionicUboTest=true -Pgow3Rumble=true \
     -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --no-daemon --max-workers=2
 mkdir -p out/rumble-delivery

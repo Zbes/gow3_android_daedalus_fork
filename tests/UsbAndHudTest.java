@@ -159,11 +159,11 @@ final class UsbAndHudTest {
             assert fg.hud().equals("33+33→66 LSFG 2x") && fg.generated==fg.source;
             assert PerfHudMetrics.FrameRates.read(stats,stats.lastModified()+3501)==null;
             assert fg.matches(2,false) && !fg.matches(2,true);
-            String sample="source_fps=32.9\npresented_fps=65.8\nmultiplier=2\n";
-            java.nio.file.Files.writeString(stats.toPath(),sample+"engine=zerofg\nzero_pacer=1\n");
+            String fgSample="source_fps=32.9\npresented_fps=65.8\nmultiplier=2\n";
+            java.nio.file.Files.writeString(stats.toPath(),fgSample+"engine=zerofg\nzero_pacer=1\n");
             PerfHudMetrics.FrameRates zfg=PerfHudMetrics.FrameRates.read(stats,stats.lastModified());
             assert zfg.hud().equals("33+33→66 ZeroFG 2x") && zfg.matches(2,true) && !zfg.matches(2,false);
-            java.nio.file.Files.writeString(stats.toPath(),sample+"engine=unknown\n");
+            java.nio.file.Files.writeString(stats.toPath(),fgSample+"engine=unknown\n");
             assert PerfHudMetrics.FrameRates.read(stats,stats.lastModified())==null;
             java.nio.file.Files.writeString(stats.toPath(),"source_fps=30\npresented_fps=48\nmultiplier=4\n");
             assert PerfHudMetrics.FrameRates.read(stats,stats.lastModified()).hud().equals("30+18→48 LSFG 4x");
