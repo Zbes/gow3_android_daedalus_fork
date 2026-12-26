@@ -886,6 +886,7 @@ public final class GameActivity extends Activity {
         if (destroyed || displayOnly || !bionicRuntime()) return;
         if (!waitingForReturn) {
             waitingForReturn=true;
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             pad.setResumeGate(this::confirmReturn);
             controllerOverlay.release();
             frameWatch.reset();
@@ -926,30 +927,10 @@ public final class GameActivity extends Activity {
     }
 
     private View buildReturnPrompt() {
-        LinearLayout cover=new LinearLayout(this);
-        cover.setOrientation(LinearLayout.VERTICAL);
-        cover.setGravity(Gravity.CENTER);
-        cover.setElevation(dp(24));
-        cover.setBackgroundColor(0xd5061531);
-        cover.setPadding(dp(24),dp(12),dp(24),dp(12));
-        cover.setClickable(true);
-        TextView hint=text(getString(R.string.resume_game_hint),20,ConsoleUi.WHITE);
-        hint.setGravity(Gravity.CENTER);
-        hint.setPadding(0,0,0,dp(18));
-        cover.addView(hint,new LinearLayout.LayoutParams(-1,-2));
-        TextView cross=text("×",40,ConsoleUi.WHITE);
-        cross.setGravity(Gravity.CENTER);
-        cross.setIncludeFontPadding(false);
-        cross.setContentDescription(getString(R.string.resume_game_button));
-        GradientDrawable disc=new GradientDrawable();
-        disc.setShape(GradientDrawable.OVAL);
-        disc.setColor(0xff075fc5);
-        disc.setStroke(dp(2),ConsoleUi.ICE);
-        cross.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x66ffffff),disc,null));
-        cross.setOnClickListener(v -> { if (returnPrompt==cover) confirmReturn(); });
-        cover.addView(cross,new LinearLayout.LayoutParams(dp(76),dp(76)));
-        return cover;
+        return new GameResumePrompt(this, getString(R.string.resume_game_hint),
+                getString(R.string.resume_game_button), v -> {
+                    if (returnPrompt==v) confirmReturn();
+                });
     }
 
     private void confirmReturn() {
@@ -962,6 +943,7 @@ public final class GameActivity extends Activity {
             pad.setResumeGate(this::confirmReturn);
             return;
         }
+        recordEvent(suspension.resumeReport());
         finishGameReturn();
     }
 
@@ -978,6 +960,7 @@ public final class GameActivity extends Activity {
     private void finishGameReturn() {
         clearReturnPrompt();
         waitingForReturn=false;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         restoreGameOutputs();
         updateRumble();
     }

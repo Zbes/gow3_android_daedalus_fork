@@ -26,7 +26,7 @@ cleanup() {
 trap cleanup EXIT
 mkdir "$work/classes" "$work/dex"
 javac --release 11 -encoding UTF-8 -classpath "$jar" -d "$work/classes" \
-    "$source_dir/DrawerScrollView.java" "$d/DrawerProbe.java" "$source_dir/GameSuspension.java" "$d/PauseProbe.java"
+    "$source_dir/DrawerScrollView.java" "$d/DrawerProbe.java" "$source_dir/GameSuspension.java" "$source_dir/GameResumePrompt.java" "$d/PauseProbe.java"
 "$bt/d8" --min-api 30 --lib "$jar" --output "$work/dex" "$work/classes"/ro/cobrabm/fexdroid/*.class
 "$bt/aapt2" link -I "$jar" --manifest "$d/AndroidManifest.xml" -o "$work/unsigned.apk"
 zip -qj "$work/unsigned.apk" "$work/dex/classes.dex"
@@ -68,10 +68,13 @@ expect 'stopped 2'
 "$adb" -e shell input keyevent KEYCODE_WAKEUP
 "$adb" -e shell wm dismiss-keyguard
 expect 'awaiting confirmation 2'
+# Touching the dimmed background must not resume the game.
+"$adb" -e shell input tap 40 180
 "$adb" -e shell input keyevent KEYCODE_BUTTON_B
 expect 'B ignored 2'
-# The fixture's full-window × target accepts a tap regardless of display rotation.
-"$adb" -e shell input tap 160 240
+read -r x y < <(awk '/CrossCenter/ {x=$(NF-1);y=$NF} END {print x,y}' "$work/check.log" | tr -d '\r')
+[[ "$x" =~ ^[0-9]+$ && "$y" =~ ^[0-9]+$ ]]
+"$adb" -e shell input tap "$x" "$y"
 expect 'resumed 2 via tap'
 expect 'stopped child cleaned up'
 cat "$work/check.log"
