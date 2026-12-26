@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Run the actual spatial.comp twice on lavapipe, with a host reference in
-// place of HTP. This checks packing, the shared memory layout and unpacking.
+// Exercise the compute reference and fused presentation shader on lavapipe.
+// CPU convolution stands in for HTP and supplies the same tensor to both paths.
 // A passing test says nothing about device-specific HTP availability or speed.
 #include <math.h>
 #include <stdio.h>
@@ -30,6 +30,14 @@ static VkPipeline pipeline;
 static VkSampler sampler;
 static Buffer staging, tensor;
 static Image source, target;
+static VkRenderPass pass;
+static VkFramebuffer framebuffer;
+static VkPipeline pp_pipeline;
+static VkPipelineLayout pp_layout;
+static VkDescriptorSetLayout pp_bindings;
+static VkDescriptorSet pp_set;
+typedef struct { float gamma; uint32_t hdr, srgb_input, width, height; } Settings;
+_Static_assert(sizeof(Settings) == 20, "postprocessing push constants");
 static const VkImageSubresourceRange color = {VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
 
 static VkDeviceMemory allocate(VkMemoryRequirements req, VkMemoryPropertyFlags flags) {
@@ -78,6 +86,93 @@ static Image image(unsigned w, unsigned h, VkFormat format, VkImageUsageFlags us
     return im;
 }
 
+static VkShaderModule shader(const char *path) {
+    FILE *f = fopen(path, "rb");
+    CHECK(f && fseek(f, 0, SEEK_END) == 0);
+    long len = ftell(f);
+    CHECK(len > 0 && len % 4 == 0 && fseek(f, 0, SEEK_SET) == 0);
+    uint32_t *code = malloc((size_t)len);
+    CHECK(code && fread(code, 1, (size_t)len, f) == (size_t)len);
+    fclose(f);
+    VkShaderModuleCreateInfo sm = {.sType=VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+        .codeSize=(size_t)len, .pCode=code};
+    VkShaderModule module;
+    VK(vkCreateShaderModule(dev, &sm, NULL, &module));
+    free(code);
+    return module;
+}
+
+// Reuse the FP16 readback target so the fragment comparison is independent
+// of the device's display format, alpha conversion and scanout.
+static void start_pp(const char *vertex, const char *fragment) {
+    VkDescriptorSetLayoutBinding input = {1,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,
+                                          VK_SHADER_STAGE_FRAGMENT_BIT,NULL};
+    VkDescriptorSetLayoutCreateInfo ds = {.sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+        .bindingCount=1, .pBindings=&input};
+    VK(vkCreateDescriptorSetLayout(dev, &ds, NULL, &pp_bindings));
+    VkDescriptorSetAllocateInfo da = {.sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+        .descriptorPool=pool, .descriptorSetCount=1, .pSetLayouts=&pp_bindings};
+    VK(vkAllocateDescriptorSets(dev, &da, &pp_set));
+    VkDescriptorBufferInfo data = {tensor.buf,0,VK_WHOLE_SIZE};
+    VkWriteDescriptorSet write = {.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .dstSet=pp_set, .dstBinding=1, .descriptorCount=1,
+        .descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo=&data};
+    vkUpdateDescriptorSets(dev, 1, &write, 0, NULL);
+
+    VkPushConstantRange pc = {VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Settings)};
+    VkPipelineLayoutCreateInfo pl = {.sType=VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .setLayoutCount=1, .pSetLayouts=&pp_bindings, .pushConstantRangeCount=1, .pPushConstantRanges=&pc};
+    VK(vkCreatePipelineLayout(dev, &pl, NULL, &pp_layout));
+
+    VkAttachmentDescription attachment = {.format=VK_FORMAT_R16G16B16A16_SFLOAT,
+        .samples=VK_SAMPLE_COUNT_1_BIT, .loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR,
+        .storeOp=VK_ATTACHMENT_STORE_OP_STORE, .stencilLoadOp=VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+        .stencilStoreOp=VK_ATTACHMENT_STORE_OP_DONT_CARE,
+        .initialLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        .finalLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkAttachmentReference ref = {0,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkSubpassDescription sub = {.pipelineBindPoint=VK_PIPELINE_BIND_POINT_GRAPHICS,
+        .colorAttachmentCount=1, .pColorAttachments=&ref};
+    VkRenderPassCreateInfo rp = {.sType=VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,
+        .attachmentCount=1, .pAttachments=&attachment, .subpassCount=1, .pSubpasses=&sub};
+    VK(vkCreateRenderPass(dev, &rp, NULL, &pass));
+    VkFramebufferCreateInfo fb = {.sType=VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
+        .renderPass=pass, .attachmentCount=1, .pAttachments=&target.view, .width=OW, .height=OH, .layers=1};
+    VK(vkCreateFramebuffer(dev, &fb, NULL, &framebuffer));
+
+    VkPipelineShaderStageCreateInfo stages[2] = {
+        {.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+         .stage=VK_SHADER_STAGE_VERTEX_BIT, .module=shader(vertex), .pName="main"},
+        {.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+         .stage=VK_SHADER_STAGE_FRAGMENT_BIT, .module=shader(fragment), .pName="main"}
+    };
+    VkPipelineVertexInputStateCreateInfo vi = {
+        .sType=VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    VkPipelineInputAssemblyStateCreateInfo ia = {
+        .sType=VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+        .topology=VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
+    VkViewport viewport = {0,0,OW,OH,0,1};
+    VkRect2D area = {{0,0},{OW,OH}};
+    VkPipelineViewportStateCreateInfo vp = {.sType=VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+        .viewportCount=1, .pViewports=&viewport, .scissorCount=1, .pScissors=&area};
+    VkPipelineRasterizationStateCreateInfo rs = {
+        .sType=VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+        .polygonMode=VK_POLYGON_MODE_FILL, .cullMode=VK_CULL_MODE_NONE, .lineWidth=1.0f};
+    VkPipelineMultisampleStateCreateInfo ms = {
+        .sType=VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+        .rasterizationSamples=VK_SAMPLE_COUNT_1_BIT};
+    VkPipelineColorBlendAttachmentState rgba = {.colorWriteMask=0xf};
+    VkPipelineColorBlendStateCreateInfo blend = {
+        .sType=VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+        .attachmentCount=1, .pAttachments=&rgba};
+    VkGraphicsPipelineCreateInfo gp = {.sType=VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+        .stageCount=2, .pStages=stages, .pVertexInputState=&vi, .pInputAssemblyState=&ia,
+        .pViewportState=&vp, .pRasterizationState=&rs, .pMultisampleState=&ms,
+        .pColorBlendState=&blend, .layout=pp_layout, .renderPass=pass};
+    VK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, NULL, &pp_pipeline));
+    for (int i = 0; i < 2; ++i) vkDestroyShaderModule(dev, stages[i].module, NULL);
+}
+
 static void start(const char *path) {
     VkApplicationInfo app = {.sType=VK_STRUCTURE_TYPE_APPLICATION_INFO, .apiVersion=VK_API_VERSION_1_1};
     const char *layer = "VK_LAYER_KHRONOS_validation";
@@ -93,7 +188,8 @@ static void start(const char *path) {
     CHECK(props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU);
     VkQueueFamilyProperties family;
     vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, &family);
-    CHECK(count == 1 && (family.queueFlags & VK_QUEUE_COMPUTE_BIT));
+    CHECK(count == 1 && (family.queueFlags & VK_QUEUE_COMPUTE_BIT) &&
+          (family.queueFlags & VK_QUEUE_GRAPHICS_BIT));
     const float priority = 1;
     VkDeviceQueueCreateInfo qi = {.sType=VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
         .queueCount=1, .pQueuePriorities=&priority};
@@ -113,7 +209,8 @@ static void start(const char *path) {
     source = image(IW, IH, VK_FORMAT_R8G8B8A8_UNORM,
                    VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
     target = image(OW, OH, VK_FORMAT_R16G16B16A16_SFLOAT,
-                   VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_STORAGE_BIT);
+                   VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
+                   VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
     VkSamplerCreateInfo si = {.sType=VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     VK(vkCreateSampler(dev, &si, NULL, &sampler));
 
@@ -129,8 +226,9 @@ static void start(const char *path) {
     VkDescriptorSetLayoutCreateInfo ds = {.sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
         .bindingCount=3, .pBindings=ports};
     VK(vkCreateDescriptorSetLayout(dev, &ds, NULL, &bindings));
+    sizes[2].descriptorCount = 2;
     VkDescriptorPoolCreateInfo dp = {.sType=VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-        .maxSets=1, .poolSizeCount=3, .pPoolSizes=sizes};
+        .maxSets=2, .poolSizeCount=3, .pPoolSizes=sizes};
     VK(vkCreateDescriptorPool(dev, &dp, NULL, &pool));
     VkDescriptorSetAllocateInfo da = {.sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
         .descriptorPool=pool, .descriptorSetCount=1, .pSetLayouts=&bindings};
@@ -148,18 +246,7 @@ static void start(const char *path) {
     VkPipelineLayoutCreateInfo pl = {.sType=VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .setLayoutCount=1, .pSetLayouts=&bindings, .pushConstantRangeCount=1, .pPushConstantRanges=&pc};
     VK(vkCreatePipelineLayout(dev, &pl, NULL, &layout));
-    FILE *f = fopen(path, "rb");
-    CHECK(f && fseek(f, 0, SEEK_END) == 0);
-    long len = ftell(f);
-    CHECK(len > 0 && len % 4 == 0 && fseek(f, 0, SEEK_SET) == 0);
-    uint32_t *code = malloc((size_t)len);
-    CHECK(code && fread(code, 1, (size_t)len, f) == (size_t)len);
-    fclose(f);
-    VkShaderModuleCreateInfo sm = {.sType=VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-        .codeSize=(size_t)len, .pCode=code};
-    VkShaderModule module;
-    VK(vkCreateShaderModule(dev, &sm, NULL, &module));
-    free(code);
+    VkShaderModule module = shader(path);
     VkComputePipelineCreateInfo pi = {.sType=VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
         .layout=layout, .stage={.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
             .stage=VK_SHADER_STAGE_COMPUTE_BIT, .module=module, .pName="main"}};
@@ -175,6 +262,19 @@ static void transition(VkImage img, VkImageLayout before, VkImageLayout after,
         .image=img, .subresourceRange=color};
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
                          0, 0, NULL, 0, NULL, 1, &bar);
+}
+
+static void finish(void) {
+    VkMemoryBarrier host = {.sType=VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+        .dstAccessMask=VK_ACCESS_HOST_READ_BIT};
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                         0, 1, &host, 0, NULL, 0, NULL);
+    VK(vkEndCommandBuffer(cb));
+    VkSubmitInfo submit = {.sType=VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .commandBufferCount=1, .pCommandBuffers=&cb};
+    VK(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
+    VK(vkQueueWaitIdle(queue));
 }
 
 // Each invocation starts after queue retirement. Upload a different source for
@@ -203,16 +303,7 @@ static void dispatch(unsigned unpack, unsigned decode) {
         vkCmdCopyImageToBuffer(cb, target.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                staging.buf, 1, &copy);
     }
-    VkMemoryBarrier host = {.sType=VK_STRUCTURE_TYPE_MEMORY_BARRIER,
-        .srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
-        .dstAccessMask=VK_ACCESS_HOST_READ_BIT};
-    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_HOST_BIT,
-                         0, 1, &host, 0, NULL, 0, NULL);
-    VK(vkEndCommandBuffer(cb));
-    VkSubmitInfo submit = {.sType=VK_STRUCTURE_TYPE_SUBMIT_INFO,
-        .commandBufferCount=1, .pCommandBuffers=&cb};
-    VK(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
-    VK(vkQueueWaitIdle(queue));
+    finish();
 }
 
 static void check_pack(unsigned decode) {
@@ -321,12 +412,76 @@ static void check_unpack(unsigned decode) {
            decode, IN, OUT, max_error);
 }
 
+// The new route directly reads the preceding tensor in post_process.frag.
+// Keep the reference independent of the compute shader's FP16 store.
+static double display_value(double code, double gamma) {
+    const double linear = (code / 255.0) * (code / 255.0);
+    return linear < 0.0031308 ? 12.92 * linear / gamma
+                               : 1.055 * pow(linear, 1.0 / (3.4 - gamma)) - 0.055;
+}
+
+static void check_pp(unsigned decode, float gamma) {
+    VkCommandBufferBeginInfo begin = {.sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    VK(vkBeginCommandBuffer(cb, &begin));
+    transition(target.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+               0, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+    VkClearValue clear = {.color={.float32={0,0,0,0}}};
+    VkRenderPassBeginInfo draw = {.sType=VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
+        .renderPass=pass, .framebuffer=framebuffer, .renderArea={{0,0},{OW,OH}},
+        .clearValueCount=1, .pClearValues=&clear};
+    vkCmdBeginRenderPass(cb, &draw, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pp_pipeline);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pp_layout, 0, 1, &pp_set, 0, NULL);
+    const Settings pc = {gamma,0,0,OW,OH};
+    vkCmdPushConstants(cb, pp_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
+    vkCmdDraw(cb, 3, 1, 0, 0);
+    vkCmdEndRenderPass(cb);
+    transition(target.img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+               VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+    VkBufferImageCopy copy = {.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1},
+                              .imageExtent={OW,OH,1}};
+    vkCmdCopyImageToBuffer(cb, target.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging.buf, 1, &copy);
+    finish();
+
+    double lut[256], max_error = 0;
+    for (int i = 0; i < 256; ++i) lut[i] = display_value(i, gamma);
+    // Non-symmetric source tiles and poisoned outer tiles expose reversed
+    // axes, a wrong DCR swizzle, and accidental use of zero-padded samples.
+    for (int y = 0; y < OH; ++y) {
+        for (int x = 0; x < OW; ++x) {
+            int p = y*OW + x;
+            int border = x < 3 || x >= OW-3 || y < 3 || y >= OH-3;
+            _Float16 rgba[4];
+            memcpy(rgba, staging.ptr + p*8, sizeof rgba);
+            CHECK(rgba[3] == 1);
+            for (int c = 0; c < 3; ++c) {
+                double ref = border ? display_value(edge(x,y,c), gamma) : lut[expected[p][c]];
+                double error = fabs((double)rgba[c] - ref);
+                // One FP16 ulp, plus FP32 bilinear coordinate error at the border.
+                if (!(error <= (border ? 0.0010 : 0.00051))) {
+                    fprintf(stderr, "fused decode=%u gamma=%g x=%d y=%d c=%d got=%g expected=%g\n",
+                            decode, gamma, x, y, c, (double)rgba[c], ref);
+                    exit(1);
+                }
+                if (error > max_error) max_error = error;
+            }
+        }
+    }
+    printf("PASS: fused NPU15 decode=%u gamma=%g pixels=%d max error %.7g\n",
+           decode, gamma, OUT, max_error);
+}
+
 static void stop(void) {
     vkDestroyCommandPool(dev, commands, NULL);
+    vkDestroyPipeline(dev, pp_pipeline, NULL);
+    vkDestroyPipelineLayout(dev, pp_layout, NULL);
+    vkDestroyFramebuffer(dev, framebuffer, NULL);
+    vkDestroyRenderPass(dev, pass, NULL);
     vkDestroyPipeline(dev, pipeline, NULL);
     vkDestroyPipelineLayout(dev, layout, NULL);
     vkDestroyDescriptorPool(dev, pool, NULL);
     vkDestroyDescriptorSetLayout(dev, bindings, NULL);
+    vkDestroyDescriptorSetLayout(dev, pp_bindings, NULL);
     vkDestroySampler(dev, sampler, NULL);
     Image images[] = {source, target};
     Buffer buffers[] = {staging, tensor};
@@ -343,12 +498,15 @@ static void stop(void) {
 }
 
 int main(int argc, char **argv) {
-    CHECK(argc == 2);
+    CHECK(argc == 4);
     start(argv[1]);
+    start_pp(argv[2], argv[3]);
     for (unsigned decode = 0; decode < 2; ++decode) {
         check_pack(decode);
         convolve();
         check_unpack(decode);
+        check_pp(decode, 1.0f);
+        check_pp(decode, 1.125f);
     }
     stop();
     return 0;

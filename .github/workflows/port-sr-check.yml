@@ -1,0 +1,19 @@
+name: Spatial GPU regression checks
+on:
+  push:
+    branches: [test-spatial-0.60]
+permissions:
+  contents: read
+jobs:
+  shader:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq glslang-tools spirv-tools libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers >/dev/null
+          python3 tests/test_spatial_scalers.py
+          XDG_RUNTIME_DIR="$RUNNER_TEMP" bash tests/spatial_gpu/run.sh
