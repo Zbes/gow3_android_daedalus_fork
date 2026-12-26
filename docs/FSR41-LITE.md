@@ -4,7 +4,7 @@
 
 ## 한국어
 
-### 0.61 · NPU로 무엇을 처리하나요?
+### 0.62 · NPU로 무엇을 처리하나요?
 
 **NPU 1.5×**는 게임이 그린 1280×720 화면을 1920×1080으로 확대합니다. 가로와 세로가 각각 1.5배, 전체 픽셀 수는 2.25배가 됩니다. 게임 로직과 3D 렌더링은 기존 CPU와 GPU가 계속 담당합니다. 프레임 수를 늘리려면 별도의 프레임 생성 설정이 필요합니다.
 
@@ -25,12 +25,22 @@
 
 ### 화면이 늦지 않도록 처리하는 방법
 
-1. GPU는 현재 화면을 입력 버퍼에 기록합니다. 0.61의 직접 출력 경로에서는 출력 이미지를 준비하기 전에 이 명령과 준비 완료 신호를 먼저 기록합니다.
+1. GPU는 현재 화면을 입력 버퍼에 기록합니다. 0.62의 직접 출력 경로에서는 출력 이미지를 준비하기 전에 이 명령과 준비 완료 신호를 먼저 기록합니다.
 2. NPU 작업 스레드는 준비 신호를 확인한 뒤 계산합니다. 최근 입력이 일정하게 늦게 준비됐다면 초반 확인 간격을 넓힙니다. 준비 예상 시점에는 간격을 다시 좁힙니다.
 3. 그동안 GPU는 직전 화면과 짝이 맞는 결과를 확인합니다. 첫 확인 때 없으면 다음 입력을 기록한 뒤 한 번 더 확인합니다. 늦은 프레임에는 GSR 1을 쓰고, 이미 사용한 화면을 반복하지 않습니다. 직전 결과를 사용하므로 한 프레임 정도의 추가 지연이 생길 수 있습니다.
 4. `memory=shared`는 공유 버퍼, `memory=staged`는 복사가 필요한 경로입니다. `decode=fragment`는 표시할 때 버퍼를 바로 읽고 `decode=compute`는 중간 이미지를 사용합니다. 두 출력 경로 모두 NPU 결과를 표시할 수 있습니다.
 
-### HTP → Lite GPU → SGSR1으로 바뀌는 이유
+### 0.62에서 Lite가 GSR 1으로 바뀔 때
+
+720p 또는 900p 입력을 1080p로 직접 출력하면서 **NPU 사용 불가 시 절전**을 켜면 HTP 작업을 처음 준비하거나 결과가 제때 오지 않은 프레임에 GSR 1을 사용합니다. 이때 GPU에서 Lite 전체 계산을 반복하지 않습니다. 540p 입력, 간접 출력, 절전 옵션 해제 시에는 기존 처리를 유지합니다.
+
+`PORT_LITE_TIMING`은 약 5초마다, 그리고 대기 진입 및 재시도 종료 시점에 기록됩니다. 결과가 계속 늦다면 아래 순서로 확인하세요.
+
+1. `submitted`와 `consumed`는 누적값입니다. 재시도 후 제출 수와 사용 수가 함께 늘어야 실제로 HTP 결과가 화면에 반영된 것입니다. `missed`와 `skipped`는 같은 지연 작업에서 모두 늘 수 있어 두 값을 더해 작업 수로 계산하면 안 됩니다.
+2. `gpu_pending`은 QNN 진입 전, `htp_pending`은 진입 후 결과 전달 전까지의 지연 건수입니다. GPU 대기에는 작업 스레드가 실행되기까지의 시간도 포함됩니다.
+3. `jobs`는 해당 구간에 끝난 작업 수입니다. `release_us`와 `htp_us`는 그 작업들의 평균 입력 준비 시간과 평균 추론 시간입니다. 늦어서 버린 결과도 포함합니다. `jobs=0`일 때는 평균값을 비교하지 마세요.
+
+### HTP, Lite GPU, SGSR1의 차이
 
 `HTP`는 Qualcomm Hexagon Tensor Processor를 가리킵니다. Lite가 NPU에서 처리한 결과를 제때 받으면 HTP, GPU에서 처리한 결과를 쓰면 Lite GPU가 표시됩니다. 준비가 끝났어도 장면 부하나 입력 준비 시간에 따라 두 표시가 번갈아 나올 수 있습니다.
 
@@ -48,9 +58,14 @@
 ### 전력을 비교하는 방법
 
 - 같은 저장 지점에서 화면 밝기, 기기 주사율, FPS 제한, 해상도, 드라이버, 프레임 생성 배율을 고정하세요. 충전 케이블을 빼고 첫 로딩과 셰이더 준비가 끝난 다음 각 설정을 3분 이상 비교하세요. 게임 장면이 다르면 수치의 차이를 버전 탓으로 단정하기 어렵습니다.
-- **설정 → 로그 내보내기**에서 `logs/hud-sensors.log`와 필요한 경우 `logs/hud-sensors.previous.log`를 확인하세요. 0.61은 게임 실행 중 약 10초 간격으로 HUD를 숨긴 상태에서도 기록합니다. `sessionMs`로 실행을 구분하고 `target`, `fgMode`, `fgRequested`가 같은 구간끼리 비교하세요. 요청한 배율과 실제 프레임 수는 다를 수 있습니다.
+- **설정 → 로그 내보내기**에서 `logs/hud-sensors.log`와 필요한 경우 `logs/hud-sensors.previous.log`를 확인하세요. 0.62은 게임 실행 중 약 10초 간격으로 HUD를 숨긴 상태에서도 기록합니다. `sessionMs`로 실행을 구분하고 `target`, `fgMode`, `fgRequested`가 같은 구간끼리 비교하세요. 요청한 배율과 실제 프레임 수는 다를 수 있습니다.
 - `power`는 화면과 CPU 등을 포함한 **기기 전체의 배터리 소비전력 추정치**입니다. 충전 중이거나 센서가 값을 제공하지 않는 구간은 제외하세요. 순간값 하나보다 같은 길이 구간의 중앙값과 범위를 보세요. NPU 사용만으로 전력 감소가 보장되지는 않습니다.
 - `PORT_LITE spatial`의 두 누적 카운터는 사용한 결과 수와 제출한 작업 수입니다. 같은 실행에서 구간 끝과 시작의 차이를 각각 구한 뒤 사용 수 증가분을 제출 수 증가분으로 나누면 그 구간의 사용 비율을 추정할 수 있습니다. 메뉴 전환과 첫 준비 프레임도 영향을 줍니다.
+
+- 키시 V3 Pro는 `kishiUsb=1`일 때 USB 장치 목록에서 감지된 상태입니다. `0`은 미감지, `unknown`은 조회 불가입니다. 다른 패드나 다른 USB 식별자를 사용하는 모드는 구별할 수 없습니다. `kishiReports`는 앱 프로세스에서 게임 진동을 요청하고 응답을 받은 누적 횟수입니다. 진동 정지 신호와 설정 화면의 테스트는 제외됩니다. 같은 실행 내에서 증가량을 비교하세요. 이 수치로 진동 세기나 패드의 소비전력을 계산할 수는 없습니다.
+- 키시 영향을 비교하려면 충전을 분리하고 같은 장면에서 패드 미연결, 연결, 다시 미연결 순으로 측정하세요. 같은 밝기와 음량을 유지하고 연결 직후에는 값이 안정될 때까지 기다리세요. 게임이 멈추거나 재개 화면이 뜬 구간은 제외하세요.
+
+0.62는 공유 입력이 최근 세 번 모두 11ms 이상 걸린 경우에만 NPU 1.5×의 초반 확인 간격을 최대 3ms까지 늘립니다. `PORT_SR_TIMING`의 `polls`와 실제 사용 비율을 함께 비교하세요.
 
 ### NPU가 가끔 GSR 1로 바뀔 때
 
@@ -67,7 +82,7 @@
 | `release_us` · `htp_us` · `polls` | 작업 전달부터 GPU 준비를 확인하기까지의 평균 시간, QNN 실행 평균 시간(μs), 작업당 평균 준비 확인 횟수 |
 | `mid` · `power_errors` | 추가 성능 요청이 수락된 횟수와 이 경로의 전력 설정 오류 수 |
 
-0.61의 `slow`는 작업 전달 후 11ms 이내에 QNN에 진입했지만, 진입 후 3ms 이상 지나도 결과를 받지 못한 경우입니다. 공유 경로에서 이 조건이 150ms 안에 두 번 발생하면 최대 500ms의 중간 성능 단계를 요청할 수 있습니다. 추가 요청은 최소 10초 간격이며 평상시 자동 성능 조절은 따로 동작합니다. 복귀 요청 실패 시 작업 중 1초 이상 간격으로 재시도합니다. 초기 준비는 120회 연속 지연에 포함하지 않습니다.
+0.62의 `slow`는 작업 전달 후 11ms 이내에 QNN에 진입했지만, 진입 후 3ms 이상 지나도 결과를 받지 못한 경우입니다. 공유 경로에서 이 조건이 150ms 안에 두 번 발생하면 최대 500ms의 중간 성능 단계를 요청할 수 있습니다. 추가 요청은 최소 10초 간격이며 평상시 자동 성능 조절은 따로 동작합니다. 복귀 요청 실패 시 작업 중 1초 이상 간격으로 재시도합니다. 초기 준비는 120회 연속 지연에 포함하지 않습니다.
 
 ### 0.59 · NPU 대신 SGSR1이 표시될 때
 
@@ -153,7 +168,7 @@ NPU 1.5×는 런처의 **홈 → 화면** 또는 게임 중 **사이드메뉴 �
 
 ## English
 
-### 0.61 · Picking a filter and checking power
+### 0.62 · Picking a filter and checking power
 
 NPU 1.5× scales a 1280×720 image to 1920×1080. Width and height each increase by 1.5×, giving 2.25× as many pixels. The CPU and GPU still run the game. A separate frame generator can increase output cadence.
 
@@ -166,19 +181,29 @@ NPU 1.5× scales a 1280×720 image to 1920×1080. Width and height each increase
 
 Start with Auto, 720p and frame generation off. Compare GSR 1 with NPU 1.5× from the same save. Use Android 13+, SM8750/V79, compatible firmware and Sync2. There is no separate NPU permission step. Installing QNN only prepares the libraries. FastRPC, graph setup, buffer sharing and inference must succeed. NPU 1.5× can add a frame of latency and falls back to GSR 1 for a late frame. At launch, use up to 2× frame generation. Restart after changing 3× or 4× back to 2× or off.
 
-For power comparisons, unplug the device and keep brightness, refresh rate, frame cap, resolution and frame generation fixed. After warmup, compare several minutes of the same scene. In **Settings → Export logs**, check `logs/hud-sensors.log` and the previous file if present. During active play, 0.61 records battery estimates about every 10 seconds even with the HUD hidden. Group by `sessionMs`, `target`, `fgMode` and `fgRequested`. Compare the median and spread of valid whole-device readings. The last two counters in `PORT_LITE spatial` track results used and jobs submitted. Use differences within the same run.
+For power comparisons, unplug the device and keep brightness, refresh rate, frame cap, resolution and frame generation fixed. After warmup, compare several minutes of the same scene. In **Settings → Export logs**, check `logs/hud-sensors.log` and the previous file if present. During active play, 0.62 records battery estimates about every 10 seconds even with the HUD hidden. Group by `sessionMs`, `target`, `fgMode` and `fgRequested`. Compare the median and spread of valid whole-device readings. The last two counters in `PORT_LITE spatial` track results used and jobs submitted. Use differences within the same run.
 
-### When HTP changes to Lite GPU and then SGSR1
+### Diagnosing Lite retries in 0.62
 
-HTP stands for Hexagon Tensor Processor. The HUD reports the processor whose result was used for that frame. In 0.61, after 120 consecutive misses both Lite and NPU 1.5× pause new NPU work. With the default power-saving option the renderer uses GSR 1 during the pause. Disabling it allows Lite GPU on the Lite path.
+With **Save power if NPU is unavailable** enabled, the 1080p direct path uses GSR 1 on priming and late frames, including retries. The renderer can skip the full Lite GPU chain and keep valid pending work. The 540p input, indirect output and power-saving opt-out retain their previous fallback.
+
+Check `PORT_LITE_TIMING` every five seconds of active processing and at cooldown or probe completion. Both cumulative `submitted` and `consumed` should grow when HTP output is being used. One late job can affect both `skipped` and `missed`. For each interval, `gpu_pending` counts delays before QNN entry, including scheduling, and `htp_pending` counts delays after entry. `release_us` and `htp_us` average input handoff and inference across `jobs` successful completions, including discarded results. Ignore these averages when `jobs=0`.
+
+### HTP, Lite GPU and SGSR1
+
+HTP stands for Hexagon Tensor Processor. The HUD reports the processor whose result was used for that frame. In 0.62, after 120 consecutive misses both Lite and NPU 1.5× pause new NPU work. With the default power-saving option the renderer uses GSR 1 during the pause. Disabling it allows Lite GPU on the Lite path.
 
 After 3 seconds the next eligible frame starts a probe with fresh history. Three consumed results within 12 eligible checks restore normal operation. Failed probes back off for 6, 12, 24 and then 30 seconds. After 60 more successful results the delay returns to 3 seconds. Look for `PORT_SR cooldown`, `PORT_SR retry` and `PORT_SR recovered`. Setup, binding and inference errors remain terminal for the session and report `PORT_LITE_FALLBACK`.
+
+In the battery log, `kishiUsb` is 1 if the Kishi V3 Pro USB identifier is visible, 0 if absent and unknown if unavailable. Other models and IDs are outside this check. `kishiReports` counts acknowledged nonzero game haptic reports in this process. Compare changes within one session. The count does not measure strength or watts. Try disconnected, connected, then disconnected again in the same scene. Keep audio and brightness fixed and exclude pauses.
+
+In 0.62 the NPU 1.5× worker can sleep up to 3 ms early in a wait when all three recent shared handoffs took at least 11 ms. Compare `polls` in `PORT_SR_TIMING` alongside the share of results used.
 
 ### Intermittent GSR 1 frames
 
 `PORT_SR decode=fragment` reads the NPU buffer in the final draw. `compute` uses the original two passes. Both paths can show NPU frames. In `PORT_SR_TIMING`, `immediate` and `recovered` count paired results ready at the first and second checks. `prime` and `reset` may overlap. `gpu_pending` includes queue delays before the worker enters QNN. `htp_pending` means the worker entered QNN but had yet to publish the result. `busy` means a write slot was still in use. `release_us` includes scheduling, and `htp_us` reports average inference time. `polls` is the average number of readiness checks per job.
 
-In 0.61, `slow` counts pending results that entered QNN within 11 ms of dispatch and were still pending after at least 3 ms in that path. Two such delays within 150 ms on shared memory can request a 500 ms mid-level window at most once every 10 seconds. `mid` counts accepted requests and `power_errors` records setting failures. Failed restores can retry once per second during work. Normal load-based control remains active. Priming clears the miss streak.
+In 0.62, `slow` counts pending results that entered QNN within 11 ms of dispatch and were still pending after at least 3 ms in that path. Two such delays within 150 ms on shared memory can request a 500 ms mid-level window at most once every 10 seconds. `mid` counts accepted requests and `power_errors` records setting failures. Failed restores can retry once per second during work. Normal load-based control remains active. Priming clears the miss streak.
 
 ### 0.59 · When the HUD says SGSR1
 
@@ -206,7 +231,7 @@ Since 0.53 the app includes the FSR 4.1.2 Lite weights, shaders and both quantis
 
 Version 0.52 also recognises `QTI SM8750P` and build IDs such as `TB322FC_CN_OPEN_USER_…`. Video shows the detected model on unsupported devices. The Lenovo Y700 Gen 4 can also be identified by TB322FC or elden. In the compact HUD, `F4H` marks a consumed HTP result, `F4G` GPU processing, `F4…` preparation and `F4–` inactivity.
 
-Lite needs Sync2 and a matching SDR input. NPU processing also needs compatible DSP firmware. The integration uses the final colour buffer only and may add a frame of latency. The HUD reports HTP time after consuming a completed inference result. **Lite GPU** indicates GPU processing. With 0.61, a setup error switches the current session to GSR 1 (`G1`) by default, while a missed deadline streak allows a later retry. Turn off **Save power if NPU is unavailable** to keep the 0.54 Lite GPU fallback, which can increase power use. The unscaled source remains available when no valid Lite result is ready. Check `PORT_QNN` for device setup, `PORT_LITE_FALLBACK` for the reason, and `PORT_LITE gpu` with increasing dispatch counts for GPU work. Compare the same scene with SGSR 1 after warm-up. Check the `PORT_LITE` counters as well as frame time and battery power.
+Lite needs Sync2 and a matching SDR input. NPU processing also needs compatible DSP firmware. The integration uses the final colour buffer only and may add a frame of latency. The HUD reports HTP time after consuming a completed inference result. **Lite GPU** indicates GPU processing. With 0.62, a setup error switches the current session to GSR 1 (`G1`) by default, while a missed deadline streak allows a later retry. Turn off **Save power if NPU is unavailable** to keep the 0.54 Lite GPU fallback, which can increase power use. The unscaled source remains available when no valid Lite result is ready. Check `PORT_QNN` for device setup, `PORT_LITE_FALLBACK` for the reason, and `PORT_LITE gpu` with increasing dispatch counts for GPU work. Compare the same scene with SGSR 1 after warm-up. Check the `PORT_LITE` counters as well as frame time and battery power.
 
 ### Checking a pause or a stalled frame
 
@@ -214,7 +239,7 @@ After a stall, use **Settings → Export logs**. In `presentation-events.log`, c
 
 ### Build and provenance
 
-- The [build workflow](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/.github/workflows/lsfg4-arm64.yml) documents the complete commands. The release includes the adapter, 12 shaders, weights, two graph packs, the verified 720p layout changes and the [required notices and sources](FSR41-CREDITS.md). QNN remains external. The pinned Asterwake release is only a build input.
+- The [build workflow](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.62/.github/workflows/lsfg4-arm64.yml) documents the complete commands. The release includes the adapter, 12 shaders, weights, two graph packs, the verified 720p layout changes and the [required notices and sources](FSR41-CREDITS.md). QNN remains external. The pinned Asterwake release is only a build input.
 - Set `GOW3_BUILD_LITE=1` for both the renderer and packaging stages. Set `GOW3_LITE_SOURCE` to the pinned Asterwake checkout. [prepare_lite_sources.py](../tools/android/bionic/prepare_lite_sources.py) reads Git objects at `d9d6cf756fc3d62716ab88863042a1b804214421` and removes the bounded 12 ms result wait while retaining slot validation. See the [GPL source and license](https://github.com/Link-248/asterwake/tree/d9d6cf756fc3d62716ab88863042a1b804214421/dm/gfx/vk_android/fsr4npu).
 - [stage_lite.py](../tools/android/bionic/stage_lite.py) verifies the model archive and Qualcomm QNN 2.52.0 AAR before selecting the allowed files. The pinned generator creates the matching 720p shaders and graphs. Both tiers and the V79 stub and skeleton must pass verification. The project uses direct in-process QNN. It does not install a companion, provision DSP access or change device permissions.
 - Use only inputs you are permitted to use. Review the [upstream notices](https://github.com/Link-248/asterwake/blob/d9d6cf756fc3d62716ab88863042a1b804214421/android/NOTICE.md) and Qualcomm terms separately. Keep generated asset data, archives, device caches, game content and signing material out of Git.

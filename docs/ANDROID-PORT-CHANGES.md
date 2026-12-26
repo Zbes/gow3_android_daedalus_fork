@@ -23,6 +23,13 @@
 
 외부 프로젝트의 알고리즘과 이 포크의 연결 코드를 구분합니다. [기여자와 소스](ANDROID-CREDITS.md), [ZeroFG](ZEROFG-NOTICE.md), [FSR 4.1 Lite](FSR41-CREDITS.md), [공간 필터](../gpu/shadps4/video_core/host_shaders/SPATIAL-NOTICES.md)에서 출처를 확인할 수 있습니다.
 
+## 0.62의 Lite 재시도와 전력 기록
+
+- 1080p 직접 출력에서 절전 옵션을 켜면 HTP 작업을 준비하거나 결과가 늦었을 때 GSR 1으로 표시합니다. 전체 Lite GPU 계산을 생략해 새 입력을 준비할 여유를 확보합니다. 늦은 작업이 사용하던 버퍼는 완료 전에 재사용하지 않습니다.
+- NPU 1.5×는 공유 입력의 최근 세 번 준비 시간이 모두 11ms 이상일 때 초기 확인 간격을 최대 3ms로 조정합니다. 짧은 대기와 결과가 도착할 무렵의 확인 간격은 유지합니다.
+- 배터리 로그에 키시 V3 Pro 감지 여부와 진동 응답 건수를 남깁니다. 패드의 전력 소비량을 따로 측정하는 기능은 없습니다.
+- [NPU 및 Lite 진단](FSR41-LITE.md) · [ARM64 빌드 및 테스트](https://github.com/Zbes/gow3_android_daedalus_fork/actions/runs/51966738372)
+
 ## 0.61의 NPU 대기와 음량 조절
 
 - FSR 4.1 Lite와 NPU 1.5×가 연속 지연으로 대체 경로에 머무르던 문제를 수정했습니다. 3초 후부터 재시도하며 초기화 및 실제 연산 실패는 구분합니다.

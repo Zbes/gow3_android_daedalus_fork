@@ -4,7 +4,7 @@
 
 한국판 `CUSA01741`을 지원하는 **God of War III Remastered**의 비공식 Android 포트입니다. 기기에서 게임 코드를 ARM64로 미리 컴파일하고, Android의 Bionic과 Vulkan으로 실행합니다.
 
-**[0.61 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.61/gow3-android-port-0.61.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.61) · [0.61 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.61)
+**[0.62 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.62/gow3-android-port-0.62.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.62) · [0.62 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.62)
 
 Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
@@ -16,7 +16,7 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
 ## 내 기기에서 쓸 수 있는 기능
 
-**[Mali·Immortalis 첫 실행 가이드](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/docs/MALI.md)** · [NPU 사용법과 로그 해석](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/docs/FSR41-LITE.md)
+**[Mali·Immortalis 첫 실행 가이드](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.62/docs/MALI.md)** · [NPU 사용법과 로그 해석](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.62/docs/FSR41-LITE.md)
 
 **설정 → Vulkan 드라이버**에서 자동 선택 설명을 확인하세요. 게임을 시작한 뒤 **왼쪽 메뉴 → 그래픽 설정 → 현재 렌더러**에서도 실제 적용 방식을 확인할 수 있습니다. 드라이버와 렌더러는 따로 선택됩니다.
 
@@ -29,16 +29,16 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 | ZeroFG 1.3 | Sync2 필요. 별도 DLL 불필요 | 제공하지 않음 |
 | LSFG 3.1 · 4.0 | 본인 소유의 `Lossless.dll` 필요 | 같은 설정을 제공하며 실기 출력은 미검증 |
 
-표는 **0.61에서 선택할 수 있는 기능**을 보여 줍니다. [Snapdragon GSR 1](https://www.qualcomm.com/news/onq/2023/04/introducing-snapdragon-game-super-resolution)은 여러 GPU에서 동작할 수 있지만 이 앱에서는 Sync2가 필요합니다. FSR 1과 ZeroFG도 렌더러에 따라 제공됩니다. **내장 Turnip은 Adreno용**이고 **QNN 기능에는 지원되는 Qualcomm 칩셋**이 필요합니다. 전용 R30 대상에 포함되지 않는 Mali, Exynos, 기타 GPU의 호환성은 확인되지 않았습니다.
+표는 **0.62에서 선택할 수 있는 기능**을 보여 줍니다. [Snapdragon GSR 1](https://www.qualcomm.com/news/onq/2023/04/introducing-snapdragon-game-super-resolution)은 여러 GPU에서 동작할 수 있지만 이 앱에서는 Sync2가 필요합니다. FSR 1과 ZeroFG도 렌더러에 따라 제공됩니다. **내장 Turnip은 Adreno용**이고 **QNN 기능에는 지원되는 Qualcomm 칩셋**이 필요합니다. 전용 R30 대상에 포함되지 않는 Mali, Exynos, 기타 GPU의 호환성은 확인되지 않았습니다.
 
-## 0.61에서 달라진 점
+## 0.62에서 달라진 점
 
-0.60의 **정보 → 업데이트 확인 → 다운로드 및 설치**로 업데이트하세요. 기존 앱, 저장 데이터와 설치해 둔 QNN은 그대로 두세요.
+0.61의 **정보 → 업데이트 확인 → 다운로드 및 설치**로 업데이트하세요. 기존 앱, 저장 데이터와 QNN 설치를 유지하세요.
 
-- **FSR 4.1 Lite와 NPU 1.5×**에서 계산 지연으로 GSR 1이 유지되던 문제를 수정했습니다. 120회 연속 지연되면 3초 후부터 재시도합니다. 계속 늦으면 대기 간격을 최대 30초까지 늘립니다. 초기화나 실제 계산 오류는 재시도하지 않습니다.
-- **게임 음량 증폭**에 +12, +15, +18 dB를 추가했습니다. 기기 전체 음량은 그대로 두고 게임 중 왼쪽 메뉴에서 조절하세요. 기존 선택과 기본값은 유지됩니다. 큰 효과음은 좌우 채널을 함께 제한합니다. 처음에는 한 단계만 올려서 비교하세요.
-- **NPU 1.5×**를 쓸 때 출력 화면 준비보다 입력 작업을 먼저 기록하고, 같은 버퍼를 다시 쓰기 전에 필요한 범위만 동기화합니다. 공유 버퍼에서 초기 확인 횟수를 줄이고, 입력 준비가 오래 걸렸을 때는 추가 성능을 요청하지 않습니다.
-- **전력 확인**을 위해 플레이 중 HUD를 꺼도 약 10초마다 배터리 추정값과 프레임 생성 설정을 기록합니다. **설정 → 로그 내보내기**에서 확인하세요. 0.61의 체감 음량, 전력과 NPU 적용률은 기기별 실측이 필요합니다.
+- **FSR 4.1 Lite는 실험 기능입니다.** 720p 또는 900p를 1080p로 직접 출력할 때 **NPU 사용 불가 시 절전**을 켜 두면 첫 입력을 준비하거나 HTP 결과가 늦은 동안 GSR 1으로 표시합니다. 재시도 중에도 무거운 Lite GPU 연산을 줄입니다. 540p 입력과 절전 옵션을 끈 경우에는 기존 처리를 유지합니다.
+- **NPU 1.5×**는 공유 버퍼 입력이 연속해서 늦게 준비될 때만 초반 확인 간격을 더 늘립니다. 완료 예상 시점에는 기존 간격으로 돌아갑니다. 순간적인 GSR 1 전환은 HUD에서 계속 확인할 수 있습니다.
+- **전력 로그**에 Kishi V3 Pro의 USB 감지 여부와 진동 응답 횟수를 추가했습니다. 전력은 기기 전체 추정치입니다. 패드 연결과 밝기, 드라이버, 게임 장면을 맞추고 비교하세요. [측정 방법과 로그 읽기](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.62/docs/FSR41-LITE.md)
+- 게임 음량 증폭은 0.61의 +18 dB 상한과 기존 선택을 유지합니다. 전력 변화와 HTP 복귀율은 실기 확인이 필요합니다.
 
 ### 0.57에서 추가한 기능
 
@@ -54,7 +54,7 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
 게임 세션 유지는 절전 중 앱이 종료될 가능성을 줄입니다. 앱 강제 종료나 메모리 회수 후에는 플레이 위치를 복원할 수 없으니 장시간 자리를 비울 때는 게임 내 저장을 권장합니다.
 
-[원본 앱과의 차이, 재개 화면과 실기 테스트 방법](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/docs/ANDROID-PORT-CHANGES.md)
+[원본 앱과의 차이, 재개 화면과 실기 테스트 방법](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.62/docs/ANDROID-PORT-CHANGES.md)
 
 ### FSR 4.1 Lite 설정
 
@@ -65,7 +65,7 @@ Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 ## 프레임 생성 및 화면 설정
 
 - **홈 → 그래픽 → ZeroFG 1.3**을 선택하면 별도 DLL 없이 Vulkan으로 프레임을 생성합니다. 자동 렌더러가 Sync2로 실행되어야 합니다. **ZeroPacer**로 출력 간격을 조절할 수 있습니다. 처음에는 게임 60 FPS와 2배를 권장합니다. 실제 출력은 원본 프레임 속도와 화면 주사율에 따라 달라집니다.
-- **홈 → 화면 → FSR 4.1 Lite**는 Android 13 이상 Snapdragon 8 Elite(SM8750)용 실험 기능입니다. [QNN 설치 및 설정 방법](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/docs/FSR41-LITE.md)을 확인하세요. ZeroFG 또는 LSFG 2배와 함께 사용할 수 있습니다. 3배와 4배에서는 Lite를 일시 중지합니다.
+- **홈 → 화면 → FSR 4.1 Lite**는 Android 13 이상 Snapdragon 8 Elite(SM8750)용 실험 기능입니다. [QNN 설치 및 설정 방법](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.62/docs/FSR41-LITE.md)을 확인하세요. ZeroFG 또는 LSFG 2배와 함께 사용할 수 있습니다. 3배와 4배에서는 Lite를 일시 중지합니다.
 - **설정 → 성능 HUD** 또는 게임 중 **빠른 메뉴 → 성능 HUD**에서 FPS, 그래프, CPU, GPU, RAM, 배터리 온도, 소비 전력을 개별로 선택할 수 있습니다. 간단히 보려면 **FPS와 BAT TEMP**만 남기세요.
 - 세이브 목록에서 슬롯을 식별하면 내부에 기록된 시각을 현지 시간으로 초까지 표시합니다. 구분할 수 없는 항목은 기존 표시를 유지합니다. 새 ZIP 백업은 파일 수정 시각도 보존합니다.
 
@@ -200,6 +200,6 @@ Android 입력과 USB 직접 입력은 서로 다른 설정을 사용합니다. 
 
 ## 프로젝트 정보
 
-[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.61/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
+[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.62/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
 
 이 프로젝트는 Sony Interactive Entertainment 및 Santa Monica Studio와 관계없는 비공식 포트입니다. 각 외부 구성 요소에는 해당 라이선스가 적용됩니다.

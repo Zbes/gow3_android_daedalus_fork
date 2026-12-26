@@ -1,10 +1,10 @@
 # Mali·Immortalis 첫 실행 가이드
 
-[한국어 안내](../README.md) · [English](#english) · [0.61 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.61)
+[한국어 안내](../README.md) · [English](#english) · [0.62 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.62)
 
 **처음에는 설정 → Vulkan 드라이버 → 자동으로 시작하세요.** 자동 옆에 `PanVK 3.2 (Mali)`가 보이면 이 앱이 Mali 전용 실행 환경을 선택한 것입니다. 시스템 드라이버가 보이면 아래 조건부터 확인하세요.
 
-> 이 안내는 0.61의 기기 판별 코드와 Mali 실행 설정을 기준으로 작성했습니다. 이 포크의 실기 플레이는 Lenovo Legion Y700 4세대에서만 진행했고 엔딩까지 검증하지 않았습니다. Mali 실기 성능과 게임 진행 여부는 아직 확인하지 못했습니다.
+> 이 안내는 0.62의 기기 판별 코드와 Mali 실행 설정을 기준으로 작성했습니다. 이 포크의 실기 플레이는 Lenovo Legion Y700 4세대에서만 진행했고 엔딩까지 검증하지 않았습니다. Mali 실기 성능과 게임 진행 여부는 아직 확인하지 못했습니다.
 
 ## 1. 전용 실행 환경이 선택되는 조건
 
