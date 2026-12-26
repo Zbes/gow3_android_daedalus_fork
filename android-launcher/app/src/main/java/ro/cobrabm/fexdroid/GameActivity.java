@@ -683,11 +683,12 @@ public final class GameActivity extends Activity {
         if ("1".equals(setting("cheat_item"))) cheats.add("infinite items");
         setDetail(cheatsItem,cheats.isEmpty() ? "Off" : String.join(" · ",cheats));
          */
-        // Do not expose any hidden upscaler choice in the in-game drawer.
         String displayResolution=setting("render_resolution");
         if (displayResolution==null || displayResolution.isEmpty()) displayResolution="720p";
         String limit=FpsSelection.selected(setting("fps_limit"),setting("engine_fps"));
-        setDetail(graphicsItem,displayResolution+" · "+limit+" FPS");
+        String scalerSummary = perfHud == null ? "" : perfHud.drawerScaler();
+        setDetail(graphicsItem,displayResolution+" · "+limit+" FPS"+
+                (scalerSummary.isEmpty() ? "" : " · "+scalerSummary));
         setDetail(controllerItem,controllerEnabled() ? "On" : "Off");
         setDetail(controllerStyleItem,ControllerStyle.CLASSIC.equals(ControllerStyle.read(this))?"Classic":"Actions");
         if (bionicRuntime()) {
@@ -1688,6 +1689,9 @@ public final class GameActivity extends Activity {
                             getSharedPreferences("gow3",MODE_PRIVATE).edit().putString("effects40_last",effectPlan).apply();
                             effectPlan=null;
                         }
+                        if (game==launched && (line.startsWith("PORT_SCALER ") || line.startsWith("PORT_SR ") ||
+                                line.startsWith("PORT_QNN public_cdsprpc=") || line.startsWith("PORT_LITE_FALLBACK ")))
+                            gpuTime.scalerLine(line);
                         if (game==launched && line.startsWith("PORT_VIDEO ")) gpuTime.videoLine(line);
                         if (game==launched && line.startsWith("PORT_LITE ")) {
                             gpuTime.liteLine(line,android.os.SystemClock.elapsedRealtime());

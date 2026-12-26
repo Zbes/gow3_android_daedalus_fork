@@ -9,6 +9,11 @@ import java.util.Locale;
 final class UiText {
     private static final Map<String,String> KO = new LinkedHashMap<>();
     static {
+        KO.put("Requested", "선택됨");
+        KO.put("FastRPC unavailable", "FastRPC 연결 불가");
+        KO.put("NPU setup failed", "NPU 초기화 실패");
+        KO.put("NPU processing failed", "NPU 처리 실패");
+        KO.put("NPU results late", "NPU 결과 지연");
         KO.put("Screen mode", "화면 모드");
         KO.put("Centered 16:9", "16:9 중앙 정렬");
         KO.put("Stretch to fill", "화면에 맞게 늘리기");

@@ -12,7 +12,7 @@ class Gow3IniTest {
     fun switchingFiltersReplacesEveryDuplicateAndSurvivesReload() {
         val file = File(tempDir(), "gow3.ini")
         file.writeText("# user\nport_scaler=sgsr1\nupscaler=gsr2\nport_scaler = fsr41\nupscaler=off\nkeep=1\n")
-        for ((scaler, up) in listOf("sgsr1" to "off", "off" to "gsr2", "off" to "off", "fsr41" to "off")) {
+        for ((scaler, up) in listOf("sgsr1" to "off", "off" to "gsr2", "off" to "off", "fsr41" to "off", "npu15" to "off")) {
             val next = mapOf("port_scaler" to scaler, "upscaler" to up, "port_lite_fallback" to "sgsr1")
             assertTrue(Gow3Ini.write(file, next))
             val saved = Gow3Ini.read(file)

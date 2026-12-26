@@ -374,7 +374,20 @@ if [ -n "${GOW3_PORT_LITE_DIR:-}" ]; then
         *":$lite_root/lib:"*) ;;
         *) export LD_LIBRARY_PATH="$lite_root/lib:$LD_LIBRARY_PATH" ;;
     esac
-    echo "PORT_QNN scope=game"
+    # The standalone executable resolves the V79 stub outside the Java
+    # classloader. Keep platform libc++ and liblog ahead of vendor copies.
+    # Only this child changes its search path, after the last Python exec.
+    rpc_order=unavailable
+    if [ -r /vendor/lib64/libcdsprpc.so ]; then
+        candidate="$LD_LIBRARY_PATH:/system/lib64:/system_ext/lib64:/vendor/lib64"
+        if LD_LIBRARY_PATH="$candidate" /system/bin/sh -c ":"; then
+            export LD_LIBRARY_PATH="$candidate"
+            rpc_order=system_first
+        else
+            rpc_order=probe_failed
+        fi
+    fi
+    echo "PORT_QNN scope=game rpc_order=$rpc_order"
 fi
 echo "PORT_GAME_PID $$ $0"
 exec "$@"

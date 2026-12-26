@@ -172,7 +172,7 @@ private fun LiteImporter(onReady: () -> Unit) {
             PopupAction(stringResource(R.string.lite_import), modifier = Modifier.fillMaxWidth()) { picker.launch(arrayOf("*/*")) }
             Text(stringResource(R.string.lite_sources), color = LauncherColors.accent, fontSize = 13.sp,
                 modifier = Modifier.consoleClick {
-                    runCatching { link.openUri("https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.58/docs/FSR41-LITE.md") }
+                    runCatching { link.openUri("https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.59/docs/FSR41-LITE.md") }
                         .onFailure { message = R.string.lite_bad }
                 }.padding(vertical = 6.dp))
         }

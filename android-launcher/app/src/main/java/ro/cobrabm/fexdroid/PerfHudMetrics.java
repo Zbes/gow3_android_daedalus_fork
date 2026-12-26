@@ -111,6 +111,38 @@ final class PerfHudMetrics {
         volatile String video="";
         private volatile String lite="";
         private volatile long liteAt;
+        // Session state is owned by the game's log reader. Only PORT_VIDEO can
+        // assert the displayed scaler. Diagnoses explain a confirmed GSR pass.
+        private boolean rpcMissing;
+        private volatile String fallbackNote = "";
+        private volatile boolean spatialRequested;
+
+        void scalerLine(String line) {
+            if (line.startsWith("PORT_SCALER requested=")) {
+                spatialRequested = line.startsWith("PORT_SCALER requested=npu15 ");
+                fallbackNote = "";
+                rpcMissing = false;
+            } else if (spatialRequested) {
+                if (line.startsWith("PORT_QNN public_cdsprpc=")) {
+                    rpcMissing = line.startsWith("PORT_QNN public_cdsprpc=unavailable");
+                } else if (line.startsWith("PORT_SR failed ")) {
+                    fallbackNote = rpcMissing ? "FastRPC unavailable" : "NPU setup failed";
+                } else if (line.startsWith("PORT_LITE_FALLBACK sgsr1 ")) {
+                    fallbackNote = line.contains("no_timely_htp_results") ?
+                        "NPU results late" : "NPU processing failed";
+                }
+            }
+        }
+
+        String drawerScaler() {
+            if (!spatialRequested) return "";
+            String actual = video;
+            if (actual.endsWith("NPU 1.5×")) return "NPU 1.5×";
+            if (!actual.endsWith("SGSR1")) return "NPU 1.5× · Requested";
+            String note = fallbackNote;
+            return "NPU 1.5× → GSR 1" + (note.isEmpty() ? "" : " · " + note);
+        }
+
         // Only display HTP after the renderer consumes a result. A requested mode,
         // compiled graph or a prior successful frame is insufficient.
         void liteLine(String line,long now) {
@@ -127,7 +159,11 @@ final class PerfHudMetrics {
                                 status=String.format(java.util.Locale.ROOT,"Lite GPU %.1f ms",us/1000.0);
                         } catch (NumberFormatException ignored) {}
                         break;
-                    case "error": case "off": status="Lite off"; break;
+                    case "error":
+                        if (spatialRequested && fallbackNote.isEmpty()) fallbackNote = "NPU setup failed";
+                        status="Lite off";
+                        break;
+                    case "off": status="Lite off"; break;
                     case "spatial":
                         try {
                             long us=Long.parseLong(words[2]),used=Long.parseLong(words[4]);
@@ -167,7 +203,13 @@ final class PerfHudMetrics {
         String rateLabel(String fps, long now, boolean compact) {
             String detail=videoText(now).trim();
             if (detail.isEmpty()) return fps;
-            if (!compact) return fps+" · "+detail;
+            if (!compact) {
+                String note = fallbackNote;
+                if (spatialRequested && detail.endsWith("SGSR1") && !note.isEmpty()) {
+                    detail += "FastRPC unavailable".equals(note) ? " · RPC!" : " · NPU!";
+                }
+                return fps+" · "+detail;
+            }
             if (detail.endsWith("SGSR1")) return fps+" G1";
             if (detail.endsWith("FSR1")) return fps+" F1";
             if (detail.endsWith("GSR2")) return fps+" G2";
@@ -189,6 +231,7 @@ final class PerfHudMetrics {
                 return;
             }
             if ("npu15".equals(m.group(5))) {
+                fallbackNote = "";
                 video=source+"→"+m.group(4)+"p NPU 1.5×";
                 return;
             }

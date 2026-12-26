@@ -458,14 +458,14 @@
     <string name="lite_unavailable">FSR 4.1 Lite 사용 불가 · 감지된 칩셋 %1$s\nAndroid 13 이상, Snapdragon 8 Elite(SM8750), Adreno 런타임 및 Lite 지원 빌드가 필요합니다.</string>
     <string name="npu_setup">NPU 1.5× 및 FSR 4.1 Lite 준비</string>
     <string name="npu_spatial_name">NPU 1.5× · 720p → 1080p (실험)</string>
-    <string name="npu_spatial_hint">선택하면 내부 해상도가 720p로 바뀝니다. 자동 렌더러에서 프레임 생성 끄기 또는 2배로 설정하고 적용 후 재시작하세요. N15는 NPU 결과 사용, G1은 GSR 1입니다. 다른 해상도를 고르면 GSR 1으로 전환됩니다.</string>
+    <string name="npu_spatial_hint">선택하면 720p로 바뀝니다. 렌더러 자동, 프레임 생성 끄기 또는 2배로 적용 후 재시작하세요. 다른 해상도를 고르면 GSR 1로 전환됩니다. HUD의 NPU 1.5×(N15)는 NPU 결과 사용, SGSR1(G1)은 GSR 1 처리입니다. RPC!는 FastRPC 연결 실패입니다.</string>
     <string name="lite_v79_name">FSR 4.1 Lite · NPU 우선</string>
     <string name="lite_v79_hint">자동 렌더러, 540p·720p·900p, 프레임 생성 끄기 또는 2배에서 지원합니다. 적용 후 게임을 재시작하세요. HUD에 F4H가 표시되면 NPU 결과를 사용 중입니다.</string>
     <string name="lite_power_save">NPU 사용 불가 시 절전</string>
     <string name="lite_power_spatial">Snapdragon GSR 1(G1)으로 전환합니다.</string>
     <string name="lite_power_gpu">GPU에서 Lite(F4G)를 계속 처리해 전력 소모가 늘 수 있습니다.</string>
     <string name="video_saved_filter">%1$s 저장됨 · 다음 게임 실행 시 적용</string>
-    <string name="lite_v79_conflict">Lite는 프레임 생성 2배와 함께 사용할 수 있습니다. 3배 또는 4배에서는 Lite가 중지됩니다. 3배나 4배로 시작한 경우 Lite를 사용하려면 2배 또는 끄기로 설정하고 재시작하세요.</string>
+    <string name="lite_v79_conflict">NPU 1.5×와 FSR 4.1 Lite는 프레임 생성 3배와 4배에서 중지됩니다. 프레임 생성을 끄거나 2배로 바꾼 뒤 게임을 다시 시작하세요.</string>
     <string name="zero_hint">ZeroFG는 Sync2 렌더러에서 Vulkan으로 작동합니다. 별도의 DLL은 필요 없습니다.</string>
     <string name="zero_pacer">ZeroPacer · 프레임 간격 보정</string>
     <string name="zero_unavailable">ZeroFG 꺼짐 · Sync2 필요</string>

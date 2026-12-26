@@ -263,6 +263,11 @@ final class PerfHudOverlay extends View {
     private String gpuSource="none";
     private volatile PerfHudMetrics.GpuTime gpuTime;
 
+    String drawerScaler() {
+        PerfHudMetrics.GpuTime timing = gpuTime;
+        return timing == null ? "" : timing.drawerScaler();
+    }
+
     synchronized void setGameTiming(PerfHudMetrics.GpuTime timing) {
         gpuTime = timing;
     }

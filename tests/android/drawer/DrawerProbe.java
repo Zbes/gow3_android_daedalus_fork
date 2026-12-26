@@ -12,6 +12,9 @@ import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import java.util.Arrays;
 
 /** Only the disposable fixture APK contains this entry point. */
 public final class DrawerProbe extends Activity {
@@ -22,6 +25,7 @@ public final class DrawerProbe extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        checkScalers();
         FrameLayout root = new FrameLayout(this);
         setContentView(root);
         root.post(() -> {
@@ -50,6 +54,60 @@ public final class DrawerProbe extends Activity {
 
     private static void require(boolean ok, String reason) {
         if (!ok) throw new AssertionError(reason);
+    }
+
+    private RadioGroup radios(String[] keys, String selected) {
+        RadioGroup group = new RadioGroup(this);
+        for (String key : keys) {
+            RadioButton item = new RadioButton(this);
+            item.setId(View.generateViewId());
+            item.setText(key);
+            group.addView(item);
+            if (selected.equals(key)) group.check(item.getId());
+        }
+        return group;
+    }
+
+    private void checkScalers() {
+        require(!Arrays.asList(DrawerScaler.options(false, true)).contains("npu15"), "legacy renderer");
+        require(!Arrays.asList(DrawerScaler.options(true, false)).contains("npu15"), "unsupported device");
+        String[] keys = DrawerScaler.options(true, true);
+        int npu = Arrays.asList(keys).indexOf("npu15");
+        int lite = Arrays.asList(keys).indexOf("fsr41");
+        int gsr = Arrays.asList(keys).indexOf("sgsr1");
+        require(npu >= 0 && lite >= 0 && gsr >= 0, "scaler choices");
+        for (String[] sizes : new String[][]{{"540p","720p","900p","native"},
+                {"240p","360p","424p","480p","540p","720p","900p","native","1440p","1800p","4K","8K"}}) {
+            RadioGroup renderer = radios(new String[]{"auto","classic"}, "classic");
+            RadioGroup resolution = radios(sizes, "720p");
+            RadioGroup scaler = radios(keys, "npu15");
+            int hd = Arrays.asList(sizes).indexOf("720p");
+            int other = Arrays.asList(sizes).indexOf("900p");
+            int[] hints = {0};
+            DrawerScaler.bind(scaler, keys, renderer, resolution, sizes, true, 2, () -> hints[0]++);
+            require(scaler.getCheckedRadioButtonId() == scaler.getChildAt(npu).getId(), "saved NPU selection");
+            require(renderer.getCheckedRadioButtonId() == renderer.getChildAt(1).getId(), "bind changed renderer");
+            scaler.getChildAt(npu).performClick();
+            require(renderer.getCheckedRadioButtonId() == renderer.getChildAt(0).getId(), "reselect Auto");
+            resolution.getChildAt(other).performClick();
+            require(scaler.getCheckedRadioButtonId() == scaler.getChildAt(gsr).getId(), "900p should select GSR 1");
+            renderer.getChildAt(1).performClick();
+            scaler.getChildAt(npu).performClick();
+            require(renderer.getCheckedRadioButtonId() == renderer.getChildAt(0).getId(), "Auto");
+            require(resolution.getCheckedRadioButtonId() == resolution.getChildAt(hd).getId(), "NPU needs 720p");
+            require(hints[0] >= 3, "filter hints");
+            scaler.getChildAt(lite).performClick();
+            resolution.getChildAt(other).performClick();
+            require(scaler.getCheckedRadioButtonId() == scaler.getChildAt(lite).getId(), "Lite supports 900p");
+            for (int multiplier : new int[]{-1, 0, 2, 3, 4}) {
+                RadioGroup saved = radios(keys, "npu15");
+                boolean ready = multiplier >= 0;
+                DrawerScaler.bind(saved, keys, renderer, resolution, sizes, ready, Math.max(0, multiplier), () -> {});
+                require(saved.getChildAt(npu).isEnabled() == (ready && multiplier <= 2), "QNN / FG gate");
+                require(saved.getCheckedRadioButtonId() == saved.getChildAt(npu).getId(), "lost saved preference");
+            }
+        }
+        Log.i(TAG, "PASS: NPU drawer selection, Auto, 720p, GSR 1 switch, Lite and QNN / FG availability");
     }
 
     private void send(int action, int index, int shift, int movement, long down) {

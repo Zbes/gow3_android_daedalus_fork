@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.graphics.Typeface;
 import com.gow3.android.R;
+import com.gow3.android.data.FrameGenStorage;
 import android.view.View;
 import android.widget.CompoundButton;
 import android.widget.LinearLayout;
@@ -254,17 +255,42 @@ final class SettingsDialog {
             indexOf(anisotropyValues,get("anisotropy","0"),0));
         heading(box,"Image");
         heading(box,activity.getString(R.string.port_scaling_title));
-        final boolean lite=renderer!=null && GpuDriverManager.hasLitePack(activity);
-        final String[] filters=lite ? new String[]{"off","fsr1","sgsr1","fsr41","gsr2"} : renderer!=null ? new String[]{"off","fsr1","sgsr1","gsr2"} : new String[]{"off","gsr2"};
+        final boolean qnn=renderer!=null && GpuDriverManager.supportsLiteImport(activity);
+        final String[] filters=DrawerScaler.options(renderer!=null,qnn);
         String filter="gsr2".equals(get("upscaler","off")) ? "gsr2" : get("port_scaler","off");
-        String off=activity.getString(R.string.popup_gsr2_off), spatial=activity.getString(R.string.popup_gsr2_on);
-        final RadioGroup scaler=choices(box,lite ?
-            new String[]{off,"FSR 1 · EASU","Snapdragon GSR 1",activity.getString(R.string.lite_v79_name),spatial} : renderer!=null ?
-            new String[]{off,"FSR 1 · EASU","Snapdragon GSR 1",spatial} : new String[]{off,spatial},
-            indexOf(filters,filter,0));
+        String[] filterNames=new String[filters.length];
+        for (int i=0;i<filters.length;i++) {
+            switch (filters[i]) {
+                case "off": filterNames[i]=activity.getString(R.string.popup_gsr2_off); break;
+                case "fsr1": filterNames[i]="FSR 1 · EASU"; break;
+                case "sgsr1": filterNames[i]="Snapdragon GSR 1"; break;
+                case "npu15": filterNames[i]=activity.getString(R.string.npu_spatial_name); break;
+                case "fsr41": filterNames[i]=activity.getString(R.string.lite_v79_name); break;
+                case "gsr2": filterNames[i]=activity.getString(R.string.popup_gsr2_on); break;
+                default: throw new IllegalStateException(filters[i]);
+            }
+        }
+        final RadioGroup scaler=choices(box,filterNames,indexOf(filters,filter,0));
         TextView scalingHint=new TextView(activity);
-        scalingHint.setText(activity.getString(renderer!=null ? R.string.port_scaling_hint : R.string.popup_gsr2_spatial_notice));
-        if (lite) scalingHint.append("\n"+activity.getString(R.string.lite_v79_hint));
+        if (qnn) {
+            boolean ready=GpuDriverManager.hasLitePack(activity);
+            int multiplier=new FrameGenStorage(activity).enabledMultiplier();
+            DrawerScaler.bind(scaler,filters,renderer,resolutions,sizes,ready,multiplier,() -> {
+                String selected=filters[Math.max(0,checkedIndex(scaler))];
+                if (!ready) {
+                    scalingHint.setText(activity.getString(R.string.nav_home)+" → "+
+                        activity.getString(R.string.popup_video_title)+" → "+activity.getString(R.string.lite_download));
+                } else if (multiplier>2) {
+                    scalingHint.setText(R.string.lite_v79_conflict);
+                } else if ("npu15".equals(selected)) {
+                    scalingHint.setText(R.string.npu_spatial_hint);
+                } else {
+                    scalingHint.setText("fsr41".equals(selected) ? R.string.lite_v79_hint : R.string.port_scaling_hint);
+                }
+            });
+        } else {
+            scalingHint.setText(renderer!=null ? R.string.port_scaling_hint : R.string.popup_gsr2_spatial_notice);
+        }
         scalingHint.setTextSize(13); scalingHint.setAlpha(0.7f); box.addView(scalingHint);
         final Switch sharpen=toggle(box,"Sharpening","1".equals(get("sharpen","0")));
         final TextView sharpLabel=new TextView(activity); sharpLabel.setTextSize(14); box.addView(sharpLabel);

@@ -30,6 +30,25 @@ final class UsbAndHudTest {
         assert PerfHudMetrics.EngineTime.read(new java.io.BufferedReader(
             new java.io.StringReader("pos: 0\nkgsl-memory: 1024\n")))==null;
         var timing = new PerfHudMetrics.GpuTime();
+        PerfHudMetrics.GpuTime npu = new PerfHudMetrics.GpuTime();
+        npu.scalerLine("PORT_SCALER requested=npu15 gsr2=0");
+        npu.videoLine("PORT_VIDEO 1280x720 1920x1080 sgsr1");
+        npu.scalerLine("PORT_QNN public_cdsprpc=unavailable");
+        assert npu.rateLabel("30",100,false).endsWith("SGSR1");
+        npu.scalerLine("PORT_SR failed qnn_dev_0x36b1");
+        npu.liteLine("PORT_LITE error 0 0 0 0 qnn_dev_0x36b1",100);
+        assert npu.drawerScaler().equals("NPU 1.5× → GSR 1 · FastRPC unavailable");
+        assert npu.rateLabel("30",101,false).endsWith("SGSR1 · RPC!");
+        assert npu.rateLabel("30",101,true).equals("30 G1");
+        npu.videoLine("PORT_VIDEO 1280x720 1920x1080 npu15");
+        assert npu.rateLabel("30",102,true).equals("30 N15");
+        assert npu.drawerScaler().equals("NPU 1.5×");
+        npu.videoLine("PORT_VIDEO 1280x720 1920x1080 sgsr1");
+        npu.scalerLine("PORT_LITE_FALLBACK sgsr1 no_timely_htp_results");
+        assert npu.drawerScaler().endsWith("NPU results late");
+        npu.scalerLine("PORT_SCALER requested=sgsr1 gsr2=0");
+        assert npu.drawerScaler().isEmpty() && npu.rateLabel("30",104,false).endsWith("SGSR1");
+        System.out.println("PASS: 0.58 FastRPC failure, delayed HTP, recovery and explicit GSR 1");
         timing.videoLine("PORT_VIDEO 1280x720 1920x1080 sgsr1");
         timing.liteLine("PORT_LITE spatial 2561 0 4 6 polyphase_3_2",300);
         assert timing.rateLabel("60",301,true).equals("60 G1");

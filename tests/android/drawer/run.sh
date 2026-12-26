@@ -26,7 +26,7 @@ cleanup() {
 trap cleanup EXIT
 mkdir "$work/classes" "$work/dex"
 javac --release 11 -encoding UTF-8 -classpath "$jar" -d "$work/classes" \
-    "$source_dir/GameKeepAlive.java" "$source_dir/DrawerScrollView.java" "$d/DrawerProbe.java" "$source_dir/GameSuspension.java" "$source_dir/GameResumePrompt.java" "$d/PauseProbe.java"
+    "$source_dir/GameKeepAlive.java" "$source_dir/DrawerScrollView.java" "$source_dir/DrawerScaler.java" "$d/DrawerProbe.java" "$source_dir/GameSuspension.java" "$source_dir/GameResumePrompt.java" "$d/PauseProbe.java"
 "$bt/d8" --min-api 30 --lib "$jar" --output "$work/dex" "$work/classes"/ro/cobrabm/fexdroid/*.class
 "$bt/aapt2" link -I "$jar" --manifest "$d/AndroidManifest.xml" -o "$work/unsigned.apk"
 zip -qj "$work/unsigned.apk" "$work/dex/classes.dex"
@@ -58,6 +58,7 @@ expect() {
     echo "Missing fixture result: $1" >&2
     exit 1
 }
+expect 'NPU drawer selection'
 expect 'Android drawer'
 pause="$app/ro.cobrabm.fexdroid.PauseProbe"
 "$adb" -e shell am start -W --activity-single-top -n "$pause"

@@ -498,14 +498,14 @@
     <string name="lite_unavailable">FSR 4.1 Lite unavailable · Detected chip %1$s\nRequires Android 13 or newer, Snapdragon 8 Elite (SM8750), the Adreno runtime and a Lite-enabled build.</string>
     <string name="npu_setup">Set up NPU 1.5× and FSR 4.1 Lite</string>
     <string name="npu_spatial_name">NPU 1.5× · 720p → 1080p (experimental)</string>
-    <string name="npu_spatial_hint">Selects 720p. Use Auto and frame generation off or 2×. Apply and restart. N15 means an NPU result was used. G1 means GSR 1. Other resolutions switch to GSR 1.</string>
+    <string name="npu_spatial_hint">Selects 720p. Use Auto and frame generation off or 2×. Apply and restart. Other resolutions select GSR 1. The HUD shows NPU 1.5× (N15) for an NPU result or SGSR1 (G1) for GSR 1. RPC! means FastRPC is unavailable.</string>
     <string name="lite_v79_name">FSR 4.1 Lite · NPU first</string>
     <string name="lite_v79_hint">Use Auto, 540p, 720p or 900p with frame generation off or at 2×. Apply and restart. F4H means the frame used an NPU result.</string>
     <string name="lite_power_save">Save power if NPU is unavailable</string>
     <string name="lite_power_spatial">Switch to Snapdragon GSR 1 (G1).</string>
     <string name="lite_power_gpu">Keep Lite on the GPU (F4G). This can increase power use.</string>
     <string name="video_saved_filter">Saved %1$s · Takes effect at next launch</string>
-    <string name="lite_v79_conflict">Lite works with 2× frame generation. At 3× or 4×, Lite is paused. If you started at 3× or 4×, restart at 2× or Off to load Lite.</string>
+    <string name="lite_v79_conflict">NPU 1.5× and FSR 4.1 Lite pause at 3× or 4× frame generation. Restart the game with frame generation off or at 2×.</string>
     <string name="zero_hint">ZeroFG uses Vulkan on the Sync2 renderer. No DLL is needed.</string>
     <string name="zero_pacer">ZeroPacer · Frame pacing</string>
     <string name="zero_unavailable">ZeroFG off · Sync2 required</string>
