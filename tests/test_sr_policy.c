@@ -37,6 +37,23 @@ int main(void) {
     port_sr_clear_pressure(&p);
     assert(!port_sr_mid(&p, 5170000, 1));
     assert(port_sr_mid(&p, 5180000, 1));
+    PortSrVote vote = {0};
+    assert(!port_sr_vote_due(vote, 1, 0));
+    assert(port_sr_vote_due(vote, 1, 1));
+    vote = port_sr_voted(vote, 1, 1, 1);
+    assert(!port_sr_vote_due(vote, 2, 1));
+    assert(port_sr_vote_due(vote, 750001, 0));
+    vote = port_sr_voted(vote, 750001, 0, 0);
+    assert(!vote.restore_at && !vote.mid);
+    vote = port_sr_voted(vote, 5000000, 1, 0);
+    vote = port_sr_voted(vote, 5750000, 0, 1);
+    assert(!port_sr_vote_due(vote, 6749999, 0));
+    assert(port_sr_vote_due(vote, 6750000, 0));
+    vote = port_sr_voted(vote, 6750000, 0, 1);
+    assert(!port_sr_vote_due(vote, 7750000-1, 0));
+    assert(port_sr_vote_due(vote, 7750000, 0));
+    vote = port_sr_voted(vote, 7750000, 0, 0);
+    assert(!port_sr_vote_due(vote, 10000000, 0));
     puts("PASS: spatial NPU deadline, ownership, retry, wrap, reset and bounded power windows");
     return 0;
 }

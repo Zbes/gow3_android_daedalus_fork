@@ -4,6 +4,23 @@
 
 ## 한국어
 
+### 0.60 · NPU가 가끔 GSR 1로 바뀔 때
+
+`PORT_SR decode=fragment`는 1080p 중간 이미지를 생략하는 경로입니다. `compute`는 기존 2단계 경로입니다. 두 경로 모두 NPU 결과를 사용할 수 있습니다. HUD에서 실제로 사용한 필터를 확인하세요.
+
+플레이 중 약 5초마다 기록되는 `PORT_SR_TIMING`을 같은 장면과 같은 밝기, 프레임 제한, 프레임 생성 설정에서 비교하세요. 구간이 끝나기 전의 프레임은 다음 기록에 포함될 수 있습니다.
+
+| 항목 | 의미 |
+| --- | --- |
+| `immediate` · `recovered` | 첫 확인 또는 두 번째 확인 때 유효한 직전 결과를 얻은 횟수 |
+| `prime` · `reset` | 짝이 될 결과가 없는 프레임과 이력 초기화 횟수. 두 값은 겹칠 수 있습니다. |
+| `gpu_pending` | 두 번째 확인까지 작업 스레드가 QNN 호출에 진입하지 못한 횟수. GPU 준비와 작업 대기 시간이 포함됩니다. |
+| `htp_pending` · `busy` | QNN 호출에 진입했으나 결과를 받지 못한 횟수와 다음 쓰기 버퍼가 사용 중이던 횟수 |
+| `release_us` · `htp_us` · `polls` | 작업 전달부터 GPU 준비를 확인하기까지의 평균 시간, QNN 실행 평균 시간(μs), 작업당 평균 준비 확인 횟수 |
+| `mid` · `power_errors` | 추가 성능 요청이 수락된 횟수와 이 경로의 전력 설정 오류 수 |
+
+공유 버퍼에서 QNN 진입 후 지연이 150ms 안에 두 번 생기면 750ms 동안 중간 성능 단계를 요청할 수 있습니다. 이 추가 요청은 최소 5초 간격이며 기존 자동 성능 조절은 유지됩니다. 원래 단계로 복귀 요청이 실패하면 작업이 진행되는 동안 1초 이상 간격을 두고 재시도합니다. 초기 준비와 이력 초기화는 120회 연속 지연에 포함하지 않습니다. 오래된 결과를 다시 표시하거나 NPU를 기다리며 렌더링을 멈추지 않습니다.
+
 ### 0.59 · NPU 대신 SGSR1이 표시될 때
 
 NPU 1.5×는 런처의 **홈 → 화면** 또는 게임 중 **사이드메뉴 → 그래픽 설정**에서 선택합니다. 저장 후 설정을 적용하고 게임을 다시 시작하세요. 먼저 프레임 생성을 끄고 시험하세요. NPU를 선택하면 720p로 맞춰지며, 다른 해상도를 선택하면 GSR 1로 전환됩니다.
@@ -88,6 +105,12 @@ NPU 1.5×는 런처의 **홈 → 화면** 또는 게임 중 **사이드메뉴 �
 
 ## English
 
+### 0.60 · Intermittent GSR 1 frames
+
+`PORT_SR decode=fragment` reads the NPU buffer in the final draw. `compute` uses the original two passes. Both paths can show NPU frames. In `PORT_SR_TIMING`, `immediate` and `recovered` count paired results ready at the first and second checks. `prime` and `reset` may overlap. `gpu_pending` includes queue delays before the worker enters QNN. `htp_pending` means the worker entered QNN but had yet to publish the result. `busy` means a write slot was still in use. `release_us` includes scheduling, and `htp_us` reports average inference time. `polls` is the average number of readiness checks per job.
+
+Two pending QNN results within 150 ms on the shared path can request a 750 ms mid-level performance window, at most once every five seconds. `mid` counts successful requests and `power_errors` counts failed power requests in this path. If a return to the original profile fails, the worker retries at most once per second during processing. Normal load-based adjustments remain active. Priming clears the miss streak. Use the same scene, brightness, frame cap and frame generation settings for comparisons.
+
 ### 0.59 · When the HUD says SGSR1
 
 Select NPU 1.5× from **Home → Video** or **In-game menu → Graphics settings**, apply and restart with frame generation off. This selects Auto and 720p. Changing to another resolution switches to GSR 1.
@@ -122,7 +145,7 @@ After a stall, use **Settings → Export logs**. In `presentation-events.log`, c
 
 ### Build and provenance
 
-- The [build workflow](https://github.com/Zbes/gow3_android_daedalus_fork/blob/b4a2003610357675e8e2537c8b3c64fad5b1b94f/.github/workflows/lsfg4-arm64.yml) documents the complete commands. The release includes the adapter, 12 shaders, weights, two graph packs, the verified 720p layout changes and the [required notices and sources](FSR41-CREDITS.md). QNN remains external. The pinned Asterwake release is only a build input.
+- The [build workflow](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.60/.github/workflows/lsfg4-arm64.yml) documents the complete commands. The release includes the adapter, 12 shaders, weights, two graph packs, the verified 720p layout changes and the [required notices and sources](FSR41-CREDITS.md). QNN remains external. The pinned Asterwake release is only a build input.
 - Set `GOW3_BUILD_LITE=1` for both the renderer and packaging stages. Set `GOW3_LITE_SOURCE` to the pinned Asterwake checkout. [prepare_lite_sources.py](../tools/android/bionic/prepare_lite_sources.py) reads Git objects at `d9d6cf756fc3d62716ab88863042a1b804214421` and removes the bounded 12 ms result wait while retaining slot validation. See the [GPL source and license](https://github.com/Link-248/asterwake/tree/d9d6cf756fc3d62716ab88863042a1b804214421/dm/gfx/vk_android/fsr4npu).
 - [stage_lite.py](../tools/android/bionic/stage_lite.py) verifies the model archive and Qualcomm QNN 2.52.0 AAR before selecting the allowed files. The pinned generator creates the matching 720p shaders and graphs. Both tiers and the V79 stub and skeleton must pass verification. The project uses direct in-process QNN. It does not install a companion, provision DSP access or change device permissions.
 - Use only inputs you are permitted to use. Review the [upstream notices](https://github.com/Link-248/asterwake/blob/d9d6cf756fc3d62716ab88863042a1b804214421/android/NOTICE.md) and Qualcomm terms separately. Keep generated asset data, archives, device caches, game content and signing material out of Git.

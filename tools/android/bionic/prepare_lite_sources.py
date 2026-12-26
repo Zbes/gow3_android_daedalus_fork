@@ -206,7 +206,7 @@ def spatial_worker(unit):
 
     replace('#include "fsr4_slot.h"', '#include "fsr4_slot.h"\n#include "sr_policy.h"')
     replace("    F4Slot results[2];", "    F4Slot results[2];\n    PortSrTiming sr;")
-    replace("    int htp_is_idle = 0;", "    int htp_is_idle = 0;\n    int sr_mid = 0;")
+    replace("    int htp_is_idle = 0;", "    int htp_is_idle = 0;\n    PortSrVote sr_vote = {0};")
     replace("""        c->npu_q_head++;
         pthread_mutex_unlock(&c->npu_mu);
 
@@ -220,12 +220,13 @@ def spatial_worker(unit):
         if (c->sr.enabled) {
             // Set votes before the GPU release check, outside the mutex. The
             // existing gear controller can always choose a higher level.
-            int want_mid = !htp_is_idle && !htp_gear && sr_until > l4_us();
-            if (first_job || htp_is_idle || want_mid != sr_mid) {
+            const uint64_t now = l4_us();
+            int want_mid = !htp_is_idle && !htp_gear && sr_until > now;
+            if (first_job || htp_is_idle || port_sr_vote_due(sr_vote, now, want_mid)) {
                 const char *mode = l4_htp_gear_mode(want_mid ? 1 : htp_gear, c->power_mode);
                 sr_error = wl_fsr4_qnn_set_power_mode(c->npu_qnn, mode) != 0;
                 sr_boost = want_mid && !sr_error;
-                sr_mid = want_mid; // no retry loop if a device declines the vote
+                sr_vote = port_sr_voted(sr_vote, now, want_mid, sr_error);
                 first_job = htp_is_idle = 0;
             }
         } else if (first_job || htp_is_idle) {""")
@@ -253,8 +254,8 @@ def spatial_worker(unit):
                     pthread_mutex_unlock(&c->npu_mu);
                 }
                 // Closed-loop adaptive HTP gear shifting in Async mode""")
-    replace("                            htp_gear++;", "                            htp_gear++;\n                            sr_mid = 0;")
-    replace("                            htp_gear--;", "                            htp_gear--;\n                            sr_mid = 0;")
+    replace("                            htp_gear++;", "                            htp_gear++;\n                            sr_vote = (PortSrVote){0};")
+    replace("                            htp_gear--;", "                            htp_gear--;\n                            sr_vote = (PortSrVote){0};")
     replace("""        pthread_mutex_lock(&c->npu_mu);
         f4_finish(&c->results[slot], seq, success, elapsed);
         pthread_cond_broadcast""", """        if (success && c->sr.enabled) continue;

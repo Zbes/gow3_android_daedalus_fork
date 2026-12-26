@@ -26,6 +26,23 @@ static inline int port_sr_mid(PortSrPressure *p, uint64_t now, int in_qnn) {
     return 0;
 }
 
+// Owned by the spatial worker. Power requests are best effort. Do not retry
+// an unsupported boost on every frame, but retry a failed return to the
+// baseline at most once per second while there is work to process.
+typedef struct {
+    int mid;
+    uint64_t restore_at;
+} PortSrVote;
+
+static inline int port_sr_vote_due(PortSrVote v, uint64_t now, int mid) {
+    return v.mid != mid || (v.restore_at && now >= v.restore_at);
+}
+
+static inline PortSrVote port_sr_voted(PortSrVote v, uint64_t now, int mid, int error) {
+    const int restore = error && !mid && (v.mid || v.restore_at);
+    return (PortSrVote){mid, restore ? now + 1000000 : 0};
+}
+
 typedef enum {
     SR_PRIME, SR_IMMEDIATE, SR_RECHECK, SR_RECOVERED, SR_GPU_PENDING,
     SR_HTP_PENDING, SR_BUSY, SR_ERROR

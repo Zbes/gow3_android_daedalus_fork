@@ -4,7 +4,7 @@
 
 An unofficial Android port of **God of War III Remastered** with support for the Korean edition (`CUSA01741`). The app compiles the game code to ARM64 on your device and runs it with Bionic and Vulkan.
 
-**[Download the 0.59 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.59/gow3-android-port-0.59.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.59) · [0.59 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.59)
+**[Download the 0.60 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.60/gow3-android-port-0.60.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.60) · [0.60 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.60)
 
 Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
@@ -14,15 +14,15 @@ Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
 Provide your own game files. LSFG requires your own `Lossless.dll`. ZeroFG works without it.
 
-## New in 0.59
+## New in 0.60
 
-In 0.58, choose **About → Check for updates → Download and install**. Keep the existing app and QNN installation.
+In 0.59, choose **About → Check for updates → Download and install**. Keep the existing app and QNN installation.
 
-- **In-game menu → Graphics settings** now includes NPU 1.5×. Selecting it sets the renderer to Auto and resolution to 720p. Choosing another resolution switches to GSR 1. Applying other settings keeps the saved NPU selection.
-- **FastRPC loading.** A Y700 Gen 4 running 0.58 requested NPU 1.5× but could not load the Qualcomm communication library and switched to GSR 1. The game process now searches platform libraries before the vendor directory, after the final ARM64 cache check.
-- **Actual output.** The full HUD shows `NPU 1.5×` for an HTP result and `SGSR1` for GSR 1. The compact equivalents are `N15` and `G1`. A failed FastRPC connection adds `RPC!` to the full HUD. Check the graphics summary in the side menu for details.
+- The renderer checks the preceding NPU result again after recording the next input. A late frame uses GSR 1 without waiting for the NPU.
+- On supported drivers the final draw reads directly from the NPU buffer, skipping the write and read of a temporary 1080p image. The previous path remains available if the new pipeline cannot be created.
+- A fresh start or resume clears the consecutive miss count. Repeated delays inside the QNN path can trigger a brief request for extra performance.
 
-HTP operation in 0.59 still needs device testing. [How to read the logs](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.59/docs/FSR41-LITE.md)
+The full HUD shows `NPU 1.5×` for a frame using HTP output and `SGSR1` for GSR 1. The compact equivalents are `N15` and `G1`. [Reading the logs](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.60/docs/FSR41-LITE.md)
 
 ### Introduced in 0.57
 
@@ -36,9 +36,9 @@ HTP operation in 0.59 still needs device testing. [How to read the logs](https:/
 2. Choose **NPU 1.5× · 720p → 1080p**. This sets the internal resolution to 720p. Press **Apply**, turn frame generation off and restart the game. Selecting another internal resolution switches to GSR 1.
 3. Look for `N15` when the frame uses an HTP result. `G1` means the renderer used GSR 1 while waiting for setup or after a failure or late result. Try 2× ZeroFG or LSFG after checking the baseline.
 
-The foreground service reduces the risk of losing a suspended session. Save in-game before long breaks. Android can still reclaim a process and a force stop ends the session. **Long sleep, HTP performance and battery use in 0.59 need device testing.**
+The foreground service reduces the risk of losing a suspended session. Save in-game before long breaks. Android can still reclaim a process and a force stop ends the session. **Long sleep, HTP performance and battery use in 0.60 need device testing.**
 
-[Changes from upstream, resume screenshots and test guide in Korean](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.59/docs/ANDROID-PORT-CHANGES.md)
+[Changes from upstream, resume screenshots and test guide in Korean](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.60/docs/ANDROID-PORT-CHANGES.md)
 
 ### Set up FSR 4.1 Lite
 
@@ -49,7 +49,7 @@ The foreground service reduces the risk of losing a suspended session. Save in-g
 ## Frame generation and video settings
 
 - Select **Home → Graphics → ZeroFG 1.3** to generate frames without a DLL. This requires Auto with Sync2 active. Toggle **ZeroPacer** to adjust frame pacing. Start with 60 FPS and 2×. Actual output depends on the source rate and display.
-- **Home → Video → FSR 4.1 Lite** is an experimental upscaler for Snapdragon 8 Elite (SM8750) on Android 13 or later. See the [QNN setup instructions](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.59/docs/FSR41-LITE.md#english). Use Lite with ZeroFG or LSFG at 2×. At 3× and 4×, Lite pauses.
+- **Home → Video → FSR 4.1 Lite** is an experimental upscaler for Snapdragon 8 Elite (SM8750) on Android 13 or later. See the [QNN setup instructions](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.60/docs/FSR41-LITE.md#english). Use Lite with ZeroFG or LSFG at 2×. At 3× and 4×, Lite pauses.
 - Under **Settings → Performance HUD** or the in-game HUD menu, select FPS, the graph, CPU, GPU, RAM, battery temperature or power individually. Keep just **FPS and BAT TEMP** for a compact display.
 - Identifiable save slots show their embedded local date and time to the second. Ambiguous entries retain the original label. New ZIP backups preserve file modification times.
 
@@ -172,6 +172,6 @@ Open these controls under **Auto (recommended)**. VRS defaults to off. The other
 
 ## Project
 
-[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.59/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
+[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.60/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
 
 This independent project is unaffiliated with Sony Interactive Entertainment and Santa Monica Studio. Third-party components retain their respective licenses.
