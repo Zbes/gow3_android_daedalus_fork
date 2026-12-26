@@ -329,11 +329,11 @@ const Shader::RuntimeInfo& PipelineCache::BuildRuntimeInfo(PipelineSelection& se
 struct PipelineCache::DriverCacheState {
     DriverCacheFile::Identity identity;
     std::filesystem::path directory;
-    std::mutex mutex;
+    std::mutex mutex, checkpoint_mutex;
     std::condition_variable_any wake;
     std::jthread worker;
     std::vector<vk::PipelineCache> caches;
-    std::vector<u64> saved_hashes;
+    std::vector<std::uint64_t> saved_hashes;
     std::filesystem::path File(size_t index) const {
         return directory / (std::to_string(index) + ".bin");
     }
@@ -342,20 +342,27 @@ struct PipelineCache::DriverCacheState {
     }
     ~DriverCacheState() { Stop(); }
     void Save(vk::Device device) {
-        std::scoped_lock lock{mutex};
+        // Serialize checkpoints, but only block merges during the two driver calls.
+        // The snapshot is owned by this worker through checksum and atomic replace.
+        std::scoped_lock checkpoint{checkpoint_mutex};
         const auto& api = VULKAN_HPP_DEFAULT_DISPATCHER;
         for (size_t index = 0; index < caches.size(); ++index) {
             size_t size = 0;
-            auto result = api.vkGetPipelineCacheData(device, caches[index], &size, nullptr);
-            if (result != VK_SUCCESS || size < 32 || size > DriverCacheFile::MaxBytes) continue;
-            std::vector<u8> bytes(size);
-            result = api.vkGetPipelineCacheData(device, caches[index], &size, bytes.data());
-            if ((result != VK_SUCCESS && result != VK_INCOMPLETE) || size > bytes.size()) continue;
-            bytes.resize(size);
-            const u64 hash = DriverCacheFile::Checksum(bytes);
-            if (saved_hashes[index] == hash) continue;
-            if (DriverCacheFile::Save(File(index), bytes, identity)) {
-                saved_hashes[index] = hash;
+            {
+                std::scoped_lock lock{mutex};
+                if (api.vkGetPipelineCacheData(device, caches[index], &size, nullptr) != VK_SUCCESS ||
+                    size < 32 || size > DriverCacheFile::MaxBytes) continue;
+            }
+            const size_t capacity = size;
+            std::unique_ptr<u8[]> bytes{new u8[capacity]};
+            {
+                std::scoped_lock lock{mutex};
+                // Cache growth between queries can return VK_INCOMPLETE. Keep the
+                // last complete file and let the next checkpoint retry.
+                if (api.vkGetPipelineCacheData(device, caches[index], &size, bytes.get()) != VK_SUCCESS ||
+                    size < 32 || size > capacity) continue;
+            }
+            if (DriverCacheFile::Save(File(index), {bytes.get(), size}, identity, &saved_hashes[index])) {
                 std::printf("Driver pipeline cache: saved %zu bytes (slot %zu)\n", size, index);
             }
         }

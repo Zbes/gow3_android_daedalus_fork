@@ -189,6 +189,14 @@ final class PerfHudMetrics {
         private String text;
         private long stamp;
 
+        // Only defer a *repeat* failed hardware counter probe, never a live counter
+        // or the first scan for a different game process.
+        String duringProbeBackoff(long now, boolean noCounters, int probedPid, int currentPid,
+                                  int failedTicks, int retryTicks) {
+            return noCounters && probedPid > 0 && currentPid == probedPid &&
+                    failedTicks > 0 && failedTicks < retryTicks ? reading(now) : null;
+        }
+
         synchronized String reading(long now) {
             return now >= stamp && now - stamp <= MAX_AGE_MS ? text : null;
         }

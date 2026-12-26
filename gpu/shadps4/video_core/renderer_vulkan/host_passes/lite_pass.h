@@ -26,6 +26,9 @@ public:
     void SetFrameGeneration(bool enabled);
     void Invalidate();
 
+    // Draw thread only. Terminal fallback is latched until presenter teardown.
+    bool SpatialFallback() const;
+
     Result Render(Scheduler& scheduler, vk::CommandBuffer cb, vk::ImageView source,
                   vk::Extent2D input, vk::Extent2D output, bool eligible, bool srgb, bool swap_rb);
 

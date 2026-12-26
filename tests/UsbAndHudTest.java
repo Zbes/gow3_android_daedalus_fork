@@ -70,6 +70,14 @@ final class UsbAndHudTest {
         String sample = "UB2_COST_SUMMARY color1_ms=6.0 color2_ms=6.0 depth1_ms=1.0 depth2_ms=1.0 gap_ms=4.0 other_ms=1.4 skipped=0 failed=0 saturated=0";
         assert timing.reading(5)==null;
         timing.accept(sample,1000);
+        assert "15.4 ms".equals(timing.duringProbeBackoff(13000,true,7,7,119,120));
+        assert timing.duringProbeBackoff(13001,true,7,7,119,120)==null;
+        assert timing.duringProbeBackoff(1100,true,7,7,120,120)==null;
+        assert timing.duringProbeBackoff(1100,true,-1,-1,1,120)==null;
+        assert timing.duringProbeBackoff(1100,true,7,8,1,120)==null;
+        assert timing.duringProbeBackoff(1100,true,7,7,0,120)==null;
+        assert timing.duringProbeBackoff(1100,false,7,7,1,120)==null;
+        System.out.println("PASS: HUD defers only failed hardware scans with fresh Vulkan data and same PID");
         assert "15.4 ms".equals(timing.reading(1001));
         assert timing.reading(999)==null && timing.reading(13001)==null;
         timing.accept(sample.replace("1.4","5.6"),20000);

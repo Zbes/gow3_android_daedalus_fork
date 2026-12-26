@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #if defined(__ANDROID__) && defined(GOW3_PORT_ZEROFG)
 #include "video_core/renderer_vulkan/gow3_zerofg.h"
+#include "video_core/renderer_vulkan/zerofg_history.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include <vk_mem_alloc.h>
@@ -24,15 +25,7 @@ constexpr VkImageSubresourceRange Range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
 constexpr VkAccessFlags2 AllAccess = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
 
 void Transition(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayout to) {
-    VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-    b.srcStageMask = b.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    b.srcAccessMask = from == VK_IMAGE_LAYOUT_UNDEFINED ? 0 : AllAccess;
-    b.dstAccessMask = AllAccess;
-    b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    b.oldLayout = from;
-    b.newLayout = to;
-    b.image = image;
-    b.subresourceRange = Range;
+    const auto b = ZeroHistory::Transition(image, from, to);
     VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dep.imageMemoryBarrierCount = 1;
     dep.pImageMemoryBarriers = &b;
@@ -220,17 +213,9 @@ struct ZeroFg::Batch {
         auto& cur = history[seq & 1];
         auto& prev = history[(seq & 1) ^ 1];
         cur.image.sequence = ++seq;
-        Transition(cmd, frame, General, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-        Transition(cmd, cur.image.image, cur.initialized ? Read : VK_IMAGE_LAYOUT_UNDEFINED,
-                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        VkImageCopy copy{};
-        copy.srcSubresource = copy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        copy.extent = {width, height, 1};
-        VULKAN_HPP_DEFAULT_DISPATCHER.vkCmdCopyImage(
-            cmd, frame, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, cur.image.image,
-            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
-        Transition(cmd, cur.image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, Read);
-        Transition(cmd, frame, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, General);
+        ZeroHistory::Record(cmd, frame, cur.image.image, cur.initialized, width, height,
+                            VULKAN_HPP_DEFAULT_DISPATCHER.vkCmdPipelineBarrier2,
+                            VULKAN_HPP_DEFAULT_DISPATCHER.vkCmdCopyImage);
         cur.initialized = previous = true;
 
         int generated = 0;

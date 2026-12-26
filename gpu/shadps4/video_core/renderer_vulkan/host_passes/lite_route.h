@@ -12,6 +12,9 @@ struct LiteRoute {
     bool prefer_spatial{};
     bool GpuOnly() const { return reason[0] != 0; }
     bool UseSpatial() const { return prefer_spatial && GpuOnly(); }
+    bool CanReleaseUnused(bool recorded, unsigned long long dispatched) const {
+        return UseSpatial() && !recorded && dispatched == 0;
+    }
 
     void Fallback(const char* why) {
         if (GpuOnly()) return;

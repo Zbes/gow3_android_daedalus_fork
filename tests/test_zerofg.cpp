@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <vector>
 #include "zerofg/zerofg.h"
+#include "../gpu/shadps4/video_core/renderer_vulkan/zerofg_history.h"
 
 namespace {
 using zerofg::Status;
@@ -40,6 +41,7 @@ struct Test {
     VkBuffer staging{};
     VkDeviceMemory host{};
     uint32_t* data{};
+    Surface frame{};
     std::array<Surface, 2> inputs{};
     std::array<Surface, 3> outputs{};
 
@@ -66,6 +68,7 @@ struct Test {
         image.format = output ? target : source;
         image.usage = output ? VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
                              : VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        if (&surface == &frame) image.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         image.creation_facts_known = true;
         VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         ci.imageType = VK_IMAGE_TYPE_2D;
@@ -146,6 +149,7 @@ struct Test {
         void* ptr{};
         VK(vkMapMemory(device, host, 0, bi.size, 0, &ptr));
         data = static_cast<uint32_t*>(ptr);
+        create_surface(frame, false);
         for (auto& in : inputs) create_surface(in, false);
         for (auto& out : outputs) create_surface(out, true);
     }
@@ -161,6 +165,7 @@ struct Test {
             vkDestroyImage(device, surface.image.image, nullptr);
             vkFreeMemory(device, surface.allocation, nullptr);
         };
+        release(frame);
         for (auto& surface : inputs) release(surface);
         for (auto& surface : outputs) release(surface);
         vkDestroyDevice(device, nullptr);
@@ -222,11 +227,17 @@ struct Test {
                                                     ((174 - i*63) << 16) | 0xff000000u;
                 }
             }
-            auto& image = inputs[i].image;
+            auto& image = frame.image;
             transition(image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
             auto r = region(i);
             vkCmdCopyBufferToImage(cmd, staging, image.image, image.layout, 1, &r);
-            transition(image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            transition(image, VK_IMAGE_LAYOUT_GENERAL);
+            auto& history = inputs[i].image;
+            for (bool initialized : {false, true}) {
+                Vulkan::ZeroHistory::Record(cmd, image.image, history.image, initialized,
+                    width, height, vkCmdPipelineBarrier2, vkCmdCopyImage);
+            }
+            history.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         }
         for (auto& out : outputs) transition(out.image, VK_IMAGE_LAYOUT_GENERAL);
         submit_and_retire();

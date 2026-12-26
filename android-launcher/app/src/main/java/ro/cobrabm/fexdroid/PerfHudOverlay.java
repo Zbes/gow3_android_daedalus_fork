@@ -472,6 +472,7 @@ final class PerfHudOverlay extends View {
         if (engineInfo==null) {
             nextEngineScan=now+30000;
             if (pid<=0) return -1;
+            enginePid=pid; // Remember a negative probe only for this game process.
             String base="/proc/"+pid;
             File[] files=new File(base+"/fd").listFiles();
             if (files==null) return -1;
@@ -506,6 +507,17 @@ final class PerfHudOverlay extends View {
         if (renderer.isEmpty() && tick>=nextRendererAttempt) {
             nextRendererAttempt=tick+60000;
             renderer=GpuDriverManager.displayRenderer();
+        }
+        PerfHudMetrics.GpuTime cached=gpuTime;
+        if (cached!=null && gpuPaths!=null) {
+            String ms=cached.duringProbeBackoff(tick, gpuPaths.length==0 && engineInfo==null,
+                enginePid,gamePid,gpuFailures,4*GPU_REDISCOVER_TICKS);
+            if (ms!=null) {
+                ++gpuFailures;
+                gpuSource="vulkan_frame_ms";
+                snapGpu=ms;
+                return;
+            }
         }
         if (gpuPaths==null || gpuFailures>=GPU_REDISCOVER_TICKS) {
             gpuFailures=0;

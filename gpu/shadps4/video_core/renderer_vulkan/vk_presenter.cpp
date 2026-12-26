@@ -519,6 +519,9 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
 
     vk::ImageView image_view{};
     vk::Extent2D image_size{};
+#if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
+    const bool try_lite = lite_pass && !lite_pass->SpatialFallback();
+#endif
     if (upscaled) {
         const auto device = instance.GetDevice();
         image_view = Check(device.createImageView({
@@ -556,7 +559,7 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
         image_size = vk::Extent2D{image.info.size.width, image.info.size.height};
         vk::PipelineStageFlags2 readers = vk::PipelineStageFlagBits2::eFragmentShader;
 #if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
-        if (lite_pass) readers |= vk::PipelineStageFlagBits2::eComputeShader;
+        if (try_lite) readers |= vk::PipelineStageFlagBits2::eComputeShader;
 #endif
         runtime.Transit(&image, vk::ImageLayout::eShaderReadOnlyOptimal, readers,
                         vk::AccessFlagBits2::eShaderRead);
@@ -593,7 +596,7 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     auto final_input = image_size;
 #if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
     HostPasses::LitePass::Result lite{};
-    if (lite_pass) {
+    if (try_lite) {
         const bool sdr = !frame->is_hdr && !pp_settings.hdr &&
             attribute.attrib.pixel_format != Libraries::VideoOut::PixelFormat::A2R10G10B10Bt2020Pq;
         lite = lite_pass->Render(draw_scheduler, cmdbuf, image_view, image_size,
@@ -648,7 +651,7 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     pp_pass.Render(cmdbuf, image_view, final_input, *frame, final_settings);
 #ifdef __ANDROID__
     // Only log dimensions from a real frame, including any scaler fallback.
-    const char* scaler = pp_pass.ActiveScaler(final_input, *frame, final_settings);
+    const char* scaler = route;
     static const bool spatial_gsr2 = [] {
         const char* flag = std::getenv("GOW3_GSR2_SPATIAL_ONLY");
         return flag && flag[0] == '1' && !flag[1];

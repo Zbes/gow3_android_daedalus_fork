@@ -216,7 +216,8 @@ struct LitePass::State {
     VkDescriptorSetLayout descriptors{};
     VkPipelineLayout layout{};
     VkPipeline convert{};
-    pthread_t worker{};
+    pthread_t worker{}, cleanup{};
+    bool cleanup_started{};
     bool started{}, initialized{}, last_srgb{}, last_swap{};
     Clock::time_point last_frame{}, last_log{};
     uint64_t seq{}, dispatched{}, consumed{};
@@ -230,6 +231,7 @@ struct LitePass::State {
     ~State() {
         // Presenter already drained the draw timeline and reset the command buffer.
         if (started) pthread_join(worker, nullptr);
+        if (cleanup_started) pthread_join(cleanup, nullptr);
         ReleaseResources();
     }
     void ReleaseResources() {
@@ -481,6 +483,10 @@ std::unique_ptr<LitePass> LitePass::Create(const Instance& instance, vk::Extent2
     return std::unique_ptr<LitePass>(new LitePass(std::move(s)));
 }
 
+bool LitePass::SpatialFallback() const {
+    return state->route.UseSpatial();
+}
+
 void LitePass::SetFrameGeneration(bool enabled) {
     state->suspended.store(enabled);
     Invalidate();
@@ -493,6 +499,7 @@ LitePass::Result LitePass::Render(Scheduler& scheduler, vk::CommandBuffer cb, vk
                                   vk::Extent2D input, vk::Extent2D output, bool eligible,
                                   bool srgb, bool swap_rb) {
     auto& s = *state;
+    if (s.route.UseSpatial()) return {};
     ++s.seq;
     // Never resize or destroy resources in flight. Menus, movie transitions and unmatched
     // VideoOut buffers bypass Lite. Returning to the verified pair starts a fresh history.
@@ -525,6 +532,16 @@ LitePass::Result LitePass::Render(Scheduler& scheduler, vk::CommandBuffer cb, vk
     // Previously submitted images live until normal timeline retirement.
     if (s.route.UseSpatial()) {
         s.Report("off", s.route.reason);
+        // The NPU failed before Convert recorded any commands. The latch above
+        // bars subsequent use of ctx. Keep resources if recording ever began,
+        // or if cleanup cannot start. Teardown joins this worker in either case.
+        if (s.route.CanReleaseUnused(s.initialized, s.dispatched)) {
+            s.cleanup_started = pthread_create(&s.cleanup, nullptr, [](void* arg) -> void* {
+                static_cast<State*>(arg)->ReleaseResources();
+                std::fprintf(stderr, "PORT_LITE_UNUSED_RELEASED\n");
+                return nullptr;
+            }, &s) == 0;
+        }
         return {};
     }
     return s.Dispatch(scheduler, cb, source, srgb, swap_rb);
