@@ -1010,6 +1010,14 @@ public final class GameActivity extends Activity {
         else restoreGameOutputs();
         updateRumble();
     }
+    @Override public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        if (destroyed || game==null) return;
+        recordEvent("config uiMode="+config.uiMode+" orientation="+config.orientation+
+                " keepAlive="+GameKeepAlive.status(game));
+        if (resumed && hasWindowFocus()) immersive();
+    }
+
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         // Deterministic UI checks over ADB, using the same handlers as the actual controls.

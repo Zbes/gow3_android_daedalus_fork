@@ -95,9 +95,13 @@ public final class PauseProbe extends Activity {
         }
         return null;
     }
+    @Override public void onConfigurationChanged(android.content.res.Configuration config) {
+        Log.i("PauseProbe","config diff="+Integer.toHexString(getResources().getConfiguration().diff(config))+" "+config);
+        super.onConfigurationChanged(config);
+    }
     private void assertKept() {
         if (!"foreground".equals(GameKeepAlive.status(owner)) || gameNotice()==null)
-            throw new AssertionError("session lost");
+            throw new AssertionError("session lost state="+GameKeepAlive.status(owner)+" notification="+(gameNotice()!=null)+" changing="+isChangingConfigurations()+" mask="+Integer.toHexString(getChangingConfigurations()));
     }
     private void tapNotice() {
         if (!foreground || tapped || isFinishing()) return;
@@ -114,6 +118,7 @@ public final class PauseProbe extends Activity {
                 manager.getNotificationChannel(GameKeepAlive.CHANNEL).getImportance()!=NotificationManager.IMPORTANCE_LOW ||
                 !notice.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("게임 세션"))
             throw new AssertionError("invalid foreground notification");
+        Log.i("PauseProbe","notification sending");
         tapped=true;
         try { notice.contentIntent.send(); }
         catch (PendingIntent.CanceledException ex) { throw new AssertionError(ex); }

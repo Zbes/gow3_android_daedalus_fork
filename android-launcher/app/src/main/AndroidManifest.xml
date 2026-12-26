@@ -45,11 +45,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- The Activity owns the live native child. Let Android update the
+             existing window on day/night, display and input changes during sleep. -->
         <activity
             android:name="ro.cobrabm.fexdroid.GameActivity"
             android:exported="false"
             android:screenOrientation="sensorLandscape"
-            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|density" />
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode|locale|layoutDirection|fontScale|touchscreen|colorMode|fontWeightAdjustment|mcc|mnc|smallestScreenSize" />
         <service
             android:name="ro.cobrabm.fexdroid.GameKeepAlive"
             android:exported="false"

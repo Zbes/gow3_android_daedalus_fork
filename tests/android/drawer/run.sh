@@ -46,16 +46,21 @@ expect() {
         "$adb" -e logcat -d --pid="$pid" -s DrawerProbe:I PauseProbe:I GameSuspension:I GameKeepAlive:I AndroidRuntime:E > "$work/check.log"
         if grep -q 'FATAL EXCEPTION' "$work/check.log"; then break; fi
         if grep -Fq "PASS: $1" "$work/check.log"; then return 0; fi
+        if ((tick == 5)) && "$adb" -e shell dumpsys window | grep 'mCurrentFocus=.*Application Not Responding: com.google.android.apps.nexuslauncher' >/dev/null; then
+            "$adb" -e shell am force-stop com.google.android.apps.nexuslauncher
+        fi
         sleep 1
     done
     "$adb" -e shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
+    "$adb" -e logcat -d -b events | grep -E 'wm_(relaunch|create_activity|resume|restart|new_intent|stop_activity|finish|pause)|configuration_changed' | tail -50 || true
+    "$adb" -e shell dumpsys activity services "$app" | head -60 || true
     cat "$work/check.log"
     echo "Missing fixture result: $1" >&2
     exit 1
 }
 expect 'Android drawer'
 pause="$app/ro.cobrabm.fexdroid.PauseProbe"
-"$adb" -e shell am start -W -n "$pause"
+"$adb" -e shell am start -W --activity-single-top -n "$pause"
 expect 'late attachment'
 expect 'touch, PS and Xbox glyphs'
 expect 'notification returned to the same session'
@@ -77,7 +82,7 @@ PY
 }
 "$adb" -e shell input keyevent KEYCODE_HOME
 expect 'stopped 1'
-"$adb" -e shell am start -W -n "$pause"
+"$adb" -e shell am start -W --activity-single-top -n "$pause"
 expect 'awaiting confirmation 1'
 capture_prompt pad
 "$adb" -e shell input keyevent KEYCODE_BUTTON_B

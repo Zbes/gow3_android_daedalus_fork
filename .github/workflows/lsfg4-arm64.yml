@@ -140,6 +140,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers glslang-tools spirv-tools
           bash tests/run_zerofg_smoke.sh
+          XDG_RUNTIME_DIR="$RUNNER_TEMP" bash tests/spatial_gpu/run.sh
           XDG_RUNTIME_DIR="$RUNNER_TEMP" bash tests/lite_gpu/run.sh "$PWD/out/port-lite/gow3port/arm64/fsr4"
           g++ -std=c++20 -D__ANDROID__ -Igpu/shim -Igpu/shadps4 gpu/shim/gow3_lsfg_state.cpp tests/test_fg_state_050.cpp -o /tmp/fg-state
           /tmp/fg-state "$RUNNER_TEMP/state"
