@@ -4,7 +4,7 @@
 
 An unofficial Android port of **God of War III Remastered** with support for the Korean edition (`CUSA01741`). The app compiles the game code to ARM64 on your device and runs it with Bionic and Vulkan.
 
-**[Download the 0.40 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.40/gow3-android-port-0.40.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.40) · [0.40 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.40)
+**[Download the 0.46 APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.46/gow3-android-port-0.46.apk)** · [Release notes](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.46) · [0.46 source code](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.46)
 
 Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
@@ -56,6 +56,23 @@ The app combines continuous wired stick and trigger changes, keeps button and di
 3. Restart the game. Use **Home → Game files → Compile ARM64** if prompted. The patch list distinguishes pending changes from effects applied on the last launch.
 
 Each switch can disable SSAO, motion blur, depth of field, bloom, soft particles or dynamic shadows, or request MSAA 1x for supported scene passes. Turning a disable switch on reduces that effect. The texture corruption fix has its own setting. Compatibility depends on the installed executable. Recheck after changing Korean game revisions. Other editions retain their existing settings and selection behavior.
+
+## Graphics and sound in 0.46
+
+Run the compatibility check in **Home → Mods & cheats** to unlock compatible presets. On the Korean edition, the patcher checks both frame and half-resolution dimensions. If verification fails, it keeps native resolution and checks the texture fix separately.
+
+| Preset | Game resolution | Effects |
+| --- | --- | --- |
+| Performance | 960×540 | Disable up to six compatible effects |
+| Balanced | 1280×720 | Disable SSAO and motion blur |
+| Quality | 1600×900 | Restore scene effects |
+
+Each preset targets 60 FPS and requests video arena expansion. MSAA 1× remains optional. Presets preserve frame generation and scaling settings.
+
+- In **Home → Video**, select FSR 1 EASU or Snapdragon GSR 1 and restart the game. Sync2 scales SDR inputs up to 540p to 720p, and 720p or 900p to 1080p. The filter runs only when enlarging both dimensions.
+- The **Performance HUD** shows measured input height and any active spatial scaler. For example, `720p→1080p SGSR1` means SGSR 1 scales 720p frames to 1080p.
+- Open the **in-game drawer → Game audio boost** for live stereo gain. Original is the default. The +3, +6 and +9 dB settings limit both channels together on loud peaks to preserve stereo balance.
+- Existing pipeline caches remain usable. Sync2 can prefetch compatible newly saved shaders on subsequent runs.
 
 ## Rendering and performance HUD
 
@@ -112,6 +129,6 @@ Open these controls under **Auto (recommended)**. All four default to on and app
 
 ## Project
 
-[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.40/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
+[All releases](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [Android build tools](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.46/tools/android) · [Credits](docs/ANDROID-CREDITS.md) · [License](LICENSE)
 
 This independent project is unaffiliated with Sony Interactive Entertainment and Santa Monica Studio. Third-party components retain their respective licenses.
