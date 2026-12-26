@@ -51,9 +51,12 @@ def check_art(version='0.53'):
         check=subprocess.run(['adb','shell','CLASSPATH='+app_cp,*args],text=True,capture_output=True,timeout=40)
         print('Android IPC result',args[0],check.returncode,check.stdout[-700:],check.stderr[-700:])
         report=subprocess.run(['adb','shell','cat','/data/local/tmp/port-check-result.txt'],capture_output=True,text=True)
-        print(report.stdout[:1600])
+        print(report.stdout[:3800])
         if 'PASS: Android ART' in report.stdout:
-            if version=='0.54': assert 'PASS: installed 0.54 DEX' in report.stdout
+            if version=='0.54':
+                assert 'PASS: installed 0.54 DEX' in report.stdout
+                assert 'PASS: Android runtime migration' in report.stdout
+                assert 'PASS: installed SDL3 positions' in report.stdout
             return True
         print(adb('logcat','-d','-s','AndroidRuntime:E','System.err:W')[-1800:])
         crash=adb('logcat','-b','crash','-d')
@@ -150,6 +153,16 @@ assert 'Success' in adb('install','-r','-g',str(apk))
 assert original_uid==adb('shell','pm','list','packages','-U',pkg)
 base=adb('shell','pm','path',pkg).splitlines()[0].removeprefix('package:')
 app_cp='/data/local/tmp/port-check.dex:'+base
+# Exercise the packaged upgrade on the Android filesystem independently of a game launch.
+from zipfile import ZipFile
+import hashlib
+with ZipFile(apk) as zip_apk:
+    data=zip_apk.read('assets/runtime.payload')
+    assert hashlib.sha256(data).hexdigest()==zip_apk.read('assets/runtime.sha256').decode().strip()
+    Path('/tmp/port-runtime.tar.gz').write_bytes(data)
+adb('push','/tmp/port-runtime.tar.gz','/data/local/tmp/port-runtime.tar.gz')
+adb('shell','mkdir','-p','/data/local/tmp/port-stage')
+adb('shell','/system/bin/tar','-oxzf','/data/local/tmp/port-runtime.tar.gz','-C','/data/local/tmp/port-stage')
 assert check_art('0.54')
 print('PASS: public 0.53 to 0.54 upgrade retained UID and input mapping')
 launch()
