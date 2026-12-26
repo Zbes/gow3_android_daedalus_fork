@@ -4,6 +4,12 @@
 
 ## 한국어
 
+### 0.58 · 실행 문제 확인
+
+0.57에서 ARM64 컴파일 실패가 표시됐다면 먼저 앱을 업데이트하세요. `android-game.log`에서 `AOT: local ARM64 code ready` 다음에 `PORT_QNN scope=game`과 `PORT_GAME_PID`가 나오는지 확인하세요. 이 순서가 보이면 캐시 검사와 게임 실행 준비를 통과한 것입니다. NPU 연산 결과 사용 여부는 아래 표에서 확인할 수 있습니다.
+
+다시 종료되면 **설정 → 로그 내보내기**를 이용하세요. `logs/last-game-exit.log`에는 최근 비정상 종료 직전 최대 64줄과 ARM64 실행 준비 중 발생한 링커 오류가 남습니다. 정상적으로 다시 시작해도 이 기록은 유지됩니다.
+
 ### 0.57 · NPU 1.5× 공간 필터
 
 **홈 → 화면 → Qualcomm QNN 받기**로 준비한 뒤 **NPU 1.5×**를 선택하고 **적용**을 누르세요. 이미 준비된 QNN은 다시 받지 않아도 됩니다. 내부 해상도는 720p로 설정됩니다. 렌더러 자동, 프레임 생성 끄기 또는 2배로 게임을 다시 시작하세요. Android 13 이상, Snapdragon 8 Elite(SM8750)와 지원되는 Vulkan 드라이버가 필요합니다.
@@ -68,6 +74,12 @@
 
 ## English
 
+### 0.58 · Checking startup
+
+If 0.57 reported an ARM64 compilation failure, update in place. In `android-game.log`, look for `AOT: local ARM64 code ready` followed by `PORT_QNN scope=game` and `PORT_GAME_PID`. This sequence confirms the handoff after cache validation. Check the per-frame markers below for actual HTP use.
+
+If startup fails again, export logs from Settings. The last 64 lines of the latest unexpected exit and any detected ARM64 tool linker failure are preserved in `logs/last-game-exit.log` across successful launches.
+
 ### 0.57 · NPU 1.5× spatial filter
 
 Choose **Home → Video → Download Qualcomm QNN** once, then **NPU 1.5× → Apply** and restart. This selects 720p internally. Use Auto with frame generation off or 2× on Snapdragon 8 Elite, Android 13 or later and a compatible Vulkan driver.
@@ -94,7 +106,7 @@ After a stall, use **Settings → Export logs**. In `presentation-events.log`, c
 
 ### Build and provenance
 
-- The [build workflow](https://github.com/Zbes/gow3_android_daedalus_fork/blob/c47a2055cc74847b682476bf37ff05a64d78ec23/.github/workflows/lsfg4-arm64.yml) documents the complete commands. The release includes the adapter, 12 shaders, weights, two graph packs, the verified 720p layout changes and the [required notices and sources](FSR41-CREDITS.md). QNN remains external. The pinned Asterwake release is only a build input.
+- The [build workflow](https://github.com/Zbes/gow3_android_daedalus_fork/blob/8f472bc7f74abd72733eaaceed0bb44d21c104a0/.github/workflows/lsfg4-arm64.yml) documents the complete commands. The release includes the adapter, 12 shaders, weights, two graph packs, the verified 720p layout changes and the [required notices and sources](FSR41-CREDITS.md). QNN remains external. The pinned Asterwake release is only a build input.
 - Set `GOW3_BUILD_LITE=1` for both the renderer and packaging stages. Set `GOW3_LITE_SOURCE` to the pinned Asterwake checkout. [prepare_lite_sources.py](../tools/android/bionic/prepare_lite_sources.py) reads Git objects at `d9d6cf756fc3d62716ab88863042a1b804214421` and removes the bounded 12 ms result wait while retaining slot validation. See the [GPL source and license](https://github.com/Link-248/asterwake/tree/d9d6cf756fc3d62716ab88863042a1b804214421/dm/gfx/vk_android/fsr4npu).
 - [stage_lite.py](../tools/android/bionic/stage_lite.py) verifies the model archive and Qualcomm QNN 2.52.0 AAR before selecting the allowed files. The pinned generator creates the matching 720p shaders and graphs. Both tiers and the V79 stub and skeleton must pass verification. The project uses direct in-process QNN. It does not install a companion, provision DSP access or change device permissions.
 - Use only inputs you are permitted to use. Review the [upstream notices](https://github.com/Link-248/asterwake/blob/d9d6cf756fc3d62716ab88863042a1b804214421/android/NOTICE.md) and Qualcomm terms separately. Keep generated asset data, archives, device caches, game content and signing material out of Git.
