@@ -341,11 +341,8 @@ void Swapchain::HandleRelease(Gow3Present::Release& release) {
     free_queue.push_back(release.index);
 }
 
-bool Swapchain::AcquireNextImage() {
-    if (zero_extent || buffers.empty()) {
-        needs_recreation = true;
-        return false;
-    }
+u32 Swapchain::AvailableImages() {
+    if (zero_extent || buffers.empty()) return 0;
     Gow3Present::Release release;
     // Releases that arrived meanwhile.
     while (client.Connected()) {
@@ -358,6 +355,16 @@ bool Swapchain::AcquireNextImage() {
         }
         HandleRelease(release);
     }
+    return u32(free_queue.size());
+}
+
+bool Swapchain::AcquireNextImage() {
+    if (zero_extent || buffers.empty()) {
+        needs_recreation = true;
+        return false;
+    }
+    AvailableImages();
+    Gow3Present::Release release;
     // All buffers are at the app: the display is slower than the game. Wait for one.
     const auto wait_start = std::chrono::steady_clock::now();
     bool warned = false;

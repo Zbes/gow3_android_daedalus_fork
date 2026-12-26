@@ -178,7 +178,7 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
     }
     pp_pass.Create(device, swapchain.GetSurfaceFormat().format);
 #if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
-    lite_pass = HostPasses::LitePass::Create(instance, swapchain.GetExtent(), lsfg_requested.On());
+    lite_pass = HostPasses::LitePass::Create(instance, swapchain.GetExtent(), lsfg_requested.multiplier > 2);
 #endif
     Gow3Overlay::Init(instance, swapchain.GetSurfaceFormat().format, num_images);
 
@@ -811,6 +811,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     }
 
 #ifdef __ANDROID__
+    if (!is_game_frame || is_reusing_frame) reset_fg_history = true;
     if (lsfg && is_game_frame && !is_reusing_frame) {
         const vk::Extent2D extent = swapchain.GetExtent();
         SetExpectedGameSize(s32(extent.width), s32(extent.height));
@@ -1023,6 +1024,8 @@ void Presenter::WriteLsfgStats() {
         if (!f) return;
         std::fprintf(f, "source_fps=%.1f\npresented_fps=%.1f\nmultiplier=%u\n",
                      src, pres, lsfg->Multiplier());
+        std::fprintf(f, "engine=%s\nzero_pacer=%d\n", lsfg->IsZero() ? "zerofg" : "lsfg",
+                     int(lsfg->IsZero() && lsfg->Paced()));
         std::fclose(f);
         std::rename(tmp.c_str(), path.c_str());
         lsfg_stats_active = true;
@@ -1046,16 +1049,23 @@ void Presenter::WriteLsfgStats() {
 
 void Presenter::ApplyLsfgState(const Gow3LsfgState::State& next) {
     lsfg_requested = next;
+    reset_fg_history = true;
     // 帧边界：本函数跑在 present 线程两帧之间，没有循环持有的缓冲。引擎的 flow
     // scale/模型/生成帧数在启动时固定——任何“开”态变化都是重建 Lsfg：旧的等最后
     // 一批完成并析构，新的在下一个真实帧建上下文（头几帧只填时域历史）。
     lsfg.reset();
+    // Clear a previous engine's HUD sample immediately on a live switch.
+    lsfg_stats_cleared = false;
+    WriteLsfgStats();
+    lsfg_stats_ts = {};
     if (next.On()) {
         lsfg = Lsfg::Create(instance, next);
     }
     // Use the active engine's multiplier, including a failed enable or a live change.
     ApplyLsfgOutputMode();
-    if (lsfg) {
+    if (lsfg && lsfg->IsZero()) {
+        LOG_INFO(Render_Vulkan, "ZeroFG: now x{}, ZeroPacer {}", next.multiplier, next.zero_pacer);
+    } else if (lsfg) {
         LOG_INFO(Render_Vulkan, "LSFG: now x{}, flow {:.2f}, performance {}, fp16 {}",
                  next.multiplier, next.flow, next.performance ? 1 : 0, next.fp16 ? 1 : 0);
     } else {
@@ -1065,7 +1075,7 @@ void Presenter::ApplyLsfgState(const Gow3LsfgState::State& next) {
 
 void Presenter::ApplyLsfgOutputMode() {
 #if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
-    if (lite_pass) lite_pass->SetFrameGeneration(lsfg_requested.On());
+    if (lite_pass) lite_pass->SetFrameGeneration(lsfg_requested.multiplier > 2);
 #endif
     swapchain.SetFrameGeneration(lsfg ? lsfg->Multiplier() : 0, lsfg && lsfg->Paced());
     ApplyFramesCap();
@@ -1085,9 +1095,14 @@ bool Presenter::PresentWithLsfg(Frame* frame) {
     // gow3：Flush 在本线程同步提交（vkQueueSubmit 返回后才返回），无需 BB 的
     // WaitSubmitted(tick) 守卫（其 recording 线程异步提交才有此需求；gow3 的无参
     // WaitSubmitted 是 GPU 完成等待，会无谓卡流水线——见 vk_presenter 旧注释）。
+    const bool local = lsfg->IsZero();
+    const bool discontinuity = reset_fg_history || fg_generation != swapchain.Generation();
+    reset_fg_history = false;
+    fg_generation = swapchain.Generation();
     const int generated =
         lsfg->ProcessFrame(present_scheduler, frame->image, frame->width, frame->height,
-                           frame->ready_semaphore, frame->ready_tick);
+                           frame->ready_semaphore, frame->ready_tick, 0,
+                           local ? swapchain.AvailableImages() : 4u, discontinuity);
     if (generated < 0) {
         lsfg.reset(); // 本次运行内关闭（日志有原因）：本帧走常规路径
         return false;
@@ -1096,12 +1111,21 @@ bool Presenter::PresentWithLsfg(Frame* frame) {
     // 的节奏被拉开。
     const u32 buffer_set = swapchain.Generation();
     const auto base = Clock::now(); // 突发交付的节拍起点
+    const auto pace_local = [&](u32 index) {
+        // The app's ordered 2x SurfaceControl FIFO already separates the pair.
+        // Otherwise schedule relative to the first generated frame, without
+        // adding an absolute latency target or holding the Vulkan queue lock.
+        if (!local || !lsfg->Paced() || !index || swapchain.OrderedPairs()) return;
+        const u64 offset = lsfg->OutputOffsetNs(index);
+        if (offset && offset <= 100000000)
+            std::this_thread::sleep_until(base + std::chrono::nanoseconds(offset));
+    };
     u32 handed = 0;
     for (int i = 0; i < generated; ++i) {
         const Lsfg::Output& output = lsfg->GetOutput(i);
-        // 生成帧来自外部（EXTERNAL）队列族、GENERAL 布局：blit 进交换链缓冲时按
-        // 外部来源取所有权，并等待该帧的 sync file（经 AddWait 的时间线信号量）。
-        if (!swapchain.AcquireNextImage()) {
+        // Bloodframe transfers external ownership. ZeroFG stays on this queue.
+        // Reserve a real-frame buffer instead of waiting for an extra image.
+        if ((local && swapchain.AvailableImages() < 2) || !swapchain.AcquireNextImage()) {
             break; // 没有缓冲：本循环其余生成帧不显示
         }
         const vk::Image dst = swapchain.Image();
@@ -1116,8 +1140,7 @@ bool Presenter::PresentWithLsfg(Frame* frame) {
             .layerCount = VK_REMAINING_ARRAY_LAYERS,
         };
         const auto [acquire_src, acquire_dst] = swapchain.AcquireQueues();
-        // 引擎输出图的所有权在 VK_QUEUE_FAMILY_EXTERNAL（引擎侧交接，见 gow3_lsfg.cpp）；
-        // FOREIGN 是 app↔game 的 AHB 交接语义，别混用。
+        // Only destination AHB buffers use FOREIGN ownership.
         const std::array pre_barriers{
             vk::ImageMemoryBarrier{
                 .srcAccessMask = vk::AccessFlagBits::eNone,
@@ -1130,12 +1153,13 @@ bool Presenter::PresentWithLsfg(Frame* frame) {
                 .subresourceRange = color_range,
             },
             vk::ImageMemoryBarrier{
-                .srcAccessMask = vk::AccessFlagBits::eColorAttachmentWrite,
+                .srcAccessMask = local ? vk::AccessFlagBits::eShaderWrite
+                                       : vk::AccessFlagBits::eColorAttachmentWrite,
                 .dstAccessMask = vk::AccessFlagBits::eTransferRead,
                 .oldLayout = vk::ImageLayout::eGeneral,
                 .newLayout = vk::ImageLayout::eTransferSrcOptimal,
-                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL,
-                .dstQueueFamilyIndex = instance.GetGraphicsQueueFamilyIndex(),
+                .srcQueueFamilyIndex = local ? VK_QUEUE_FAMILY_IGNORED : VK_QUEUE_FAMILY_EXTERNAL,
+                .dstQueueFamilyIndex = local ? VK_QUEUE_FAMILY_IGNORED : instance.GetGraphicsQueueFamilyIndex(),
                 .image = output.image,
                 .subresourceRange = color_range,
             },
@@ -1170,8 +1194,8 @@ bool Presenter::PresentWithLsfg(Frame* frame) {
             .dstAccessMask = vk::AccessFlagBits::eNone,
             .oldLayout = vk::ImageLayout::eTransferSrcOptimal,
             .newLayout = vk::ImageLayout::eGeneral,
-            .srcQueueFamilyIndex = instance.GetGraphicsQueueFamilyIndex(),
-            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL,
+            .srcQueueFamilyIndex = local ? VK_QUEUE_FAMILY_IGNORED : instance.GetGraphicsQueueFamilyIndex(),
+            .dstQueueFamilyIndex = local ? VK_QUEUE_FAMILY_IGNORED : VK_QUEUE_FAMILY_EXTERNAL,
             .image = output.image,
             .subresourceRange = color_range,
         };
@@ -1181,7 +1205,9 @@ bool Presenter::PresentWithLsfg(Frame* frame) {
         // 交付节奏：第一个生成帧立即上，后续生成帧按 spacing 依次拉开（真实帧最后）。
         // 放在 present 之前而非循环末尾——睡在交付前只影响展示节拍；堆在末尾会
         // 在 frames_cap 下白白压低源帧率。
-        if (lsfg->Paced() && i > 0) {
+        if (local) {
+            pace_local(u32(i));
+        } else if (lsfg->Paced() && i > 0) {
             const double spacing_ms =
                 std::clamp(lsfg->FrameIntervalMs() / double(generated + 1), 2.0, 60.0);
             std::this_thread::sleep_until(base + std::chrono::microseconds(
@@ -1198,14 +1224,16 @@ bool Presenter::PresentWithLsfg(Frame* frame) {
         if (output.done) {
             info.AddSignal(output.done);
         }
+        const u64 read_tick = scheduler.CurrentTick();
         scheduler.Flush(info);
-        lsfg->OutputSubmitted(u32(i), scheduler.CurrentTick());
+        lsfg->OutputSubmitted(u32(i), read_tick);
         {
             std::scoped_lock submit_lock{Scheduler::submit_mutex};
-            swapchain.Present(); // 交给 app（该缓冲被扣住直到 RELEASE）
+            if (swapchain.Present()) lsfg->Presented(true); // 交给 app（该缓冲被扣住直到 RELEASE）
         }
         ++handed;
     }
+    if (handed) pace_local(u32(generated));
     // 真实帧：走常规 blit 路径进它已 acquire 的缓冲（Present() 主体的剩余部分在此
     // 不可复用——它已过 acquire 点，因此这里把真实帧也按同一路径交付）。
     if (!swapchain.AcquireNextImage()) {
@@ -1344,7 +1372,7 @@ bool Presenter::PresentWithLsfg(Frame* frame) {
         scheduler.Flush(info);
         // Preserve Daedalus Bionic sync-fd submission semantics; no CPU-side
         // completion wait here (unlike upstream's older path).
-        swapchain.Present();
+        if (swapchain.Present()) lsfg->Presented(false);
         ++handed;
     }
     if (swapchain.Generation() != buffer_set) {

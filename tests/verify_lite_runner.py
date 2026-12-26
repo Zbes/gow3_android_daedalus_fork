@@ -28,12 +28,12 @@ with TemporaryDirectory() as tmp:
         p.write_bytes(b'synthetic presence marker')
 
     def run(*, mode='game', renderer='sync2', eligible='1', multiplier='0',
-            output='1920x1080', scaler='fsr41'):
-        env = dict(PATH=os.environ['PATH'], base=tmp, runtime=str(runtime), mode=mode,
+            zero=False, output='1920x1080', scaler='fsr41'):
+        env = dict(PATH=os.environ['PATH'], base=tmp, files=tmp, runtime=str(runtime), mode=mode,
                    GOW3_PORT_RENDERER=renderer, GOW3_PORT_LITE_ELIGIBLE=eligible,
                    GOW3_SCREEN_W='1280', GOW3_SCREEN_H='720', GOW3_PORT_OUTPUT=output,
                    GOW3_PORT_SCALER=scaler, GOW3_PORT_LITE_DIR='/should-never-survive')
-        (base/'framegen.state').write_text(f'multiplier={multiplier}\nflow=0.75\n')
+        (base/'framegen.state').write_text(f'multiplier={multiplier}\nflow=0.75\nzero_fg={int(zero)}\n')
         return subprocess.check_output(['sh', '-eu'], input=block, env=env, text=True).splitlines()[-1]
 
     assert run() == f'fsr41|1920|1080|{runtime}/fsr4'
@@ -41,7 +41,13 @@ with TemporaryDirectory() as tmp:
     for scaler in ('fsr1','sgsr1'):
         assert run(scaler=scaler) == f'{scaler}|1920|1080|'
     disabled = 'off|1280|720|'
-    for fg in ('2','3','4','invalid'):
+    for zero in (False,True):
+        assert run(multiplier='2',zero=zero) == f'fsr41|1920|1080|{runtime}/fsr4'
+    assert run(renderer='classic',multiplier='2',zero=True) == disabled
+    assert 'multiplier=0' in (base/'framegen.state').read_text()
+    assert run(renderer='classic',multiplier='2',zero=False) == disabled
+    assert 'multiplier=2' in (base/'framegen.state').read_text()
+    for fg in ('3','4','invalid'):
         assert run(multiplier=fg) == disabled
     assert run(eligible='0') == disabled
     assert run(renderer='classic') == disabled
@@ -50,4 +56,10 @@ with TemporaryDirectory() as tmp:
         p.write_bytes(b'')
         assert run() == disabled
         p.write_bytes(b'synthetic presence marker')
-    print('PASS: packaged shell Lite guard, LSFG exclusion, missing pack, AOT and spatial isolation')
+    local = base/'port-lite-v79'/'ready'
+    local.parent.mkdir()
+    runtime.rename(local)
+    assert run(multiplier='2') == disabled
+    (local/'complete').write_text('verified')
+    assert run(multiplier='2',zero=True) == f'fsr41|1920|1080|{local}/fsr4'
+    print('PASS: Lite + both 2x engines, 3x/4x isolation, classic fallback, local pack, AOT and spatial filters')

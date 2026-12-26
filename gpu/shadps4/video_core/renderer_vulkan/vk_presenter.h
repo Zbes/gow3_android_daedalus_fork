@@ -154,6 +154,8 @@ private:
     std::chrono::steady_clock::time_point lsfg_stats_ts{};
     bool lsfg_stats_active{false};
     bool lsfg_stats_cleared{false};
+    bool reset_fg_history{true};
+    u32 fg_generation{};
 #endif
     Swapchain swapchain;
     Runtime runtime;

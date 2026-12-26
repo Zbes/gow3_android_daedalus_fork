@@ -52,6 +52,9 @@ public:
 
     /// Takes the next free buffer; false when the buffers must be recreated (0x0 size).
     bool AcquireNextImage();
+    // Refresh free AHB count without waiting. Only the present thread dequeues.
+    u32 AvailableImages();
+    bool OrderedPairs() const { return auto_fifo; }
     /// Hands the current buffer to the app.
     bool Present();
     vk::Image Image() const { return buffers[image_index].image; }

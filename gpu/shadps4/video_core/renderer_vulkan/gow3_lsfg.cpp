@@ -19,6 +19,9 @@
 // latency_id 参数保留但为 no-op。
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "gow3_lsfg.h"
+#if defined(GOW3_PORT_ZEROFG)
+#include "gow3_zerofg.h"
+#endif
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 
 namespace Vulkan {
@@ -114,6 +117,20 @@ std::unique_ptr<Lsfg> Lsfg::Create(const Instance& instance, const Gow3LsfgState
     std::unique_ptr<Lsfg> lsfg{new Lsfg(instance)};
     lsfg->settings = state;
     lsfg->multiplier = state.multiplier;
+    if (state.zero_fg) {
+#if defined(GOW3_PORT_ZEROFG)
+        if (instance.SupportsZeroFG() && state.multiplier <= 4) {
+            lsfg->zero = std::make_unique<ZeroFg>(instance, state.multiplier, state.zero_pacer);
+            lsfg->pace = state.zero_pacer;
+            lsfg->frames_cap = 2;
+            std::fprintf(stderr, "PORT_ZEROFG starting 1.3.0 x%u zero_pacer=%d\n",
+                         state.multiplier, int(state.zero_pacer));
+            return lsfg;
+        }
+#endif
+        std::fprintf(stderr, "PORT_ZEROFG off requires=vulkan13_sync2_storage\n");
+        return nullptr;
+    }
     if (!lsfg->Initialize()) {
         return nullptr;
     }
@@ -123,7 +140,26 @@ std::unique_ptr<Lsfg> Lsfg::Create(const Instance& instance, const Gow3LsfgState
 Lsfg::Lsfg(const Instance& instance_) : instance{instance_}, api{std::make_unique<Api>()},
                                          stats{std::make_unique<Stats>()} {}
 
+bool Lsfg::IsZero() const {
+    return settings.zero_fg;
+}
+
+u64 Lsfg::OutputOffsetNs(u32 index) const {
+#if defined(GOW3_PORT_ZEROFG)
+    if (zero) return zero->OffsetNs(index);
+#endif
+    return 0;
+}
+
+void Lsfg::Presented(bool generated) {
+    if (generated) ++stats->hud_generated;
+    else ++stats->hud_real;
+}
+
 Lsfg::~Lsfg() {
+    // The local ZeroFG context retires on its last present timeline tick.
+    // It never initializes Bloodframe or owns cross-device semaphores.
+    if (IsZero()) return;
     const vk::Device device = instance.GetDevice();
     // The framegen device may still be working on the last batch: wait for it before the context
     // and the buffers it writes go.
@@ -528,6 +564,12 @@ vk::Semaphore Lsfg::Reuse(RingSemaphore& entry) {
 }
 
 void Lsfg::OutputSubmitted(u32 index, u64 tick) {
+#if defined(GOW3_PORT_ZEROFG)
+    if (zero) {
+        zero->Submitted(tick);
+        return;
+    }
+#endif
     if (index < output_wait.size()) {
         output_wait[index][output_slot[index]].tick = tick;
     }
@@ -548,7 +590,7 @@ bool Lsfg::ImportSyncFile(vk::Semaphore semaphore, int fd) {
 }
 
 int Lsfg::ProcessFrame(Scheduler& scheduler, vk::Image image, u32 width, u32 height, vk::Semaphore ready,
-                       u64 ready_tick, u64 latency_id) {
+                       u64 ready_tick, u64 latency_id, u32 available, bool reset) {
     if (failed) {
         return -1;
     }
@@ -561,6 +603,14 @@ int Lsfg::ProcessFrame(Scheduler& scheduler, vk::Image image, u32 width, u32 hei
         }
     }
     last_frame = begin;
+#if defined(GOW3_PORT_ZEROFG)
+    if (zero) {
+        const int n = zero->Process(scheduler, image, width, height, ready, ready_tick,
+                                    available, reset);
+        for (int i = 0; i < n; ++i) outputs[i] = {zero->Output(i), {}, {}};
+        return n;
+    }
+#endif
     if (!EnsureContext(width, height)) {
         Disable("the frame generation context could not be created");
         return -1;
@@ -810,8 +860,6 @@ int Lsfg::ProcessFrame(Scheduler& scheduler, vk::Image image, u32 width, u32 hei
     stats->present_ms += std::chrono::duration<double, std::milli>(Clock::now() - present_start).count();
     ++stats->real;
     stats->generated += count;
-    ++stats->hud_real;
-    stats->hud_generated += count;
     static const bool print_stats = EnvFlag("GOW3_LSFG_STATS", false);
     const double window = std::chrono::duration<double>(Clock::now() - stats->window_start).count();
     if (print_stats && window >= 5.0 && stats->real) {

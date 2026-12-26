@@ -1,4 +1,4 @@
-name: Check ZeroFG 1.3 and V79 native dependencies
+name: Test ZeroFG Vulkan interpolation and Lite 2x startup on packaged launcher
 on:
   push:
     branches:
@@ -48,6 +48,7 @@ jobs:
           curl -fLsS --retry 3 --max-time 240 'https://github.com/pellaaa93/asterwake/releases/download/v1.0.13-odin3-fsr4/asterwake-1.0.13-odin3-fsr4-debugkey.apk' -o "$RUNNER_TEMP/model.apk"
           curl -fLsS --retry 3 --max-time 240 'https://repo.maven.apache.org/maven2/com/qualcomm/qti/qnn-runtime/2.52.0/qnn-runtime-2.52.0.aar' -o "$RUNNER_TEMP/qnn.aar"
           python3 tools/android/bionic/stage_lite.py --private "$RUNNER_TEMP/model.apk" "$RUNNER_TEMP/qnn.aar" out/port-lite --generator "$src/dm/gfx/tools/fsr4_lite_720.py"
+          python3 tools/android/bionic/lite_manifest.py out/port-lite out/lite_manifest.txt
           clang="$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang"
           for f in fsr412_lite fsr4_qnn; do
             "$clang" -std=gnu11 -DVK_USE_PLATFORM_ANDROID_KHR=1 -fsyntax-only "gpu/third_party/port_lite/$f.c"
@@ -77,58 +78,67 @@ jobs:
               caps.update(re.findall(r'OpCapability (\w+)',asm))
           print('PASS: ZeroFG shader validation',len(mods),sorted(caps))
           PY
-      - uses: mamba-org/setup-micromamba@v2
-        with:
-          environment-file: ci/environment.yml
-          cache-environment: true
-          init-shell: bash
-      - name: Host headers and native tools
-        shell: bash -el {0}
-        run: |
-          bash ci/setup-deps.sh "$CONDA_PREFIX"
-          echo "GOW3_BIONIC_HEADERS=$CONDA_PREFIX" >> "$GITHUB_ENV"
-          echo "GOW3_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
-        id: deps
-        with:
-          path: .local-deps/android/bionic-prefix
-          key: arm64-r29-26-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
-      - name: Build Bionic static dependencies
-        if: steps.deps.outputs.cache-hit != 'true'
-        shell: bash -el {0}
-        run: bash tools/android/bionic/build_deps.sh
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/ccache
-          key: renderer-r29-26-${{ github.sha }}
-          restore-keys: renderer-r29-26-
-      - name: Build ARM64 renderer from source
-        shell: bash -el {0}
+      - name: Pin both ARM64 runtimes to the signed 0.25 build for the renderer update
         run: |
           set -euo pipefail
-          export CMAKE_CXX_COMPILER_LAUNCHER=ccache CMAKE_C_COMPILER_LAUNCHER=ccache
-          export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=1400M
-          bash tools/android/bionic/build_gpu.sh
-          ccache -s
-          llvm="$GOW3_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          "$llvm/llvm-strip" --strip-unneeded out/bionic/lib/libgow3gpu.so
-          readelf -dW out/bionic/lib/libgow3gpu.so | grep -E 'SONAME|NEEDED|RPATH'
-          du -h out/bionic/lib/libgow3gpu.so
+          mkdir -p out
+          curl -fsSL --retry 4 --max-time 240 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.25/gow3-android-port-0.25.apk' -o /tmp/prev.apk
+          echo '4ddbce39d91542e7264c7e95fcbca60d19b40b955850fb24cd43ef1bc30a7d7f  /tmp/prev.apk' | sha256sum -c -
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 30 --print-certs /tmp/prev.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574'
           python3 - <<'PY'
-          from pathlib import Path
-          lib = Path('out/bionic/lib/libgow3gpu.so').read_bytes()
-          for s in (b'PORT_LITE ', b'GOW3_PORT_LITE_DIR', b'libQnnHtp.so'):
-              assert s in lib, s
-          print("PASS: built Android renderer contains the Lite bridge and QNN loader")
+          import io, tarfile, zipfile, sys, subprocess
+          sys.path.insert(0, "tools/android/bionic")
+          from ui_payload import select_renderer
+          with zipfile.ZipFile('/tmp/prev.apk') as apk:
+              data = apk.read('assets/runtime.payload')
+              with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as package:
+                  start = package.extractfile('gow3port/run-bionic.sh').read()
+                  staged = select_renderer(start)
+                  subprocess.run(["sh", "-n"], input=staged, check=True)
+                  assert b'mode=' in staged and b'GOW3_PORT_LITE_DIR' in staged
+                  for line in staged.splitlines():
+                      if line.startswith((b'mode=', b'runtime=', b'export GOW3_BIONIC_RUNNER=')): print(line)
+                  assert b'GOW3_LSFG_SYNC=host' in start
+                  assert b'unset GOW3_LSFG_FRAMES' not in start
+                  wanted = {b'GOW3_LSFG_FRAMES', b'GOW3_LSFG_STATS', b'framegen.stats'}
+                  for member in package.getmembers():
+                      if not member.isfile() or '/arm64/' not in member.name or member.size<100000: continue
+                      blob = package.extractfile(member).read()
+                      if blob[:4]==b'\x7fELF':
+                          wanted={key for key in wanted if key not in blob}
+                          if not wanted: break
+                  if wanted: raise SystemExit("Unsupported LSFG controls: "+str(wanted))
+          print('PASS: packaged ARM64 renderer contains live LSFG frame depth, telemetry and host fence support')
           PY
-      - name: Cache completed native builds before packaging
-        if: steps.deps.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: .local-deps/android/bionic-prefix
-          key: arm64-r29-26-${{ hashFiles('tools/android/bionic/build_deps.sh') }}
-      - uses: actions/cache/save@v4
-        if: always() && !cancelled()
-        with:
-          path: ~/.cache/ccache
-          key: renderer-r29-26-${{ github.sha }}
+          cp /tmp/prev.apk out/port-0.25.apk
+          python3 tests/verify_lite_runner.py
+          echo "GOW3_DUAL_RENDERER=1" >> "$GITHUB_ENV"
+      - name: Exercise Vulkan barriers, layered texture readback and renderer selection
+        run: |
+          set -euo pipefail
+          python3 tests/test_port_renderer.py
+          python3 tests/test_port_renderer_perf.py
+          g++ -std=c++20 -O2 -pthread -Igpu/shadps4 tests/test_warmup_inbox.cpp -o /tmp/warmup
+          /tmp/warmup
+          python3 tests/test_android_partial_height.py
+          g++ -std=c++20 -O2 -Igpu/shadps4 tests/test_readback_queue.cpp -o /tmp/test-readback
+          /tmp/test-readback
+          echo 'PASS: released readback byte dependencies and neighboring writes'
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers glslang-tools spirv-tools
+          bash tests/run_zerofg_smoke.sh
+          g++ -std=c++20 -D__ANDROID__ -Igpu/shim -Igpu/shadps4 gpu/shim/gow3_lsfg_state.cpp tests/test_fg_state_050.cpp -o /tmp/fg-state
+          /tmp/fg-state "$RUNNER_TEMP/state"
+          python3 tests/test_spatial_scalers.py
+          python3 tests/test_port_msaa.py
+          for t in shader_prefetch lsfg_pacing; do
+            g++ -std=c++20 -O2 -pthread -Igpu/shadps4 "tests/test_$t.cpp" -o "/tmp/$t"
+            "/tmp/$t"
+          done
+          g++ -std=c++20 -O2 -Igpu/shadps4 tests/test_port_sync2.cpp -lvulkan -o /tmp/test-sync2
+          export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -name 'lvp*.json' -print -quit)"
+          test -f "$VK_ICD_FILENAMES"
+          export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation XDG_RUNTIME_DIR="$RUNNER_TEMP"
+          export VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
+          /tmp/test-sync2 2>&1 | tee /tmp/sync-test.log
+          if grep -Eq 'VUID-|Validation Error|SYNC-HAZARD|ERROR / SPEC' /tmp/sync-test.log; then exit 1; fi

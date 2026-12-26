@@ -51,6 +51,7 @@ namespace Vulkan {
 
 class Instance;
 class Scheduler;
+class ZeroFg;
 
 class Lsfg {
 public:
@@ -89,7 +90,11 @@ public:
     /// frame generation failed and is off from now on. Output(i) is valid for i below the count.
     /// `latency_id`: gow3port 未移植 BB 的逐级延迟记录，恒传 0（no-op）。
     int ProcessFrame(Scheduler& scheduler, vk::Image image, u32 width, u32 height, vk::Semaphore ready,
-                     u64 ready_tick, u64 latency_id = 0);
+                     u64 ready_tick, u64 latency_id = 0, u32 available = 4, bool reset = false);
+    bool IsZero() const;
+    u64 OutputOffsetNs(u32 index) const;
+    // Count real and interpolated frames only when handed to Android.
+    void Presented(bool generated);
     const Output& GetOutput(u32 index) const {
         return outputs[index];
     }
@@ -123,6 +128,9 @@ private:
     std::unique_ptr<Api> api;
     std::unique_ptr<Context> context;
     std::unique_ptr<Stats> stats;
+#if defined(GOW3_PORT_ZEROFG)
+    std::unique_ptr<ZeroFg> zero;
+#endif
     Gow3LsfgState::State settings;
     u32 multiplier = 0;
     u32 shared_format = 0; ///< VkFormat of the shared images

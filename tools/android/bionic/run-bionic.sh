@@ -283,23 +283,41 @@ esac
 
 # BEGIN PORT OUTPUT
 unset GOW3_PORT_LITE_DIR
+# The legacy renderer predates the engine selector. Do not let it interpret
+# a ZeroFG request as a Bloodframe launch after preflight fallback.
+fg_state="$base/framegen.state"
+if [ "$mode" = game ] && [ "${GOW3_PORT_RENDERER:-}" != sync2 ] &&
+   [ -r "$fg_state" ] && grep -qx 'zero_fg=1' "$fg_state"; then
+    unset GOW3_LSFG_MULTIPLIER
+    if sed 's/^multiplier=.*/multiplier=0/' "$fg_state" > "$fg_state.off.$" &&
+       mv -f "$fg_state.off.$" "$fg_state"; then
+        echo 'PORT_FG off reason=classic-fallback'
+    else
+        export GOW3_LSFG_STATE_FILE=/dev/null
+    fi
+fi
 if [ "${GOW3_PORT_SCALER:-off}" = fsr41 ]; then
     # No runtime activation, remote services, external paths or elevated privileges.
     fg=0
     if [ -r "$base/framegen.state" ]; then
         fg=$(sed -n 's/^multiplier=//p' "$base/framegen.state" | tail -n 1)
     fi
-    case "$fg" in ""|0|1) ;; *) fg=busy ;; esac
+    case "$fg" in ""|0|1|2) ;; *) fg=busy ;; esac
+    lite_root="$files/port-lite-v79/ready"
+    if [ ! -s "$lite_root/complete" ]; then lite_root="$runtime"; fi
     if [ "${GOW3_PORT_LITE_ELIGIBLE:-}" = 1 ] && [ "$mode" = game ] &&
        [ "${GOW3_PORT_RENDERER:-}" = sync2 ] && [ "$fg" != busy ] &&
-       [ -s "$runtime/fsr4/fsr412_lite/weights.bin" ] &&
-       [ -s "$runtime/fsr4/adsp/libQnnHtpV79Skel.so" ] &&
-       [ -s "$runtime/lib/libQnnHtpV79Stub.so" ]; then
-        export GOW3_PORT_LITE_DIR="$runtime/fsr4"
+       [ -s "$lite_root/fsr4/fsr412_lite/weights.bin" ] &&
+       [ -s "$lite_root/fsr4/adsp/libQnnHtpV79Skel.so" ] &&
+       [ -s "$lite_root/lib/libQnnHtpV79Stub.so" ]; then
+        export GOW3_PORT_LITE_DIR="$lite_root/fsr4"
+        if [ "$lite_root" != "$runtime" ]; then
+            export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-$runtime/lib}:$lite_root/lib"
+        fi
         echo "PORT_LITE loading 0 0 0 0 sm8750-v79"
     else
         export GOW3_PORT_SCALER=off GOW3_PORT_OUTPUT=
-        echo "PORT_LITE off 0 0 0 0 requires-sync2-v79-pack-and-fg-off"
+        echo "PORT_LITE off 0 0 0 0 requires-sync2-v79-pack-and-fg-at-most-2x"
     fi
 fi
 if [ "${GOW3_PORT_RENDERER:-}" = sync2 ]; then
