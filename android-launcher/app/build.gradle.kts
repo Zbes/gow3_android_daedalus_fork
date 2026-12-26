@@ -33,8 +33,8 @@ android {
                 // Install beside the upstream build without touching its saves or signature.
                 if (providers.gradleProperty("gow3Rumble").orNull == "true") {
                     applicationId = "com.gow3.android.port"
-                    versionCode = 55
-                    versionName = "0.55"
+                    versionCode = 56
+                    versionName = "0.56"
                     manifestPlaceholders["appLabel"] = "@string/app_name"
                 }
             }

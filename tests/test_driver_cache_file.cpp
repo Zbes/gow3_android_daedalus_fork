@@ -44,14 +44,58 @@ int main() {
     auto different = id;
     ++different.driver;
     assert(Load(file,different).empty());
+    // First periodic snapshot always runs. Unchanged data can acknowledge
+    // the observed revision just like a write. Another slot remains independent.
+    SlotRevision main_slot, worker, other;
+    const auto initial = worker.Begin(true, 1);
+    assert(initial && *initial == 0);
+    const auto unchanged = Checkpoint(file, data, id, &saved);
+    assert(unchanged == SaveResult::Unchanged);
+    worker.Finish(*initial, unchanged);
+    assert(!worker.Begin(true, 1));
+    assert(other.Begin(true, 2));
+    const auto first_main = main_slot.Begin(true, 0);
+    assert(first_main);
+    main_slot.Finish(*first_main, SaveResult::Written);
+    assert(main_slot.Begin(true, 0)); // Untracked main-cache work must be included.
+
+    // A worker finishes while the previous checkpoint is in flight.
+    worker.Changed();
+    const auto snapshot = worker.Begin(true, 1);
+    assert(snapshot && *snapshot == 1);
+    worker.Changed();
+    worker.Finish(*snapshot, SaveResult::Written);
+    const auto raced = worker.Begin(true, 1);
+    assert(raced && *raced == 2);
+    worker.Finish(*raced, SaveResult::Unchanged);
+    assert(!worker.Begin(true, 1));
+
+    // Explicit sync/exit always queries. A failed driver query or short
+    // snapshot (without Finish) must leave the slot pending for the next tick.
+    assert(worker.Begin(false, 1));
+    const auto retry = worker.Begin(true, 1);
+    assert(retry && *retry == 2);
+    worker.Finish(*retry, SaveResult::Unchanged);
+    assert(!worker.Begin(true, 1));
+    worker.Changed(); // Seeding/merging changes the worker, too.
+    const auto merged = worker.Begin(true, 1);
+    assert(merged && *merged == 3);
     const auto old_hash = saved;
     const auto previous = data;
     data.back() ^= 1;
     assert(fs::create_directory(temporary));
-    assert(!Save(file,data,id,&saved) && saved == old_hash);
+    const auto failed = Checkpoint(file, data, id, &saved);
+    assert(failed == SaveResult::Failed && saved == old_hash);
+    worker.Finish(*merged, failed);
+    const auto retry_write = worker.Begin(true, 1);
+    assert(retry_write && *retry_write == *merged);
     assert(Load(file,id) == previous);
     assert(fs::remove(temporary));
-    assert(Save(file,data,id,&saved) && saved != old_hash && !fs::exists(temporary));
+    const auto written = Checkpoint(file, data, id, &saved);
+    assert(written == SaveResult::Written && saved != old_hash && !fs::exists(temporary));
+    worker.Finish(*retry_write, written);
+    assert(!worker.Begin(true, 1) && worker.Begin(false, 1));
+    std::puts("PASS: worker cache revision, merge, concurrent update, retry and forced final snapshot");
     assert(Load(file,id) == data);
     auto bad = data;
     bad[0] = 0;

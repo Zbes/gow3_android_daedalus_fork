@@ -374,6 +374,7 @@
     <string name="home_compile_aot">Compile ARM64</string>
     <string name="home_cpu_aot">ARM64 AOT</string>
     <string name="param_ub2_msaa">MSAA 1x</string>
+    <string name="patch_msaa_1x_hint">Off keeps the original game settings. On uses one sample in supported scenes and may make edges look rougher.</string>
     <string name="param_desc_ub2_msaa">Single-sample scene patch, discovered on the installed executable. May increase aliasing. Restart required.</string>
     <string name="param_ub2_texture_lod">Texture LOD +0.5</string>
     <string name="param_desc_ub2_texture_lod">Use coarser mipmaps for eligible world textures. Does not change geometry LOD. Restart required.</string>

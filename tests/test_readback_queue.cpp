@@ -184,4 +184,28 @@ int main() {
     assert(!exposure()); // The requested latest generation must be present.
     queue.Retire([](auto) { return true; }, [](auto&) {});
     assert(rewatched == 1 && stats.ordered == 2 && queue.Bytes() == 0);
+
+    using VideoCore::PackedLinear8x8;
+    static_assert(PackedLinear8x8(8,8,8,256,false,true,true));
+    static_assert(!PackedLinear8x8(8,8,8,256,true,true,true));
+    static_assert(!PackedLinear8x8(8,8,8,256,false,false,true));
+    static_assert(!PackedLinear8x8(8,8,8,256,false,true,false));
+    static_assert(!PackedLinear8x8(8,8,16,512,false,true,true));
+    static_assert(!PackedLinear8x8(8,8,8,512,false,true,true));
+    static_assert(!PackedLinear8x8(4,8,8,256,false,true,true));
+    published.clear();
+    queue.Push(addr,256,25,21,{41,78});
+    queue.Push(addr+256,256,25,22,{42,73});
+    queue.Push(addr,256,26,23,latest);
+    assert(!queue.RetainSource(addr,256,256,latest,verify,restore));
+    assert(queue.RetainSource(addr,256,256,latest,verify,restore,true));
+    assert(!queue.RetainSource(addr,256,256,latest,[]{return false;},restore,true));
+    assert(!queue.RetainSource(addr,256,256,ReadbackWriter{42,79},verify,restore,true));
+    int checks=0;
+    queue.Retire([&](auto tick) { ++checks; return tick <= 25; },complete);
+    assert(checks == 2 && queue.Bytes() == 256);
+    assert((published == std::vector<int>{21,22}));
+    assert(queue.RequiredTick(addr,256,true) == 26);
+    queue.Retire([](auto tick){return tick == 26;},complete);
+    assert((published == std::vector<int>{21,22,23}) && queue.Bytes() == 0);
 }

@@ -355,12 +355,14 @@ void TextureCache::ProcessDownloadImages() {
                     readbacks_released = 0;
                     if (refresh_candidates) {
                         std::printf("PORT_READBACK_REUSE retained=%llu candidates=%llu "
-                                    "ordered=%llu conflicts=%llu changed=%llu\n",
+                                    "ordered=%llu conflicts=%llu changed=%llu rgba8x8=%llu ordered8x8=%llu\n",
                                     static_cast<unsigned long long>(refresh_retained),
                                     static_cast<unsigned long long>(refresh_candidates),
                                     static_cast<unsigned long long>(refresh_stats.ordered),
                                     static_cast<unsigned long long>(refresh_stats.conflicts),
-                                    static_cast<unsigned long long>(refresh_stats.changed));
+                                    static_cast<unsigned long long>(refresh_stats.changed),
+                                    static_cast<unsigned long long>(refresh_stats.small_candidates),
+                                    static_cast<unsigned long long>(refresh_stats.small_ordered));
                         refresh_candidates = refresh_retained = 0;
                         refresh_stats = {};
                     }
@@ -1647,15 +1649,21 @@ bool TextureCache::RetainPendingSource(Image& image) {
     const bool ordered_exposure = info.size.width == 1 && info.size.height == 1 &&
         info.num_bits == 32 && info.pixel_format == vk::Format::eR16G16Sfloat &&
         image.last_gpu_write == image.alias_generation;
+    const bool packed_rgba = PackedLinear8x8(info.size.width, info.size.height, info.pitch, size,
+        info.props.is_tiled, info.num_bits == 32 && info.pixel_format == vk::Format::eR8G8B8A8Unorm,
+        image.last_gpu_write == image.alias_generation && copy_size == size);
     std::scoped_lock lock{readback_mutex};
     ++refresh_candidates;
+    if (packed_rgba) ++refresh_stats.small_candidates;
+    const auto ordered_before = refresh_stats.ordered;
     if (!pending_readbacks.RetainSource(address, size, copy_size,
             {image.image_uid, image.alias_generation},
             [&] { return PortTexture::Unchanged(image.hash, GuestBaseline(image, 0, info.guest_size)); },
             [this](u64 addr, u64 bytes) { WatchReadback<true>(addr, bytes); },
-            ordered_exposure, &refresh_stats)) {
+            ordered_exposure || packed_rgba, &refresh_stats)) {
         return false;
     }
+    if (packed_rgba && refresh_stats.ordered != ordered_before) ++refresh_stats.small_ordered;
     // The queued bytes will replace the CPU snapshot on retirement. A later
     // real CPU write must not compare equal to a pre-publication mip hash.
     image.mip_hashes[0] = 0;

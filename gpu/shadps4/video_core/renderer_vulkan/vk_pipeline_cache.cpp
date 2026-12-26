@@ -18,6 +18,7 @@
 #include "gow3_threads.h"
 
 #include "common/hash.h"
+#include "common/scope_exit.h"
 #include "common/thread.h"
 #include "common/io_file.h"
 #include "common/path_util.h"
@@ -334,6 +335,7 @@ struct PipelineCache::DriverCacheState {
     std::jthread worker;
     std::vector<vk::PipelineCache> caches;
     std::vector<std::uint64_t> saved_hashes;
+    std::unique_ptr<DriverCacheFile::SlotRevision[]> revisions;
     std::filesystem::path File(size_t index) const {
         return directory / (std::to_string(index) + ".bin");
     }
@@ -341,12 +343,14 @@ struct PipelineCache::DriverCacheState {
         if (worker.joinable()) { worker.request_stop(); wake.notify_all(); worker.join(); }
     }
     ~DriverCacheState() { Stop(); }
-    void Save(vk::Device device) {
+    void Save(vk::Device device, bool periodic) {
         // Serialize checkpoints, but only block merges during the two driver calls.
         // The snapshot is owned by this worker through checksum and atomic replace.
         std::scoped_lock checkpoint{checkpoint_mutex};
         const auto& api = VULKAN_HPP_DEFAULT_DISPATCHER;
         for (size_t index = 0; index < caches.size(); ++index) {
+            const auto observed = revisions[index].Begin(periodic, index);
+            if (!observed) continue;
             size_t size = 0;
             {
                 std::scoped_lock lock{mutex};
@@ -362,7 +366,10 @@ struct PipelineCache::DriverCacheState {
                 if (api.vkGetPipelineCacheData(device, caches[index], &size, bytes.get()) != VK_SUCCESS ||
                     size < 32 || size > capacity) continue;
             }
-            if (DriverCacheFile::Save(File(index), {bytes.get(), size}, identity, &saved_hashes[index])) {
+            const auto result = DriverCacheFile::Checkpoint(
+                File(index), {bytes.get(), size}, identity, &saved_hashes[index]);
+            revisions[index].Finish(*observed, result);
+            if (result == DriverCacheFile::SaveResult::Written) {
                 std::printf("Driver pipeline cache: saved %zu bytes (slot %zu)\n", size, index);
             }
         }
@@ -411,6 +418,7 @@ void PipelineCache::StartDriverCache() {
     state.caches.push_back(*pipeline_cache);
     for (const auto& cache : worker_pipeline_caches) state.caches.push_back(*cache);
     state.saved_hashes.resize(state.caches.size());
+    state.revisions = std::make_unique<DriverCacheFile::SlotRevision[]>(state.caches.size());
     state.worker = std::jthread([this, &state](std::stop_token stop) {
         Common::SetCurrentThreadName("gow3:DriverCache");
         Common::SetCurrentThreadPriority(Common::ThreadPriority::Low);
@@ -418,7 +426,7 @@ void PipelineCache::StartDriverCache() {
         std::unique_lock lock{wait_mutex};
         while (!stop.stop_requested()) {
             state.wake.wait_for(lock, stop, std::chrono::seconds(30), [] { return false; });
-            if (!stop.stop_requested()) SaveDriverCache();
+            if (!stop.stop_requested()) SaveDriverCache(true);
         }
     });
 }
@@ -427,9 +435,9 @@ void PipelineCache::StopDriverCache() {
     if (driver_cache) driver_cache->Stop();
 }
 
-void PipelineCache::SaveDriverCache() {
+void PipelineCache::SaveDriverCache(bool periodic) {
     if (!driver_cache) return;
-    try { driver_cache->Save(instance.GetDevice()); }
+    try { driver_cache->Save(instance.GetDevice(), periodic); }
     catch (...) { LOG_WARNING(Render_Vulkan, "Driver pipeline cache checkpoint skipped"); }
 }
 
@@ -827,8 +835,9 @@ void PipelineCache::SeedWorkerCaches() {
     }
     std::unique_lock<std::mutex> driver_lock;
     if (driver_cache) driver_lock = std::unique_lock{driver_cache->mutex};
-    for (const auto& cache : worker_pipeline_caches) {
-        const auto result = instance.GetDevice().mergePipelineCaches(*cache, *pipeline_cache);
+    for (size_t i = 0; i < worker_pipeline_caches.size(); ++i) {
+        const auto result = instance.GetDevice().mergePipelineCaches(*worker_pipeline_caches[i], *pipeline_cache);
+        if (driver_cache) driver_cache->revisions[i + 1].Changed();
         ASSERT_MSG(result == vk::Result::eSuccess, "Failed to seed compiler pipeline cache");
     }
     worker_caches_seeded = true;
@@ -946,9 +955,14 @@ const GraphicsPipeline* PipelineCache::GetGraphicsPipeline(const DrawIndirectPar
                 Shader::Gcn::ScopedFetchShaderSnapshot snapshot{build->fetch[u32(SwStage::Vertex)]};
                 PhaseTimer compile{g_gow3_async_ns};
                 auto& s = build->selection;
+                const auto worker = AsyncCompiler::WorkerIndex();
+                // Vulkan may update this worker's cache even when compilation fails.
+                SCOPE_EXIT {
+                    if (driver_cache) driver_cache->revisions[worker + 1].Changed();
+                };
                 build->pipeline = std::make_unique<GraphicsPipeline>(
                     instance, scheduler, desc_heap, profile, s.graphics_key,
-                    *worker_pipeline_caches[AsyncCompiler::WorkerIndex()],
+                    *worker_pipeline_caches[worker],
                     s.infos, s.runtime_infos, s.fetch_shader, s.modules, build->data, false);
                 return build;
             });

@@ -237,7 +237,7 @@ private:
     std::vector<u8> LoadDriverCache();
     void StartDriverCache();
     void StopDriverCache();
-    void SaveDriverCache();
+    void SaveDriverCache(bool periodic = false);
     vk::UniquePipelineLayout pipeline_layout;
     Shader::Profile profile{};
     Shader::Pools pools;

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <array>
+#include <atomic>
+#include <optional>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -75,19 +77,44 @@ inline std::vector<std::uint8_t> Load(const std::filesystem::path& path, const I
         !Matches(header, data, id)) return {};
     return data;
 }
-// Returns true only for a new, completely written checkpoint.
-inline bool Save(const std::filesystem::path& path, std::span<const std::uint8_t> data,
-                 const Identity& id, std::uint64_t* saved_hash = nullptr) {
-    if (!ValidPayload(data, id)) return false;
+enum class SaveResult { Failed, Unchanged, Written };
+
+// Only Changed() runs on compiler threads. Begin and Finish are serialized
+// by the checkpoint mutex. A compile racing with a snapshot must remain
+// visible to the NEXT checkpoint, even if this snapshot reaches disk later.
+class SlotRevision {
+public:
+    void Changed() noexcept { revision.fetch_add(1, std::memory_order_release); }
+
+    std::optional<std::uint64_t> Begin(bool periodic, std::size_t slot) noexcept {
+        const auto observed = revision.load(std::memory_order_acquire);
+        // Slot zero also receives background warm-up and synchronous work.
+        if (periodic && slot != 0 && saved && *saved == observed) return std::nullopt;
+        saved.reset(); // Any failed query, short read or exception must retry.
+        return observed;
+    }
+
+    void Finish(std::uint64_t observed, SaveResult result) noexcept {
+        if (result != SaveResult::Failed) saved = observed;
+    }
+
+private:
+    std::atomic<std::uint64_t> revision{0};
+    std::optional<std::uint64_t> saved;
+};
+
+inline SaveResult Checkpoint(const std::filesystem::path& path, std::span<const std::uint8_t> data,
+                 const Identity& id, std::uint64_t* saved_hash) {
+    if (!ValidPayload(data, id)) return SaveResult::Failed;
     const auto hash = Checksum(data);
-    if (saved_hash && *saved_hash == hash) return false;
+    if (saved_hash && *saved_hash == hash) return SaveResult::Unchanged;
     const auto header = MakeHeader(data.size(), id, hash);
     std::error_code error;
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), error);
-    if (error) return false;
+    if (error) return SaveResult::Failed;
     auto temporary = path; temporary += ".tmp";
     std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
-    if (!file) return false;
+    if (!file) return SaveResult::Failed;
     file.write(reinterpret_cast<const char*>(header.data()), header.size());
     file.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
     file.close();
@@ -95,9 +122,14 @@ inline bool Save(const std::filesystem::path& path, std::span<const std::uint8_t
     if (!file || error) {
         std::error_code ignored;
         std::filesystem::remove(temporary, ignored);
-        return false;
+        return SaveResult::Failed;
     }
     if (saved_hash) *saved_hash = hash;
-    return true;
+    return SaveResult::Written;
+}
+// Retain the boolean API for callers interested only in actual writes.
+inline bool Save(const std::filesystem::path& path, std::span<const std::uint8_t> data,
+                 const Identity& id, std::uint64_t* saved_hash = nullptr) {
+    return Checkpoint(path, data, id, saved_hash) == SaveResult::Written;
 }
 } // namespace Vulkan::DriverCacheFile

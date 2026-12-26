@@ -281,6 +281,10 @@ internal fun ModsScreen() {
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(option.label), color = LauncherColors.textPrimary)
+                    if (option.key == "patch_msaa_1x") {
+                        Text(stringResource(R.string.patch_msaa_1x_hint),
+                            fontSize = 12.sp, color = LauncherColors.textMuted)
+                    }
                     if (effect) {
                         val previous = last?.contains(option.key) == true
                         val status = when {

@@ -334,6 +334,7 @@
     <string name="home_compile_aot">ARM64 컴파일</string>
     <string name="home_cpu_aot">ARM64 AOT</string>
     <string name="param_ub2_msaa">MSAA 1x</string>
+    <string name="patch_msaa_1x_hint">끄면 게임의 원래 MSAA 설정을 유지합니다. 켜면 지원되는 장면을 1배로 처리해 가장자리가 거칠어질 수 있습니다.</string>
     <string name="param_desc_ub2_msaa">설치된 실행 파일에서 호환되는 장면을 찾아 단일 샘플로 렌더링합니다. 계단 현상이 늘어날 수 있습니다. 재시작이 필요합니다.</string>
     <string name="param_ub2_texture_lod">텍스처 LOD +0.5</string>
     <string name="param_desc_ub2_texture_lod">일부 배경 텍스처에서 해상도가 낮은 밉맵을 사용합니다. 지오메트리 LOD는 유지됩니다. 재시작이 필요합니다.</string>

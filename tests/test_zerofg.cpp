@@ -8,6 +8,7 @@
 #include <vector>
 #include "zerofg/zerofg.h"
 #include "../gpu/shadps4/video_core/renderer_vulkan/zerofg_history.h"
+#include "../gpu/shadps4/video_core/renderer_vulkan/port_present_copy.h"
 
 namespace {
 using zerofg::Status;
@@ -41,7 +42,7 @@ struct Test {
     VkBuffer staging{};
     VkDeviceMemory host{};
     uint32_t* data{};
-    Surface frame{};
+    Surface frame{}, display{};
     std::array<Surface, 2> inputs{};
     std::array<Surface, 3> outputs{};
 
@@ -68,7 +69,7 @@ struct Test {
         image.format = output ? target : source;
         image.usage = output ? VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
                              : VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-        if (&surface == &frame) image.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        if (&surface == &frame || &surface == &display) image.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         image.creation_facts_known = true;
         VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         ci.imageType = VK_IMAGE_TYPE_2D;
@@ -150,6 +151,7 @@ struct Test {
         VK(vkMapMemory(device, host, 0, bi.size, 0, &ptr));
         data = static_cast<uint32_t*>(ptr);
         create_surface(frame, false);
+        create_surface(display, false);
         for (auto& in : inputs) create_surface(in, false);
         for (auto& out : outputs) create_surface(out, true);
     }
@@ -165,6 +167,7 @@ struct Test {
             vkDestroyImage(device, surface.image.image, nullptr);
             vkFreeMemory(device, surface.allocation, nullptr);
         };
+        release(display);
         release(frame);
         for (auto& surface : inputs) release(surface);
         for (auto& surface : outputs) release(surface);
@@ -241,6 +244,31 @@ struct Test {
         }
         for (auto& out : outputs) transition(out.image, VK_IMAGE_LAYOUT_GENERAL);
         submit_and_retire();
+    }
+
+    void present_copy() {
+        using namespace Vulkan::PortPresent;
+        static_assert(Choose(1920,1080,1920,1080,0,0,1920,1080,true)==Transfer::Copy);
+        static_assert(Choose(1920,1080,1920,1080,0,0,1920,1080,false)==Transfer::Blit);
+        static_assert(Choose(1280,720,1920,1080,0,0,1920,1080,true)==Transfer::Blit);
+        static_assert(Choose(1280,720,1920,1200,0,60,1920,1140,true)==Transfer::ClearAndBlit);
+        static_assert(Choose(1280,720,1920,1080,0,0,1919,1080,false)==Transfer::ClearAndBlit);
+        static_assert(Choose(1280,720,2560,1080,320,0,2240,1080,false)==Transfer::ClearAndBlit);
+        begin();
+        transition(frame.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        transition(display.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        Copy(cmd, frame.image.image, display.image.image, width, height, vkCmdCopyImage);
+        transition(display.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        auto r = region(2);
+        vkCmdCopyImageToBuffer(cmd, display.image.image, display.image.layout, staging, 1, &r);
+        VkMemoryBarrier host_read{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        host_read.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        host_read.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                             0, 1, &host_read, 0, nullptr, 0, nullptr);
+        submit_and_retire();
+        for (uint32_t i = 0; i < pixels; ++i) CHECK(data[2*pixels+i] == data[pixels+i]);
+        std::puts("PASS: real RGBA8 output is byte-exact, scaling and generated frames retain blits");
     }
 
     void verify(uint32_t index, double phase) {
@@ -331,5 +359,6 @@ int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     Test test;
     test.upload();
+    test.present_copy();
     for (uint32_t factor : {2, 3, 4}) test.run(factor);
 }

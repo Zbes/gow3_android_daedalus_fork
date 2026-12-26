@@ -22,6 +22,7 @@
 #ifdef __ANDROID__
 #include "gow3_lsfg.h"  // zFitness native bloodframe integration
 #include "port_fg_route.h"
+#include "port_present_copy.h"
 #endif
 #include "video_core/renderer_vulkan/vk_warmup_inbox.h"
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
@@ -136,6 +137,35 @@ static vk::Rect2D FitImage(s32 frame_width, s32 frame_height, s32 swapchain_widt
     return MakeImageBlit(frame_width, frame_height, dst_rect.extent.width, dst_rect.extent.height,
                          dst_rect.offset.x, dst_rect.offset.y);
 }
+
+#ifdef __ANDROID__
+// The caller still owns the original acquire / release and source fences.
+static void TransferPresentImage(bool sync2, vk::CommandBuffer cmd, vk::Image src, vk::Image dst,
+                                 u32 width, u32 height, vk::Extent2D extent,
+                                 const vk::ImageSubresourceRange& color_range, bool exact_rgba8) {
+    const auto blit = MakeImageBlitFit(width, height, extent.width, extent.height);
+    const auto& offsets = blit.dstOffsets;
+    const auto path = PortPresent::Choose(width, height, extent.width, extent.height,
+        offsets[0].x, offsets[0].y, offsets[1].x, offsets[1].y, exact_rgba8);
+    if (path == PortPresent::Transfer::Copy) {
+        PortPresent::Copy(cmd, src, dst, width, height, VULKAN_HPP_DEFAULT_DISPATCHER.vkCmdCopyImage);
+        return;
+    }
+    if (path == PortPresent::Transfer::ClearAndBlit) {
+        cmd.clearColorImage(dst, vk::ImageLayout::eTransferDstOptimal,
+            vk::ClearColorValue{std::array<float, 4>{0.0f, 0.0f, 0.0f, 1.0f}}, color_range);
+        const vk::MemoryBarrier clear_done{
+            .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
+            .dstAccessMask = vk::AccessFlagBits::eTransferWrite,
+        };
+        PortSync::Barrier(sync2, cmd, vk::PipelineStageFlagBits::eTransfer,
+            vk::PipelineStageFlagBits::eTransfer, vk::DependencyFlagBits::eByRegion, clear_done, {}, {});
+    }
+    cmd.blitImage(src, vk::ImageLayout::eTransferSrcOptimal, dst,
+                  vk::ImageLayout::eTransferDstOptimal, blit, vk::Filter::eLinear);
+}
+
+#endif
 
 // gow3: screenshot capture and ImGui overlays removed; the port presents directly.
 
@@ -971,11 +1001,11 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
         PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eAllCommands,
                                vk::PipelineStageFlagBits::eTransfer, vk::DependencyFlagBits::eByRegion,
                                {}, {}, pre_barriers);
-        // A full-size blit overwrites the entire Android hardware buffer.
-        // Leave the black clear and its dependency for letterboxed output.
 #ifdef __ANDROID__
-        if (frame->width != extent.width || frame->height != extent.height)
-#endif
+        TransferPresentImage(instance.UsesPortSync2(), cmdbuf, frame->image, swapchain_image,
+            frame->width, frame->height, extent, color_range,
+            !frame->is_hdr && swapchain.GetSurfaceFormat().format == vk::Format::eR8G8B8A8Unorm);
+#else
         {
             const vk::ClearColorValue black{std::array<float, 4>{0.0f, 0.0f, 0.0f, 1.0f}};
             cmdbuf.clearColorImage(swapchain_image, vk::ImageLayout::eTransferDstOptimal, black,
@@ -992,6 +1022,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
                          vk::ImageLayout::eTransferDstOptimal,
                          MakeImageBlitFit(frame->width, frame->height, extent.width, extent.height),
                          vk::Filter::eLinear);
+#endif
         // gow3: the settings menu / FPS counter over the frame, at display resolution.
         const bool overlay = Gow3Overlay::Visible();
         const std::array post_barriers{
@@ -1317,10 +1348,8 @@ bool Presenter::PresentWithLsfg(Frame* frame, Frame& input) {
             PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eAllCommands,
                                    vk::PipelineStageFlagBits::eTransfer,
                                    vk::DependencyFlagBits::eByRegion, {}, {}, pre_barriers);
-            cmdbuf.blitImage(output.image, vk::ImageLayout::eTransferSrcOptimal, dst,
-                             vk::ImageLayout::eTransferDstOptimal,
-                             MakeImageBlitFit(input.width, input.height, extent.width, extent.height),
-                             vk::Filter::eLinear);
+            TransferPresentImage(instance.UsesPortSync2(), cmdbuf, output.image, dst,
+                                 input.width, input.height, extent, color_range, false);
             const auto [release_src, release_dst] = swapchain.ReleaseQueues();
             const vk::ImageMemoryBarrier to_present{
                 .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
@@ -1433,19 +1462,9 @@ bool Presenter::PresentWithLsfg(Frame* frame, Frame& input) {
         PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eAllCommands,
                                vk::PipelineStageFlagBits::eTransfer,
                                vk::DependencyFlagBits::eByRegion, {}, {}, pre_barriers);
-        const vk::ClearColorValue black{std::array<float, 4>{0.0f, 0.0f, 0.0f, 1.0f}};
-        cmdbuf.clearColorImage(dst, vk::ImageLayout::eTransferDstOptimal, black, color_range);
-        const vk::MemoryBarrier clear_done{
-            .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
-            .dstAccessMask = vk::AccessFlagBits::eTransferWrite,
-        };
-        PortSync::Barrier(instance.UsesPortSync2(), cmdbuf, vk::PipelineStageFlagBits::eTransfer,
-                               vk::PipelineStageFlagBits::eTransfer,
-                               vk::DependencyFlagBits::eByRegion, clear_done, {}, {});
-        cmdbuf.blitImage(frame->image, vk::ImageLayout::eTransferSrcOptimal, dst,
-                         vk::ImageLayout::eTransferDstOptimal,
-                         MakeImageBlitFit(frame->width, frame->height, extent.width, extent.height),
-                         vk::Filter::eLinear);
+        TransferPresentImage(instance.UsesPortSync2(), cmdbuf, frame->image, dst,
+            frame->width, frame->height, extent, color_range,
+            !frame->is_hdr && swapchain.GetSurfaceFormat().format == vk::Format::eR8G8B8A8Unorm);
         // 游戏内设置菜单叠加层与直通路径一致（显示分辨率）。
         const bool overlay = Gow3Overlay::Visible();
         const std::array post_barriers{

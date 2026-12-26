@@ -15,8 +15,17 @@ struct ReadbackWriter {
 
 // Owned by the readback queue's caller under its existing lock.
 struct ReadbackReuseStats {
-    std::uint64_t ordered{}, conflicts{}, changed{};
+    std::uint64_t ordered{}, conflicts{}, changed{}, small_candidates{}, small_ordered{};
 };
+
+// Only a tightly packed single-plane RGBA8 tile has the same byte range as
+// the linear copy. Never infer safety from a lack of observed CPU reads.
+constexpr bool PackedLinear8x8(std::uint32_t width, std::uint32_t height,
+                               std::uint32_t pitch, std::uint64_t size, bool tiled,
+                               bool rgba8, bool latest_writer) {
+    return width == 8 && height == 8 && pitch == 8 && size == 256 && !tiled &&
+           rgba8 && latest_writer;
+}
 
 // Copies retire in submission order, including overlapping guest ranges.
 template <typename Payload>
@@ -52,14 +61,14 @@ public:
         return 0;
     }
 
-    // A single pending copy must match the latest GPU write. For the exposure
-    // texel only, several generations can be in flight. Older copies are still
-    // published to RAM in order. None can invalidate the newer texel on GPU.
+    // The last pending copy must match the latest GPU write. For the two
+    // verified small targets, several generations can be in flight. Older
+    // copies are still published to RAM in order.
     // Include padding in the overlap check and verify the entire CPU snapshot.
     template <class Unchanged, class Rewatch>
     bool RetainSource(std::uint64_t address, std::uint64_t size, std::uint64_t copy_size,
                       ReadbackWriter writer, Unchanged unchanged, Rewatch rewatch,
-                      bool ordered_exposure = false, ReadbackReuseStats* stats = nullptr) {
+                      bool ordered_small = false, ReadbackReuseStats* stats = nullptr) {
         if (!writer.uid || !writer.generation || !copy_size || copy_size > size) return false;
         const auto conflict = [&] {
             if (stats) ++stats->conflicts;
@@ -73,7 +82,7 @@ public:
                 entry.writer.uid != writer.uid || !entry.writer.generation)
                 return conflict();
             if (own) {
-                if (!ordered_exposure || !own->tick || entry.tick <= own->tick ||
+                if (!ordered_small || !own->tick || entry.tick <= own->tick ||
                     entry.writer.generation <= own->writer.generation)
                     return conflict();
                 multiple = true;
@@ -125,7 +134,17 @@ public:
     }
     template <typename Ready, typename Complete>
     void Retire(Ready&& ready, Complete&& complete) {
-        while (!entries.empty() && ready(entries.front().tick)) {
+        // All copies from a completed submission share a timeline value.
+        // Still publish every entry in queue order and release every watcher.
+        bool have_tick = false;
+        std::uint64_t completed{};
+        while (!entries.empty()) {
+            const auto tick = entries.front().tick;
+            if (!have_tick || completed != tick) {
+                if (!ready(tick)) break;
+                completed = tick;
+                have_tick = true;
+            }
             complete(entries.front());
             bytes -= entries.front().size;
             entries.pop_front();
