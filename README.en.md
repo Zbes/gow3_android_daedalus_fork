@@ -12,6 +12,14 @@ Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
 Provide your own game files. LSFG requires your own `Lossless.dll`. ZeroFG works without it.
 
+## 0.54 test build
+
+- Going Home or turning the screen off pauses the game. **Press A on the controller** or **tap × on the screen** to continue after returning. The game does not receive the confirmation press.
+- **FSR 4.1 Lite** can continue on the GPU if NPU setup fails. Look for `HTP` or `F4H` when an NPU result is used and `Lite GPU` or `F4G` for GPU processing. The GPU path may increase power use.
+- [Lite processing and NPU verification](docs/FSR41-LITE.md#english)
+
+Auto-pause holds the current session in memory without creating a save file. After resuming, `presentation-events.log` records time paused (`pausedMs`) and estimated time in system suspend (`deepSleepEstimateMs`), both in milliseconds. Save before a long break because Android may reclaim the process.
+
 ## New in 0.53
 
 - Choose **Home → Video → Download Qualcomm QNN** to download, verify and register QNN 2.52.0. Keep the panel open until it finishes. For offline setup, choose **Import QNN file (.aar)**.
