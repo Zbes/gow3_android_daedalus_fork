@@ -2,6 +2,7 @@
 #include <cassert>
 #include <vector>
 #include "video_core/texture_cache/readback_queue.h"
+#include "video_core/texture_cache/port_texture_refresh.h"
 
 int main() {
     VideoCore::ReadbackQueue<int> queue;
@@ -73,4 +74,64 @@ int main() {
     published.clear();
     queue.Retire([](auto) { return true; }, complete);
     assert((published == std::vector<int>{8}));
+
+    // A same-page CPU write outside the exposure image temporarily drops the
+    // pending copy's watcher. Reusing the original GPU image does not cancel
+    // the CPU publication, and must restore its independent write protection.
+    using VideoCore::ReadbackWriter;
+    constexpr ReadbackWriter owner{41, 77};
+    constexpr std::uint64_t addr = 0x40000c00;
+    std::uint64_t cpu_hash = 42;
+    unsigned rewatched = 0;
+    auto verify = [&] { return VideoCore::PortTexture::Unchanged(42, cpu_hash); };
+    auto restore = [&](auto address, auto size) {
+        assert(address == addr && size == 128);
+        ++rewatched;
+    };
+    auto retain = [&](ReadbackWriter who) {
+        return queue.RetainSource(addr, 512, 128, who, verify, restore);
+    };
+    assert(!retain(owner));
+    queue.Push(addr, 128, 12, 9, owner);
+    assert(queue.ReleaseOutside(addr - 16, 8, 65536, release) == 1);
+    assert(queue.RequiredTick(addr, 4) == 0 && queue.RequiredTick(addr, 4, true) == 12);
+    assert(!retain({0, 77}) && !retain({41, 0}));
+    assert(!retain({42, 77}) && !retain({41, 78}));
+    assert(!queue.RetainSource(addr, 512, 64, owner, verify, restore));
+    assert(!queue.RetainSource(addr, 64, 128, owner, verify, restore));
+    assert(!queue.RetainSource(addr + 4, 512, 128, owner, verify, restore));
+    cpu_hash = 43;  // CPU edits outside the first texel still invalidate the source.
+    assert(!retain(owner));
+    cpu_hash = 0;   // No reliable snapshot.
+    assert(!retain(owner));
+    assert(rewatched == 0);
+    cpu_hash = 42;
+    assert(retain(owner) && retain(owner));
+    assert(rewatched == 1 && queue.RequiredTick(addr, 4) == 12);
+    assert(queue.ReleaseOutside(addr + 4, 8, 65536, release) == 0);
+    assert(queue.Bytes() == 128);
+    published.clear();
+    queue.Retire([](auto tick) { return tick < 12; }, complete);
+    assert(published.empty());
+    queue.Retire([](auto tick) { return tick == 12; }, complete);
+    assert((published == std::vector<int>{9}));
+    assert(!retain(owner) && queue.Bytes() == 0);
+
+    // Foreign writes, including ones in the padded part of the guest image,
+    // and ambiguous duplicates always require normal ordered resolution.
+    queue.Push(addr, 128, 13, 10, owner);
+    queue.Push(addr + 128, 4, 14, 11, {99, 21});
+    assert(!retain(owner));
+    assert(queue.RequiredTick(addr, 512, true) == 14);
+    queue.Cancel(addr + 128, 4, [](auto&) {}, true);
+    queue.Push(addr + 512, 4, 15, 12); // same page but outside the allocation
+    assert(retain(owner) && queue.RequiredTick(addr, 512, true) == 13);
+    queue.Push(addr, 128, 16, 13, owner);
+    assert(!retain(owner) && queue.RequiredTick(addr, 512, true) == 16);
+    queue.Cancel(addr, 128, [](auto&) {}, true);
+    assert(!retain(owner));
+    published.clear();
+    queue.Retire([](auto) { return true; }, complete);
+    assert((published == std::vector<int>{12}));
+    assert(queue.Bytes() == 0);
 }

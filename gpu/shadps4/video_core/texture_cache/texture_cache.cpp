@@ -125,21 +125,11 @@ bool TextureCache::ResolveReadbacks(VAddr address, u64 size, bool assume_locks,
     const bool exact = ExactReadbackWaits() &&
         (source == ReadbackSource::ImageRefresh || source == ReadbackSource::BufferForImage ||
          source == ReadbackSource::ImageFree);
-    {
-        std::scoped_lock lock{readback_mutex};
-        // Stale mode, byte rule: God of War III writes every frame to the page that holds a
-        // 1x1 exposure copy, but not to its bytes. That write need not wait for the GPU: the
-        // copy only stops protecting its page and is still published when the GPU is done.
-        if (stale_readbacks && source == ReadbackSource::CpuWrite) {
-            readbacks_released += pending_readbacks.ReleaseOutside(address, size, 64_KB,
-                [this](auto& entry) { WatchReadback<false>(entry.address, entry.size); });
-        }
-        if (!pending_readbacks.RequiredTick(address, size, exact)) return false;
-    }
-    const auto resolve = [this, address, size, source, exact] {
+    // The caller holds readback_mutex through resolution. An inline GPU
+    // consumer already has the correct tick from its first queue lookup.
+    const auto resolve = [this, address, size, source](u64 tick) {
         const bool diag = Vulkan::WaitDiagnostics::Enabled();
-        std::scoped_lock lock{readback_mutex};
-        bool waited = false;
+        const bool waited = !scheduler.IsFree(tick);
         u64 wait_ns = 0;
         if (diag && (source == ReadbackSource::CpuRead || source == ReadbackSource::CpuWrite)) {
             // Which copied image the CPU touched while its copy was pending.
@@ -150,9 +140,8 @@ bool TextureCache::ResolveReadbacks(VAddr address, u64 size, bool assume_locks,
             }
         }
         Gow3Stats::Timer readback_timer{Gow3Stats::t_readback_wait};
-        if (const u64 tick = pending_readbacks.RequiredTick(address, size, exact)) {
-            ++readbacks_waited;
-            waited = !scheduler.IsFree(tick);
+        ++readbacks_waited;
+        if (waited) {
             const auto start = diag ? std::chrono::steady_clock::now()
                                     : std::chrono::steady_clock::time_point{};
             scheduler.Wait(tick);
@@ -160,12 +149,32 @@ bool TextureCache::ResolveReadbacks(VAddr address, u64 size, bool assume_locks,
                 wait_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                               std::chrono::steady_clock::now() - start).count();
             }
-            RetireReadbacks();
         }
+        RetireReadbacks();
         if (diag) readback_sources.Record(source, waited, wait_ns, size);
     };
-    if (assume_locks) resolve();
-    else liverpool->SendCommand<true>(resolve);
+    {
+        std::scoped_lock lock{readback_mutex};
+        // Stale mode, byte rule: God of War III writes every frame to the page that holds a
+        // 1x1 exposure copy, but not to its bytes. That write need not wait for the GPU: the
+        // copy only stops protecting its page and is still published when the GPU is done.
+        if (stale_readbacks && source == ReadbackSource::CpuWrite) {
+            readbacks_released += pending_readbacks.ReleaseOutside(address, size, 64_KB,
+                [this](auto& entry) { WatchReadback<false>(entry.address, entry.size); });
+        }
+        const u64 tick = pending_readbacks.RequiredTick(address, size, exact);
+        if (!tick) return false;
+        if (assume_locks) {
+            resolve(tick);
+            return true;
+        }
+    }
+    // The queue may have changed before a guest thread's command reaches
+    // the GPU thread. Recheck there without holding the lock across dispatch.
+    liverpool->SendCommand<true>([this, address, size, exact, resolve] {
+        std::scoped_lock lock{readback_mutex};
+        if (const u64 tick = pending_readbacks.RequiredTick(address, size, exact)) resolve(tick);
+    });
     return true;
 }
 
@@ -307,7 +316,8 @@ void TextureCache::ProcessDownloadImages() {
                         }
                     }
                     pending_readbacks.Push(copy->guest_address, copy->size,
-                        scheduler.CurrentTick(), copy->staging);
+                        scheduler.CurrentTick(), copy->staging,
+                        {image.image_uid, image.last_gpu_write});
                     has_pending_readbacks.store(true, std::memory_order_release);
                     ++readbacks_queued;
                     readbacks_peak_bytes = std::max(readbacks_peak_bytes, pending_readbacks.Bytes());
@@ -331,6 +341,12 @@ void TextureCache::ProcessDownloadImages() {
                     std::printf("Readback byte rule: %llu CPU writes went on without waiting\n",
                                 static_cast<unsigned long long>(readbacks_released));
                     readbacks_released = 0;
+                    if (refresh_candidates) {
+                        std::printf("PORT_READBACK_REUSE retained=%llu candidates=%llu\n",
+                                    static_cast<unsigned long long>(refresh_retained),
+                                    static_cast<unsigned long long>(refresh_candidates));
+                        refresh_candidates = refresh_retained = 0;
+                    }
                 }
                 std::ranges::sort(readback_images, std::greater{}, &ReadbackImageStat::copies);
                 for (u32 i = 0; i < 4 && readback_images[i].copies; ++i) {
@@ -535,7 +551,9 @@ void TextureCache::CopyAlias(ImageId src_id, ImageId dst_id, const Extent3D& ext
 
 void TextureCache::PublishAliasWrite(ImageId image_id) {
     Image& image = slot_images[image_id];
-    image.alias_generation = ++alias_generation;
+    const u64 generation = ++alias_generation;
+    image.last_gpu_write = generation;
+    image.alias_generation = generation;
     if (False(image.flags & ImageFlagBits::Aliased)) {
         return;
     }
@@ -1581,10 +1599,54 @@ ImageView& TextureCache::FindDepthTarget(ImageId image_id, const ImageDesc& desc
     return slot_images[image_id].FindView(desc.view_info, false);
 }
 
+// A CPU write elsewhere on the exposure image's page can mark this image
+// MaybeCpuDirty. If the queued publication is this same GPU write, waiting
+// for RAM and uploading it straight back to its source is unnecessary.
+bool TextureCache::RetainPendingSource(Image& image) {
+    constexpr auto required = ImageFlagBits::Registered | ImageFlagBits::GpuModified |
+                              ImageFlagBits::MaybeCpuDirty;
+    constexpr auto checked = required | ImageFlagBits::CpuDirty | ImageFlagBits::GpuDirty |
+                             ImageFlagBits::Aliased;
+    if ((image.flags & checked) != required || !image.hash || !instance.UsesPortSync2() ||
+        !ExactReadbackWaits() || !has_pending_readbacks.load(std::memory_order_acquire) ||
+        !FullyWatched(image)) {
+        return false;
+    }
+    const auto& info = image.info;
+    // One tracked page and one uncompressed colour plane. Keep the existing
+    // tiled upload rules except for the single-texel exposure target.
+    const u64 address = info.guest_address;
+    const u64 size = info.guest_size;
+    if (!address || !size || size > 4096 - (address & 4095) ||
+        info.resources.levels != 1 || info.resources.layers != 1 || info.size.depth != 1 ||
+        info.num_samples != 1 || info.guest_samples != 1 || info.props.is_depth ||
+        info.props.is_block || info.props.is_volume ||
+        (info.props.is_tiled && (info.size.width != 1 || info.size.height != 1))) {
+        return false;
+    }
+    const u64 copy_size = u64{info.pitch} * info.size.height * (info.num_bits / 8);
+    std::scoped_lock lock{readback_mutex};
+    ++refresh_candidates;
+    if (!pending_readbacks.RetainSource(address, size, copy_size,
+            {image.image_uid, image.alias_generation},
+            [&] { return PortTexture::Unchanged(image.hash, GuestBaseline(image, 0, info.guest_size)); },
+            [this](u64 addr, u64 bytes) { WatchReadback<true>(addr, bytes); })) {
+        return false;
+    }
+    // The queued bytes will replace the CPU snapshot on retirement. A later
+    // real CPU write must not compare equal to a pre-publication mip hash.
+    image.mip_hashes[0] = 0;
+    image.hash = 0;
+    image.flags &= ~ImageFlagBits::MaybeCpuDirty;
+    ++refresh_retained;
+    return true;
+}
+
 void TextureCache::RefreshImage(Image& image) {
     if (False(image.flags & ImageFlagBits::Dirty) || image.info.guest_samples > 1) {
         return;
     }
+    if (RetainPendingSource(image)) return;
     ResolveReadbacks(image.info.guest_address, image.info.guest_size, true,
                      ReadbackSource::ImageRefresh);
     Gow3Stats::Timer timer{Gow3Stats::t_refresh};

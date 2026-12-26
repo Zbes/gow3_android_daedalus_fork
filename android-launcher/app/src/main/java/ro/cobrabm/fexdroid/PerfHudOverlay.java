@@ -49,9 +49,10 @@ final class PerfHudOverlay extends View {
     private final Paint pSep = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private final float cornerPx;
     private final String[] captions;
-    private final String[] readings={"—","—","—","—","—","—"};
-    private final float[] columns=new float[6];
-    private volatile int fields=HudFields.ALL;
+    private final String[] readings={"—","—","—","—","—","—","—"};
+    private final float[] columns=new float[readings.length];
+    private final InputLatency inputLatency;
+    private volatile int fields=HudFields.DEFAULT;
     private float scale=1f, graphWidth, space;
     private String compactMemory="—",compactGpu="—",compactFps="—";
     /** 最近一次绘制出的 HUD 矩形（视图坐标系）：触摸命中与拖动夹紧都用它。 */
@@ -107,15 +108,16 @@ final class PerfHudOverlay extends View {
 
     private final Context context;
 
-    PerfHudOverlay(Context context) {
+    PerfHudOverlay(Context context, InputLatency inputLatency) {
         super(context);
+        this.inputLatency=inputLatency;
         this.context = context;
         memory=context.getSystemService(ActivityManager.class);
         battery=context.getSystemService(BatteryManager.class);
         marginPx=MARGIN_DP*density;
         cornerPx=7*density;
         captions=new String[]{"FPS","CPU","GPU","RAM",context.getString(R.string.hud_battery),
-            context.getString(R.string.hud_power)};
+            context.getString(R.string.hud_power),"INPUT"};
         Typeface medium=Typeface.create("sans-serif-medium",Typeface.NORMAL);
         number.setTextSize(17*density);
         number.setTypeface(medium);
@@ -146,8 +148,14 @@ final class PerfHudOverlay extends View {
             release();
         } else {
             running = true;
+            syncInputTiming();
             if (sampler == null) startSampling();
         }
+    }
+
+    private void syncInputTiming() {
+        inputLatency.setEnabled(running && HudFields.selected(fields,HudFields.INPUT));
+        if (!inputLatency.enabled()) readings[6]="—";
     }
 
     private void startSampling() {
@@ -167,6 +175,7 @@ final class PerfHudOverlay extends View {
     /** 停止采样并退出采样线程；Activity 销毁时必须调用（spec「退出游戏停止采样」）。 */
     void release() {
         running = false;
+        syncInputTiming();
         if (sampler != null) {
             sampler.quitSafely();
             sampler = null;
@@ -209,6 +218,7 @@ final class PerfHudOverlay extends View {
                     if (!running || owner!=samplerHandler || mask!=fields) return;
                     readings[0]=rate; readings[1]=cpu; readings[2]=gpu;
                     readings[3]=ram; readings[4]=temp; readings[5]=power;
+                    if (inputLatency.enabled()) readings[6]=inputLatency.reading(SystemClock.uptimeMillis());
                     compactMemory=brief; compactGpu=shortGpu; compactFps=shortRate;
                     if (HudFields.graph(mask) && (valid || samples>0)) {
                         history[cursor]=Math.max(0,sample);
@@ -625,6 +635,7 @@ final class PerfHudOverlay extends View {
             if (i==0) valueWidth=Math.max(valueWidth,number.measureText("100"));
             if (i==1 || i==2) valueWidth=Math.max(valueWidth,pText.measureText("100%"));
             if (i==5) valueWidth=Math.max(valueWidth,pText.measureText("≈10.0 W"));
+            if (i==6) valueWidth=Math.max(valueWidth,pText.measureText("99 ms"));
             columns[i]=label.measureText(captions[i])+5*density+valueWidth+(i==0?graphWidth:0);
             width+=columns[i]+(first?0:2*space);
             first=false;
@@ -689,6 +700,7 @@ final class PerfHudOverlay extends View {
         if (anchor == cfg.anchor && vertical == cfg.vertical && fields == cfg.fields) return;
         if (HudFields.graph(fields) != HudFields.graph(cfg.fields)) samples=cursor=0;
         fields = cfg.fields;
+        syncInputTiming();
         anchor = cfg.anchor;
         vertical = cfg.vertical;
         if (cfg.enabled && !dragging && getWidth() > 0 && getHeight() > 0) {

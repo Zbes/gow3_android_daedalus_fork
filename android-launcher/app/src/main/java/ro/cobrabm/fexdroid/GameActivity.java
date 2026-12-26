@@ -304,7 +304,7 @@ public final class GameActivity extends Activity {
         if(bionicRuntime() && !displayOnly) saveList=new SaveListPanel(this,screen,pad,
             new File(BASE),()->{ if(drawerOpen)closeDrawer(); });
         // Upstream-style draggable HUD stays above the controller and below the drawer.
-        perfHud=new PerfHudOverlay(this);
+        perfHud=new PerfHudOverlay(this,pad.latency);
         perfHud.avoidControls(controllerOverlay);
         screen.addView(perfHud,frame(-1,-1,Gravity.CENTER));
         if (bionicRuntime()) {

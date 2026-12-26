@@ -59,6 +59,12 @@ final class HudControls {
             parent.addView(item);
         }
         refreshFields();
+        TextView inputHelp = new TextView(activity);
+        inputHelp.setText(R.string.hud_input_help);
+        inputHelp.setTextColor(ConsoleUi.SECONDARY);
+        inputHelp.setTextSize(13);
+        inputHelp.setLineSpacing(3*density,1f);
+        parent.addView(inputHelp);
 
         TextView alignText = new TextView(activity);
         alignText.setText(UiText.get(activity,"Horizontal position"));

@@ -231,6 +231,7 @@ public:
 
     /// Reuploads image contents.
     void RefreshImage(Image& image);
+    bool RetainPendingSource(Image& image);
 
     /// Retrieves the sampler that matches the provided S# descriptor.
     /// extra_lod_bias: gow3, added to the S#'s bias (reduced scene rendering).
@@ -525,6 +526,7 @@ private:
     u64 partial_views = 0;
     void NotePartialView(const ImageInfo& request, const ImageInfo& used, BindingType binding);
     u64 readbacks_released = 0;
+    u64 refresh_candidates = 0, refresh_retained = 0;
     bool ExactReadbackWaits() const {
         return stale_readbacks && !Gow3Toggle::Disabled(Gow3Toggle::ExactReadbackWaits);
     }

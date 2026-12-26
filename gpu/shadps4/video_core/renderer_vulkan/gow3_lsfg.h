@@ -42,6 +42,7 @@
 #include <memory>
 #include <string>
 #include "gow3_lsfg_state.h"
+#include "lsfg_startup_job.h"
 #include "common/types.h"
 #include "video_core/renderer_vulkan/vk_common.h"
 
@@ -63,9 +64,7 @@ public:
         vk::Fence done{};     ///< to signal with the submission that reads `image` (reset by the caller)
     };
 
-    /// Null when `state` is off or frame generation cannot run (one line in the log says why; the
-    /// game goes on without it). The framegen's flow scale, model and generated-frame count are
-    /// fixed when it starts: a change of any is a new Lsfg (destroy this one, Create another).
+    /// Only ZeroFG starts inline. Bloodframe/LSFG always goes through LsfgStartup.
     static std::unique_ptr<Lsfg> Create(const Instance& instance, const Gow3LsfgState::State& state);
     ~Lsfg();
 
@@ -115,9 +114,11 @@ private:
     struct Stats;
 
     explicit Lsfg(const Instance& instance);
+    friend class LsfgStartup;
+    static std::unique_ptr<Lsfg> Build(const Instance& instance, const Gow3LsfgState::State& state);
     bool Initialize();
     void LogPrecision();
-    bool EnsureContext(u32 width, u32 height);
+    bool CreateContext(u32 width, u32 height);
     void DestroyContext(Context& context);
     bool CreateSharedImage(SharedImage& image, u32 width, u32 height, u64 ahb_usage, bool output);
     void DestroySharedImage(SharedImage& image);
@@ -180,6 +181,17 @@ public:
     bool Chained() const {
         return chain && !sync_host;
     }
+};
+
+// Keep this after the device in Presenter. On a live toggle, invalidate the
+// pending request and let normal frames flow until the new engine is ready.
+class LsfgStartup {
+public:
+    void Reset() { job.Reset(); }
+    bool Poll(const Instance& instance, const Gow3LsfgState::State& requested,
+              u32 width, u32 height, std::unique_ptr<Lsfg>& active);
+private:
+    LsfgStartupJob<Gow3LsfgState::State, Lsfg> job;
 };
 
 } // namespace Vulkan

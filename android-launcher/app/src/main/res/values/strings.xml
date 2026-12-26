@@ -321,7 +321,9 @@
         <item>RAM · Memory usage</item>
         <item>BAT TEMP · Battery temperature</item>
         <item>PWR · Power draw</item>
+        <item>INPUT · Input delivery time</item>
     </string-array>
+    <string name="hud_input_help">Time from the Android gamepad or touch event to publication in shared memory or the input file. Direct USB timing starts when the app receives the report. Excludes game processing and display time. Shows — after 3 seconds without a change.</string>
     <string name="settings_hud_save_failed">Could not save HUD settings.</string>
     <string name="settings_driver_section">VULKAN DRIVER</string>
     <string name="settings_saves_section">SAVES &amp; LOGS</string>

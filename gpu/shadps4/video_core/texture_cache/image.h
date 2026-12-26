@@ -193,6 +193,9 @@ public:
     boost::container::static_vector<u64, 16> mip_hashes{};
     u64 lru_id{};
     u64 hash{};
+    // GPU-side stamp retained independently of alias_generation. Guest
+    // invalidation can clear alias authority while a download is queued.
+    u64 last_gpu_write{};
 
 private:
     static Common::IncrementalIdProvider<u64> global_image_uid;

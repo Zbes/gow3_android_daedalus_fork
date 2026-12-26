@@ -77,12 +77,12 @@ final class PadPage {
         }
         return b;
     }
-    void publish(int buttons,int lx,int ly,int rx,int ry,int l2,int r2) {
+    boolean publish(int buttons,int lx,int ly,int rx,int ry,int l2,int r2) {
         if (l2>0) buttons&=~256;
         if (r2>0) buttons&=~512;
         int axes=lx | (ly<<8) | (rx<<16) | (ry<<24);
         int triggers=l2 | (r2<<8);
-        if (buttons==lastButtons && axes==lastAxes && triggers==lastTriggers && generation!=0) return;
+        if (buttons==lastButtons && axes==lastAxes && triggers==lastTriggers && generation!=0) return false;
         lastButtons=buttons; lastAxes=axes; lastTriggers=triggers;
         int seq=++generation;
         int slot=16+((seq&1)<<4);
@@ -92,5 +92,6 @@ final class PadPage {
         page.putInt(slot+4,axes);
         page.putInt(slot+8,triggers);
         store(8,seq);
+        return true;
     }
 }

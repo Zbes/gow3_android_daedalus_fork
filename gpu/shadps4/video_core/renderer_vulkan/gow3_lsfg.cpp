@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <mutex>
 #include <type_traits>
 #include "gow3_lsfg_api.h" // 引擎 C API（tools/android/lsfg/）；类头是同目录 gow3_lsfg.h
 #include "gow3_lsfg_state.h"
@@ -104,7 +105,37 @@ struct Lsfg::Stats {
 };
 
 std::unique_ptr<Lsfg> Lsfg::Create(const Instance& instance, const Gow3LsfgState::State& state) {
-    if (!state.On()) {
+    if (!state.zero_fg) return nullptr;
+    return Build(instance, state);
+}
+
+bool LsfgStartup::Poll(const Instance& instance, const Gow3LsfgState::State& requested,
+                       u32 width, u32 height, std::unique_ptr<Lsfg>& active) {
+    const bool changed = job.Poll(requested, width, height, active,
+        [&instance](const Gow3LsfgState::State& settings, u32 w, u32 h,
+                    const std::atomic<bool>& cancel) -> std::unique_ptr<Lsfg> {
+            if (cancel.load()) return {};
+            std::fprintf(stderr, "LSFG preparing x%u %ux%u in background\n",
+                         settings.multiplier, w, h);
+            // DLL conversion and provider pipelines run on the provider's
+            // private device. Host-side allocations are new, unpublished
+            // handles only. Never touch the present scheduler on this thread.
+            auto engine = Lsfg::Build(instance, settings);
+            if (!engine || cancel.load()) return {};
+            if (!engine->CreateContext(w, h) || cancel.load()) return {};
+            return engine;
+        });
+    if (changed && active && !active->IsZero()) {
+        // The compilation window is not a frame-rate sample.
+        *active->stats = Lsfg::Stats{};
+        std::fprintf(stderr, "LSFG ready x%u %ux%u at frame boundary\n",
+                     requested.multiplier, width, height);
+    }
+    return changed;
+}
+
+std::unique_ptr<Lsfg> Lsfg::Build(const Instance& instance, const Gow3LsfgState::State& state) {
+    if (!state.On() || state.multiplier > 4) {
         return nullptr;
     }
     // FSR 3.1 frame generation (BB_FRAME_GEN, set at start by run-bionic.sh) makes the frames in
@@ -166,7 +197,10 @@ Lsfg::~Lsfg() {
     if (context && context->id >= 0 && context->frame > 0 && api->started && api->wait) {
         api->wait(context->id, WaitNs);
     }
-    if (device) {
+    // Unpublished and cancelled builds have never submitted to the game
+    // queue. Waiting for the whole device here would stall unrelated draws.
+    if (device && scheduler_used) {
+        std::scoped_lock lock{Scheduler::submit_mutex};
         static_cast<void>(device.waitIdle());
     }
     if (context) {
@@ -203,7 +237,11 @@ void Lsfg::Disable(const char* reason) {
         std::fflush(stdout);
     }
     failed = true;
-    static_cast<void>(instance.GetDevice().waitIdle());
+    if (scheduler_used) {
+        std::scoped_lock lock{Scheduler::submit_mutex};
+        static_cast<void>(instance.GetDevice().waitIdle());
+        scheduler_used = nullptr;
+    }
     if (context) {
         DestroyContext(*context);
         context.reset();
@@ -340,15 +378,15 @@ bool Lsfg::Initialize() {
         return result == vk::Result::eSuccess;
     };
     bool ok = make_fence(copy_done, true);
-    for (auto& entry : input_ready) {
-        ok = ok && make_semaphore(entry.semaphore, &export_info);
-    }
-    for (auto& entry : batch_wait) {
-        ok = ok && make_semaphore(entry.semaphore, nullptr);
-    }
-    for (auto& ring : output_wait) {
-        for (auto& entry : ring) {
+    // Host-fence mode never signals, exports or imports a sync file.
+    if (!sync_host) {
+        for (auto& entry : input_ready)
+            ok = ok && make_semaphore(entry.semaphore, &export_info);
+        for (auto& entry : batch_wait)
             ok = ok && make_semaphore(entry.semaphore, nullptr);
+        for (auto& ring : output_wait) {
+            for (auto& entry : ring)
+                ok = ok && make_semaphore(entry.semaphore, nullptr);
         }
     }
     for (auto& fence : output_done) {
@@ -509,13 +547,10 @@ void Lsfg::DestroyContext(Context& ctx) {
     }
 }
 
-bool Lsfg::EnsureContext(u32 width, u32 height) {
-    if (context && context->width == width && context->height == height) {
-        return true;
-    }
+bool Lsfg::CreateContext(u32 width, u32 height) {
+    // Worker only. Existing contexts are retired at a frame boundary, never here.
+    if (context || scheduler_used || !width || !height) return false;
     const auto start = std::chrono::steady_clock::now();
-    // The game device may still read the old buffers.
-    static_cast<void>(instance.GetDevice().waitIdle());
     auto next = std::make_unique<Context>();
     next->width = width;
     next->height = height;
@@ -540,10 +575,6 @@ bool Lsfg::EnsureContext(u32 width, u32 height) {
     if (!ok) {
         DestroyContext(*next);
         return false;
-    }
-    // The new context exists: the old one goes (so the framegen runtime stays up in between).
-    if (context) {
-        DestroyContext(*context);
     }
     context = std::move(next);
     batch_pending = -1;
@@ -611,8 +642,8 @@ int Lsfg::ProcessFrame(Scheduler& scheduler, vk::Image image, u32 width, u32 hei
         return n;
     }
 #endif
-    if (!EnsureContext(width, height)) {
-        Disable("the frame generation context could not be created");
+    if (!context || context->width != width || context->height != height) {
+        Disable("frame size changed after context selection");
         return -1;
     }
     const vk::Device device = instance.GetDevice();

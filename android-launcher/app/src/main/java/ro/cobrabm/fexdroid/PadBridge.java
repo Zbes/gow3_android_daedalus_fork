@@ -2,6 +2,7 @@ package ro.cobrabm.fexdroid;
 
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -15,6 +16,7 @@ import java.util.Set;
 final class PadBridge {
     private final File state;
     final PadPage page;
+    final InputLatency latency=new InputLatency();
     static final int WIRED=-2;
     private int source=-1;
     private int physicalMask, virtualMask, hatMask;
@@ -55,11 +57,14 @@ final class PadBridge {
     private boolean virtualLeftActive, virtualRightActive;
     private boolean queued;
     private int wiredButtons=-1;
-    private void publishAxes() {
-        if (page!=null && page.ready()) { write(); return; }
+    private long pendingAxisTime;
+    private void publishAxes(long eventTime) {
+        if (page!=null && page.ready()) { write(eventTime); return; }
+        // Text fallback publishes the most recent state in this 8 ms batch.
+        pendingAxisTime=eventTime;
         if (!queued) {
             queued=true;
-            handler.postDelayed(() -> { queued=false; write(); },8);
+            handler.postDelayed(() -> { queued=false; write(pendingAxisTime); },8);
         }
     }
     private String published;
@@ -82,6 +87,7 @@ final class PadBridge {
     // Changing pads drops the old physical buttons without cancelling touch input.
     void releasePhysical() {
         source=-1; wiredButtons=-1;
+        latency.clear();
         keys.clear(); hats.clear(); physicalMask=hatMask=0;
         lx=ly=rx=ry=128; l2=r2=hatX=hatY=0;
     }
@@ -162,7 +168,7 @@ final class PadBridge {
             if (source!=e.getDeviceId() || !keys.remove(name(code))) return true;
         } else return true;
         if (page!=null) physicalMask=PadPage.mask(keys);
-        write();
+        write(e.isCanceled() ? 0 : e.getEventTime());
         return true;
     }
 
@@ -179,7 +185,7 @@ final class PadBridge {
         if (lx==x && ly==y && rx==z && ry==rz && l2==left && r2==right && hatX==hx && hatY==hy) return true;
         boolean edge=hx!=hatX || hy!=hatY || (left>30)!=(l2>30) || (right>30)!=(r2>30);
         lx=x; ly=y; rx=z; ry=rz; l2=left; r2=right; setHat(hx,hy);
-        if (edge) write(); else publishAxes();
+        if (edge) write(e.getEventTime()); else publishAxes(e.getEventTime());
         return true;
     }
 
@@ -196,7 +202,7 @@ final class PadBridge {
     private static int trigger(float v) { return Math.max(0,Math.min(255,Math.round(v*255))); }
 
     // This method and Android key/motion events run on the main looper.
-    void wired(int[] s) {
+    void wired(int[] s,long reportUptime) {
         int b=s[0];
         if (source!=WIRED && b==0 && s[1]==128 && s[2]==128 && s[3]==128 &&
                 s[4]==128 && s[5]<=8 && s[6]<=8) return;
@@ -205,7 +211,7 @@ final class PadBridge {
             || (l2>30)!=(s[5]>30) || (r2>30)!=(s[6]>30);
         wiredButtons=b;
         lx=s[1]; ly=s[2]; rx=s[3]; ry=s[4]; l2=s[5]; r2=s[6];
-        if (!immediate) { publishAxes(); return; }
+        if (!immediate) { publishAxes(reportUptime); return; }
         keys.clear();
         if ((b&0x10)!=0) keys.add(layout.map("options"));
         if ((b&0x20)!=0) keys.add(layout.map("touchpad"));
@@ -219,11 +225,11 @@ final class PadBridge {
         if ((b&0x8000)!=0) keys.add(name(KeyEvent.KEYCODE_BUTTON_Y));
         if (page!=null) physicalMask=PadPage.mask(keys);
         setHat(((b>>3)&1)-((b>>2)&1),((b>>1)&1)-(b&1));
-        write();
+        write(reportUptime);
     }
 
     void virtual(Set<String> buttons, int leftX, int leftY, int rightX, int rightY,
-                 boolean leftActive, boolean rightActive, int leftTrigger, int rightTrigger) {
+                 boolean leftActive, boolean rightActive, int leftTrigger, int rightTrigger, long eventTime) {
         if (!virtualKeys.equals(buttons)) {
             virtualKeys.clear(); virtualKeys.addAll(buttons);
             if (page!=null) virtualMask=PadPage.mask(virtualKeys);
@@ -231,7 +237,7 @@ final class PadBridge {
         virtualLx=leftX; virtualLy=leftY; virtualRx=rightX; virtualRy=rightY;
         virtualLeftActive=leftActive; virtualRightActive=rightActive;
         virtualL2=leftTrigger; virtualR2=rightTrigger;
-        write();
+        write(eventTime);
     }
 
     void reset() {
@@ -256,6 +262,7 @@ final class PadBridge {
 
     void setSavePicker(java.util.function.IntConsumer listener) {
         picker=listener;
+        latency.clear();
         if (listener==null) { reset(); return; }
         if (page!=null) {
             page.publish(0,128,128,128,128,0,0);
@@ -264,14 +271,25 @@ final class PadBridge {
         publishText("lx=128 ly=128 rx=128 ry=128 l2=0 r2=0\n");
     }
 
-    private void write() {
+    private void write() { write(0); } // Internal resets have no input timestamp.
+
+    private void notePublished(long eventTime) {
+        if (latency.enabled() && eventTime>0) latency.record(eventTime,SystemClock.uptimeMillis());
+    }
+
+    private void write(long eventTime) {
+        pendingAxisTime=0;
         if (picker!=null) { picker.accept(saveButtons()); return; }
         int leftTrigger=Math.max(l2,virtualL2), rightTrigger=Math.max(r2,virtualR2);
         if (page!=null) {
             int mask=physicalMask | virtualMask | hatMask;
-            page.publish(mask,virtualLeftActive ? virtualLx : lx,virtualLeftActive ? virtualLy : ly,
+            boolean changed=page.publish(mask,virtualLeftActive ? virtualLx : lx,virtualLeftActive ? virtualLy : ly,
                 virtualRightActive ? virtualRx : rx,virtualRightActive ? virtualRy : ry,leftTrigger,rightTrigger);
-            if (page.ready()) { published=null; return; }
+            if (page.ready()) {
+                if (changed) notePublished(eventTime);
+                published=null;
+                return;
+            }
         }
         StringBuilder text=new StringBuilder(96);
         Set<String> all=new LinkedHashSet<>(keys); all.addAll(virtualKeys); all.addAll(hats);
@@ -284,12 +302,12 @@ final class PadBridge {
             .append(" rx=").append(virtualRightActive ? virtualRx : rx)
             .append(" ry=").append(virtualRightActive ? virtualRy : ry)
             .append(" l2=").append(leftTrigger).append(" r2=").append(rightTrigger).append('\n');
-        publishText(text.toString());
+        if (publishText(text.toString())) notePublished(eventTime);
     }
 
-    private void publishText(String next) {
+    private boolean publishText(String next) {
         // Unchanged stick noise and held controls need no new inode or native reparse.
-        if (next.equals(published) && state.isFile()) return;
+        if (next.equals(published) && state.isFile()) return false;
         File temp=new File(state.getPath()+".tmp");
         try {
             state.getParentFile().mkdirs();
@@ -298,6 +316,10 @@ final class PadBridge {
             }
             if (!temp.renameTo(state)) throw new java.io.IOException("Cannot publish controller state");
             published=next;
-        } catch (java.io.IOException ex) { android.util.Log.e("God of War III", "Controller bridge",ex); }
+            return true;
+        } catch (java.io.IOException ex) {
+            android.util.Log.e("God of War III", "Controller bridge",ex);
+            return false;
+        }
     }
 }
