@@ -1,94 +1,104 @@
-name: Publish verified Android Port 0.58
+name: Test public Android 0.58 download and update UI
 on:
   push:
     branches: [verify-port-0.58]
-    paths: ['.github/workflows/verify-android-port.yml']
-permissions: {}
+permissions:
+  contents: read
 jobs:
-  publish:
-    if: github.repository == 'Zbes/gow3_android_daedalus_fork' && github.actor == 'Zbes'
+  android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      actions: read
-      contents: write
+    timeout-minutes: 18
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          name: verified-port-0.58
-          github-token: ${{ github.token }}
-          run-id: 51938701383
-          path: delivery
-      - name: Verify the approved Android 0.58 binary and pinned signing identity
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-36 build-tools;36.0.0'
+      - name: Fetch the published release without credentials
         run: |
           set -euo pipefail
-          apk=delivery/gow3-android-port-0.58.apk
-          echo '55984c30805b567cdb780d5af3cf9d8fccf029f31efcc3457f490901b288372f  delivery/gow3-android-port-0.58.apk' | sha256sum -c -
-          (cd delivery && sha256sum -c SHA256SUMS)
           bt="$ANDROID_HOME/build-tools/36.0.0"
-          if ! test -x "$bt/apksigner"; then
-            bt="$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)")"
-          fi
-          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee /tmp/certs
+          echo "BT=$bt" >> "$GITHUB_ENV"
+          curl -fsSL --retry 4 --max-time 240 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.57/gow3-android-port-0.57.apk' -o /tmp/prev.apk
+          echo '2b124648e62eea92be64b49d0a9563ae8a49e88264ef834ee03efc4d5a8f7396  /tmp/prev.apk' | sha256sum -c -
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 30 --print-certs /tmp/prev.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574'
+          curl -LsS --max-time 30 -D /tmp/feedheaders -H 'Accept: application/vnd.github+json' -H 'User-Agent: gow3-android-port' -H 'Accept-Encoding: identity' 'https://api.github.com/repos/Zbes/gow3_android_daedalus_fork/releases/latest' -o /tmp/feed
+          grep -iE '^(HTTP/|x-ratelimit-remaining:)' /tmp/feedheaders
+          jq '{tag_name,asset:.assets[0].name,digest:.assets[0].digest}' /tmp/feed
+          mkdir delivery
+          cd delivery
+          echo '55984c30805b567cdb780d5af3cf9d8fccf029f31efcc3457f490901b288372f  gow3-android-port-0.58.apk' > SHA256SUMS
+          curl -fsSL --retry 3 --retry-all-errors 'https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.58/gow3-android-port-0.58.apk' -o gow3-android-port-0.58.apk
+          sha256sum -c SHA256SUMS
+          "$bt/aapt2" dump resources gow3-android-port-0.58.apk > /tmp/res.txt
+          python3 - <<'PY'
+          import pathlib
+          blob=pathlib.Path('/tmp/res.txt').read_text()
+          for word in ('NPU 1.5×', 'Qualcomm QNN 받기','Download Qualcomm QNN','QNN 다운로드 중','Downloading QNN','QNN을 준비하지 못했습니다','Could not prepare QNN','QNN 파일 가져오기','Import QNN file'):
+              assert word in blob,word
+          print('PASS: public APK includes Korean and English QNN download, import, progress and failure strings')
+          PY
+          "$bt/apksigner" verify --verbose --print-certs gow3-android-port-0.58.apk | tee /tmp/certs
           grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574' /tmp/certs
-          "$bt/aapt" dump badging "$apk" > /tmp/id
-          grep -F "package: name='com.gow3.android.port' versionCode='58' versionName='0.58'" /tmp/id
-      - name: Publish exactly one new APK without changing an existing release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: Zbes/gow3_android_daedalus_fork
+      - name: Verify public APK with a real QNN download before emulator setup
         run: |
           set -euo pipefail
-          base="repos/$GH_REPO"
-          test "$(gh api "$base/git/ref/heads/android-port-0.58" --jq .object.sha)" = '5899956ae53aee095ce6c4216d93105abcdf9d41'
-          test "$(gh api "$base/actions/runs/51938701383" --jq .conclusion)" = success
-          test "$(gh api "$base/actions/runs/51938701383" --jq .head_sha)" = '0ad5fb6bff265bac8b27bb2e3708c822b51b6ced'
-          test "$(gh api "$base/actions/artifacts/17908980816" --jq .digest)" = 'sha256:cb4fad2d86e9b47a137501b5d69d83bf451a860178f277729f8f829a47a9f0d0'
-          test "$(gh api "$base/releases/latest" --jq .tag_name)" = 0.57
-          if gh release view 0.58 >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
-          gh api "$base/tags?per_page=100" | jq -e 'all(.[]; .name != "0.58")'
-          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          ## 0.58 · NPU 1.5× 선택 후 실행 오류 수정
-
-          **[APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.58/gow3-android-port-0.58.apk)** · [한국어 안내](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.58/README.md) · [NPU 설정과 로그](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.58/docs/FSR41-LITE.md)
-
-          0.57에서 **정보 → 업데이트 확인 → 다운로드 및 설치**를 선택하세요. 기존 앱은 삭제하지 마세요. 설치된 Qualcomm QNN 2.52.0을 그대로 사용합니다.
-
-          - 0.57에서 NPU 1.5× 선택 후 ARM64 캐시 검사에 성공하고도 게임 시작 직전에 Python이 종료되는 문제가 있었습니다. NPU 1.5×와 FSR 4.1 Lite의 라이브러리 경로는 최종 캐시 검사를 마친 뒤 게임 프로세스에만 적용합니다.
-          - ARM64 도구를 불러오지 못하는 Android 링커 오류를 별도로 표시합니다. 이후 GSR 1로 정상 실행해도 최근 비정상 종료 직전의 로그는 `logs/last-game-exit.log`에서 확인할 수 있습니다.
-          - **렌더러 자동 · 프레임 생성 끄기**로 설정하고 **홈 → 화면 → NPU 1.5× → 적용** 후 게임을 다시 시작하세요. 720p에서 1080p로 확대합니다. HUD의 **N15**는 실제 NPU 결과 사용, **G1**은 준비 중이거나 대체 처리로 GSR 1을 사용한 프레임입니다. FSR 4.1 Lite에서는 **F4H**가 NPU, **F4G**가 GPU 처리입니다.
-
-          [Android 14 자동 검사](https://github.com/Zbes/gow3_android_daedalus_fork/actions/runs/51938701383)에서 0.57 위에 설치하고, 서명된 APK의 실행 스크립트에 테스트용 프로그램을 연결해 캐시 검사와 게임 실행 경로를 확인했습니다.
-
-          **기존 플레이 테스트는 Lenovo Y700 4세대에서만 진행했으며 엔딩까지 확인하지 않았습니다.** 진행 중 알 수 없는 버그가 발생할 수 있습니다. 0.58의 실제 게임 실행, NPU 처리와 전력 소비는 실기 확인이 필요합니다. 게임 파일은 포함되지 않습니다.
-
-          ## 0.58 · NPU 1.5× startup fix
-
-          [Download APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.58/gow3-android-port-0.58.apk) · [English guide](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.58/README.en.md)
-
-          Update in place from 0.57. Keep your existing QNN 2.52.0 installation. NPU 1.5× and FSR 4.1 Lite now set up their library paths in the game process after the final ARM64 cache check. The launcher reports Android linker errors separately and retains the latest unexpected exit in `logs/last-game-exit.log`.
-
-          Select Auto, turn frame generation off and choose **Home → Video → NPU 1.5× → Apply**. Restart the game. **N15** indicates a frame that used an HTP result. **G1** indicates GSR 1 during setup or fallback.
-
-          The Android 14 emulator test covered a signed upgrade and the launch script with stand-in processes. Earlier gameplay testing was limited to Lenovo Y700 Gen 4 and did not reach the ending. Unknown bugs may remain. Gameplay, HTP processing and power use in 0.58 still need hardware testing. Supply your own game files.
-
-          SHA-256 `55984c30805b567cdb780d5af3cf9d8fccf029f31efcc3457f490901b288372f`
-          NOTES
-          gh release create 0.58 delivery/gow3-android-port-0.58.apk --target 5899956ae53aee095ce6c4216d93105abcdf9d41 --title 'God of War III - Android 0.58' --notes-file "$RUNNER_TEMP/notes.md" --latest
-          gh release view 0.58 --json tagName,url,isDraft,isPrerelease
-      - name: Verify the public update feed and full anonymous APK download
-        env:
-          GH_TOKEN: ${{ github.token }}
+          src=android-launcher/app/src/main/java/ro/cobrabm/fexdroid
+          javac --release 11 -d /tmp/qnn-check "$src"/{PortLitePack,PortQnnFetch}.java tests/release/LiteDownloadCheck.java
+          java -ea -cp /tmp/qnn-check ro.cobrabm.fexdroid.LiteDownloadCheck delivery/gow3-android-port-0.58.apk | tee /tmp/qnn-result
+          grep -E '^PASS: live HTTPS QNN download and install from signed FSR assets, bytes=[1-9][0-9]+$' /tmp/qnn-result
+      - name: Exercise the actual signed release on Android 14
         run: |
           set -euo pipefail
-          endpoint='https://api.github.com/repos/Zbes/gow3_android_daedalus_fork/releases/latest'
-          url='https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.58/gow3-android-port-0.58.apk'
-          ok=false
-          for n in {1..12}; do
-            if gh api "$endpoint" > /tmp/latest.json && jq -e --arg url "$url" --arg hash 'sha256:55984c30805b567cdb780d5af3cf9d8fccf029f31efcc3457f490901b288372f' '.tag_name=="0.58" and (.prerelease|not) and (.draft|not) and (.assets|length==1) and .assets[0].browser_download_url==$url and .assets[0].digest==$hash and .assets[0].state=="uploaded"' /tmp/latest.json; then ok=true; break; fi
-            sleep 5
+          (cd delivery && sha256sum -c SHA256SUMS)
+          mkdir -p /tmp/device-check /tmp/device-build
+          javac --release 11 -cp "$ANDROID_HOME/platforms/android-36/android.jar" -d /tmp/device-build tests/release/DeviceCheck.java
+          "$BT/d8" --min-api 30 --lib "$ANDROID_HOME/platforms/android-36/android.jar" --output /tmp/device-check /tmp/device-build/ro/cobrabm/fexdroid/DeviceCheck.class
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          test -c /dev/kvm
+          if ! test -w /dev/kvm; then sudo -n setfacl -m "u:$USER:rw" /dev/kvm; fi
+          image="system-images;android-34;google_apis;x86_64"
+          sdkmanager --install "emulator" "platform-tools" "$image" > /tmp/avd-install.log
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --name test --package "$image" --device pixel_6
+          avdmanager list avd
+          if ! test -s "$ANDROID_AVD_HOME/test.ini"; then
+            ini=$(find "$HOME" "$RUNNER_TEMP" -name test.ini -print -quit)
+            test -s "$ini"
+            export ANDROID_AVD_HOME="$(dirname "$ini")"
+          fi
+          emulator -list-avds
+          # systemd-resolved's host loopback stub can be unreachable in an AVD.
+          dns=()
+          if test -r /run/systemd/resolve/resolv.conf; then
+            resolver=$(awk '$1=="nameserver" && $2 ~ /^[0-9.]+$/ && $2 !~ /^127[.]/ {print $2; exit}' /run/systemd/resolve/resolv.conf)
+            if test -n "$resolver"; then dns=(-dns-server "$resolver"); fi
+          fi
+          "$ANDROID_HOME/emulator/emulator" "${dns[@]}" -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -no-metrics -memory 3072 > /tmp/avd.log 2>&1 &
+          trap 'tail -25 /tmp/avd.log; adb emu kill || true' EXIT
+          emupid=$!
+          for i in {1..90}; do
+            kill -0 "$emupid"
+            if adb devices | grep -q '^emulator-'; then break; fi
+            sleep 2
           done
-          test "$ok" = true
-          curl -fLsS --retry 4 --retry-all-errors --max-time 240 "$url" -o /tmp/published.apk
-          echo '55984c30805b567cdb780d5af3cf9d8fccf029f31efcc3457f490901b288372f  /tmp/published.apk' | sha256sum -c -
-          echo 'PASS: Public update metadata and anonymous GitHub APK download match the verified build'
+          timeout 20 adb wait-for-device
+          for i in {1..100}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell date -u
+          adb shell ping -c 1 -W 2 api.github.com | head -n 1 || true
+          python3 -u tests/release/verify_published.py
+
