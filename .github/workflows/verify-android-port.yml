@@ -1,0 +1,96 @@
+name: Publish verified Android Port 0.61
+on:
+  push:
+    branches: [verify-port-0.61]
+    paths: ['.github/workflows/verify-android-port.yml']
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'Zbes/gow3_android_daedalus_fork' && github.actor == 'Zbes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-port-0.61
+          github-token: ${{ github.token }}
+          run-id: 51962219330
+          path: delivery
+      - name: Verify the approved Android 0.61 binary and pinned signing identity
+        run: |
+          set -euo pipefail
+          apk=delivery/gow3-android-port-0.61.apk
+          echo '0f052d6f86eff7d3d7a9825ce45059f0b0b2802359e42acf40e51cfb01cff1f4  delivery/gow3-android-port-0.61.apk' | sha256sum -c -
+          (cd delivery && sha256sum -c SHA256SUMS)
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          if ! test -x "$bt/apksigner"; then
+            bt="$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)")"
+          fi
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee /tmp/certs
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574' /tmp/certs
+          "$bt/aapt" dump badging "$apk" > /tmp/id
+          grep -F "package: name='com.gow3.android.port' versionCode='61' versionName='0.61'" /tmp/id
+      - name: Publish exactly one new APK without changing an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Zbes/gow3_android_daedalus_fork
+        run: |
+          set -euo pipefail
+          base="repos/$GH_REPO"
+          test "$(gh api "$base/git/ref/heads/android-port-0.61" --jq .object.sha)" = '290a7e7624c1e2933c1878e0ac1ed7e36c8d8702'
+          test "$(gh api "$base/actions/runs/51962219330" --jq .conclusion)" = success
+          test "$(gh api "$base/actions/runs/51962219330" --jq .head_sha)" = '406e2465843fc2a23857d45c7e8ceb636102dced'
+          test "$(gh api "$base/actions/artifacts/17917668718" --jq .digest)" = 'sha256:fc78cb055b57e1870b7d71d8b35a4700a908bdfad227ff3b572352171b8dab33'
+          test "$(gh api "$base/releases/latest" --jq .tag_name)" = 0.60
+          if gh release view 0.61 >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
+          gh api "$base/tags?per_page=100" | jq -e 'all(.[]; .name != "0.61")'
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## 0.61 · NPU 전력 조절과 게임 음량 증폭
+
+          **[APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.61/gow3-android-port-0.61.apk)** · [기기별 지원 기능](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/README.md) · [NPU 설정과 진단](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/docs/FSR41-LITE.md) · [Mali 사용자 가이드](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/docs/MALI.md)
+
+          0.60에서 **정보 → 업데이트 확인 → 다운로드 및 설치**를 선택하세요. 기존 앱과 QNN 설치를 유지해 주세요.
+
+          - **FSR 4.1 Lite와 NPU 1.5× 자동 복귀**를 추가했습니다. 120회 연속 지연되면 3초 뒤부터 NPU를 다시 시험합니다. 결과를 제때 사용하면 정상 처리로 돌아가며, 계속 지연되면 대기를 최대 30초까지 늘립니다. 초기화나 실제 연산 오류는 해당 실행 중 다시 시도하지 않습니다.
+          - **게임 중 왼쪽 메뉴 → 게임 음량 증폭**에 +12, +15, +18 dB를 추가했습니다. 기존 설정과 시스템 볼륨은 유지됩니다. +9 dB가 작았다면 +12 dB부터 시험하세요. 큰 소리가 날 때 좌우 채널을 함께 제한합니다.
+          - **NPU 1.5×**의 직접 출력 경로에서 화면 출력 준비보다 NPU 입력 기록을 먼저 처리하고, 재사용할 버퍼만 동기화합니다. 공유 버퍼가 준비되기 전의 반복 확인을 줄였습니다.
+          - **추가 성능 요청**은 입력이 제때 준비되고 QNN 처리 단계에서 지연이 반복될 때만 보냅니다. 0.61은 요청 간격을 10초 이상으로 늘리고 요청 구간을 500ms로 줄였습니다. 기본 자동 성능 조절은 유지됩니다.
+          - **설정 → 로그 내보내기**에서 전력과 프레임 생성 설정을 함께 확인할 수 있습니다. 플레이 중 HUD를 숨겨도 약 10초마다 전력 추정치를 기록하며 파일 교체 시 이전 기록도 한 세대 보관합니다.
+
+          같은 장면에서 밝기, 해상도, FPS와 프레임 생성 설정을 맞춰 비교하세요. HUD의 `N15`는 해당 프레임에 NPU 결과를 사용했다는 뜻입니다. 계산이 늦을 때는 `G1`이 잠깐 보일 수 있습니다.
+
+          [ARM64 빌드와 자동 검사](https://github.com/Zbes/gow3_android_daedalus_fork/actions/runs/51961293153) · [Android 14 업데이트 검사](https://github.com/Zbes/gow3_android_daedalus_fork/actions/runs/51962219330)
+
+          **실기 플레이는 Lenovo Legion Y700 4세대에서만 진행했으며 엔딩까지 검증하지 않았습니다.** 다른 기기와 후반부 진행에는 미확인 버그가 있을 수 있습니다. 0.61의 전력 변화, NPU 적용률과 체감 음량은 실측이 필요합니다. 게임 파일은 포함하지 않습니다.
+
+          ## 0.61 · NPU scheduling and game audio
+
+          [Download APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.61/gow3-android-port-0.61.apk) · [English guide](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/README.en.md) · [NPU](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/docs/FSR41-LITE.md#english) · [Mali](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.61/docs/MALI.md#english)
+
+          Update in place from 0.60. FSR 4.1 Lite and NPU 1.5× now retry after 120 late results, with a 3–30 second backoff. Setup and execution failures remain terminal for the session. The in-game audio menu adds +12, +15 and +18 dB with linked stereo limiting. Existing preferences and system volume stay unchanged. NPU 1.5× records input work earlier and checks shared buffers less often before expected completion. Short performance requests now require repeated delays after a timely handoff. The log records battery estimates and frame generation settings during play even with the HUD hidden.
+
+          Earlier playtesting was limited to Lenovo Y700 Gen 4 and did not reach the ending. Unknown bugs may remain. Device measurements for 0.61 are pending. Supply your own game files.
+
+          SHA-256 `0f052d6f86eff7d3d7a9825ce45059f0b0b2802359e42acf40e51cfb01cff1f4`
+          NOTES
+          gh release create 0.61 delivery/gow3-android-port-0.61.apk --target 290a7e7624c1e2933c1878e0ac1ed7e36c8d8702 --title 'God of War III - Android 0.61' --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release view 0.61 --json tagName,url,isDraft,isPrerelease
+      - name: Verify the public update feed and full anonymous APK download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          endpoint='https://api.github.com/repos/Zbes/gow3_android_daedalus_fork/releases/latest'
+          url='https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.61/gow3-android-port-0.61.apk'
+          ok=false
+          for n in {1..12}; do
+            if gh api "$endpoint" > /tmp/latest.json && jq -e --arg url "$url" --arg hash 'sha256:0f052d6f86eff7d3d7a9825ce45059f0b0b2802359e42acf40e51cfb01cff1f4' '.tag_name=="0.61" and (.prerelease|not) and (.draft|not) and (.assets|length==1) and .assets[0].browser_download_url==$url and .assets[0].digest==$hash and .assets[0].state=="uploaded"' /tmp/latest.json; then ok=true; break; fi
+            sleep 5
+          done
+          test "$ok" = true
+          curl -fLsS --retry 4 --retry-all-errors --max-time 240 "$url" -o /tmp/published.apk
+          echo '0f052d6f86eff7d3d7a9825ce45059f0b0b2802359e42acf40e51cfb01cff1f4  /tmp/published.apk' | sha256sum -c -
+          echo 'PASS: Public update metadata and anonymous GitHub APK download match the verified build'
