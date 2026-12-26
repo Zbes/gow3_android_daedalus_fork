@@ -16,7 +16,7 @@ public final class PauseProbe extends Activity {
     private Process owner;
     private int child, stops, returns;
     private boolean paused, foreground, ready;
-    private TextView cross;
+    private android.view.View cross;
     private final BroadcastReceiver screenOff = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent intent) { suspendGame(); }
     };
@@ -25,9 +25,22 @@ public final class PauseProbe extends Activity {
         if (GameSuspension.sleepEstimate(65000L, 5000L)!=60000L ||
                 GameSuspension.sleepEstimate(10L, 11L)!=0L ||
                 GameSuspension.sleepEstimate(500L, 500L)!=0L) throw new AssertionError("sleep estimate");
-        GameResumePrompt prompt=new GameResumePrompt(this, "Press A on your controller or tap × to resume.",
-                "Resume game", v -> confirm("tap"));
-        cross=prompt.cross;
+        GameResumePrompt prompt=new GameResumePrompt(this, "게임 재개",
+                "재개", v -> confirm("tap"));
+        if (GameResumePrompt.controllerGlyph(0x054c,"Wireless Controller")!=GameResumePrompt.CROSS ||
+            GameResumePrompt.controllerGlyph(0,"DualSense Wireless Controller")!=GameResumePrompt.CROSS ||
+            GameResumePrompt.controllerGlyph(0x1532,"Razer Kishi V3 Pro")!=GameResumePrompt.SOUTH ||
+            GameResumePrompt.controllerGlyph(0x045e,"Xbox Controller")!=GameResumePrompt.SOUTH)
+            throw new AssertionError("controller classification");
+        cross=prompt.action;
+        prompt.setGlyph(GameResumePrompt.CROSS);
+        if (!"재개  ×".contentEquals(cross.getContentDescription())) throw new AssertionError("PS");
+        prompt.setGlyph(GameResumePrompt.TOUCH);
+        if (!"재개".contentEquals(cross.getContentDescription())) throw new AssertionError("touch");
+        prompt.setGlyph(GameResumePrompt.SOUTH);
+        if (!"재개  A".contentEquals(cross.getContentDescription())) throw new AssertionError("XInput");
+        Log.i("PauseProbe","PASS: touch, PS and Xbox glyphs");
+        getWindow().getDecorView().setSystemUiVisibility(5894);
         setContentView(prompt);
         registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED);
         try {
@@ -99,6 +112,7 @@ public final class PauseProbe extends Activity {
             }
             if (gate.pendingConfirmation()!=owner) throw new AssertionError("missing stop on return");
             checkState(true);
+            if (stops==2) ((GameResumePrompt)cross.getParent()).setGlyph(GameResumePrompt.CROSS);
             int[] pos=new int[2];
             cross.getLocationOnScreen(pos);
             if (cross.getWidth()<=0 || cross.getHeight()<=0 || !cross.isShown())

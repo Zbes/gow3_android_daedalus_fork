@@ -55,10 +55,28 @@ expect 'Android drawer'
 pause="$app/ro.cobrabm.fexdroid.PauseProbe"
 "$adb" -e shell am start -W -n "$pause"
 expect 'late attachment'
+expect 'touch, PS and Xbox glyphs'
+capture_prompt() {
+    if [[ "${RESUME_PREVIEW:-0}" = 1 ]]; then
+        "$adb" -e exec-out screencap -p > "$work/resume-$1.png"
+        python3 - "$work/resume-$1.png" <<'PY'
+from PIL import Image
+import io,base64,sys
+im=Image.open(sys.argv[1]).convert("RGB")
+im.thumbnail((960,600))
+b=io.BytesIO()
+im.save(b,format="JPEG",quality=90)
+data=base64.b64encode(b.getvalue()).decode()
+for n in range(0,len(data),4000):
+    print("RESUME_PREVIEW",sys.argv[1].split("/")[-1],data[n:n+4000])
+PY
+    fi
+}
 "$adb" -e shell input keyevent KEYCODE_HOME
 expect 'stopped 1'
 "$adb" -e shell am start -W -n "$pause"
 expect 'awaiting confirmation 1'
+capture_prompt pad
 "$adb" -e shell input keyevent KEYCODE_BUTTON_B
 expect 'B ignored 1'
 "$adb" -e shell input keyevent KEYCODE_BUTTON_A
@@ -68,6 +86,7 @@ expect 'stopped 2'
 "$adb" -e shell input keyevent KEYCODE_WAKEUP
 "$adb" -e shell wm dismiss-keyguard
 expect 'awaiting confirmation 2'
+capture_prompt ps
 # Touching the dimmed background must not resume the game.
 "$adb" -e shell input tap 40 180
 "$adb" -e shell input keyevent KEYCODE_BUTTON_B
