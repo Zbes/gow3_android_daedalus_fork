@@ -10,8 +10,8 @@
 
 - [zFitness Bionic v3](https://github.com/zFitness/gow3_android/releases/tag/v2.1.7-bionic-v3) — Android gamepad feedback bridge
 - [Mokomis/rumblebridge](https://github.com/Mokomis/rumblebridge) — Kishi HID feedback reference
-- [snoozeGG/LSFG4-Android](https://github.com/snoozeGG/LSFG4-Android/tree/ac113a07b09aa1e0e4563c6b886ca52319b7a6ce) — LSFG 4.0 engine, [Android adapter](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.40/tools/android/lsfg4)
-- [Bionic notices](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.40/tools/android/bionic/NOTICE.txt) · [Project license](../LICENSE)
+- [snoozeGG/LSFG4-Android](https://github.com/snoozeGG/LSFG4-Android/tree/ac113a07b09aa1e0e4563c6b886ca52319b7a6ce) — LSFG 4.0 engine, [Android adapter](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.46/tools/android/lsfg4)
+- [Bionic notices](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.46/tools/android/bionic/NOTICE.txt) · [Project license](../LICENSE)
 
 ## 원본 프로젝트 기여자 · Upstream credits
 
@@ -53,3 +53,10 @@ Thanks to the SpartanPort contributors for their work on flexible mappings, fixe
 - [SpartanPort · Sabarivasan](https://github.com/FelipePrado0/SpartanPort/commit/e4607fa8f1a563ff8423e2f6dbbbc381b61af97d) — 셰이더 준비 대기열 검사 간격 · Pipeline warm-up queue cadence
 - [SpartanPort · Lucas Daniel Duarte Cabral](https://github.com/FelipePrado0/SpartanPort/commit/964cfa94d4d0e466f74eb001241a2083b11f6f48) — 정확한 주소 기준의 텍스처 검색 · Exact-address texture lookup
 - [zFitness Bionic v4](https://github.com/zFitness/gow3_android/tree/v2.1.7-bionic-v4) — 버튼 매핑 기능 참고 · Controller mapping reference. This port stores digital assignments separately for Android and direct USB input.
+
+### 0.46 모바일 렌더링 · Mobile rendering
+
+- [Asterwake](https://github.com/Link-248/asterwake/tree/main/dm/gfx/vk_android/sgsr) · Qualcomm Snapdragon Game Super Resolution 1
+- [AMD FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) · EASU
+- [셰이더 라이선스 · Spatial shader notices](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.46/gpu/shadps4/video_core/host_shaders/SPATIAL-NOTICES.md)
+- [SpartanPort](https://github.com/FelipePrado0/SpartanPort/commit/10a7864b9c98) · MSAA 설정과 원본 메모리 구조 분리 참고 · Host sample counts and guest memory layout

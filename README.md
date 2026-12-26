@@ -4,7 +4,7 @@
 
 한국판 `CUSA01741`을 지원하는 **God of War III Remastered**의 비공식 Android 포트입니다. 기기에서 게임 코드를 ARM64로 미리 컴파일하고, Android의 Bionic과 Vulkan으로 실행합니다.
 
-**[0.40 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.40/gow3-android-port-0.40.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.40) · [0.40 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.40)
+**[0.46 APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.46/gow3-android-port-0.46.apk)** · [릴리즈 노트](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.46) · [0.46 소스 코드](https://github.com/Zbes/gow3_android_daedalus_fork/tree/android-port-0.46)
 
 Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
@@ -69,6 +69,23 @@ Android 입력과 USB 직접 입력은 서로 다른 설정을 사용합니다. 
 
 **텍스처 깨짐 수정**은 위 일곱 항목과 별개입니다. 기존 설정을 유지합니다. 게임 버전별로 적용 가능한 항목이 다르며 실행 시 다시 검증합니다. 한국판의 실행 파일이 바뀌면 다시 확인한 뒤 원하는 항목을 선택하세요. 기존 해외판은 이전 설정과 선택 방식을 유지합니다.
 
+## 0.46 그래픽과 음량 설정
+
+**홈 → 모드 및 치트**에서 패치 호환성을 확인하면 지원되는 프리셋을 선택할 수 있습니다. 한국판은 해상도와 후처리 크기를 함께 검사합니다. 검증에 실패한 해상도는 원본으로 돌아가며 텍스처 확장 패치는 따로 확인합니다.
+
+| 프리셋 | 게임 해상도 | 화면 효과 |
+| --- | --- | --- |
+| 성능 | 960×540 | 호환되는 효과 최대 6개 끄기 |
+| 균형 | 1280×720 | SSAO와 모션 블러 끄기 |
+| 화질 | 1600×900 | 화면 효과 복원 |
+
+세 모드 모두 60 FPS를 목표로 하며 비디오 메모리 영역 확장을 요청합니다. MSAA 1×는 별도로 선택합니다. 프레임 생성과 확대 필터 설정은 유지됩니다.
+
+- **홈 → 화면**에서 FSR 1 EASU 또는 Snapdragon GSR 1을 선택하고 게임을 다시 시작하세요. Sync2에서 540p 이하의 SDR 화면은 720p로, 720p와 900p는 1080p로 확대합니다. 확대하지 않는 경우에는 필터를 건너뜁니다.
+- **성능 HUD**에서 실제 입력 해상도와 적용 중인 확대 필터를 확인하세요. 예를 들어 `720p→1080p SGSR1`은 게임이 720p로 출력한 프레임을 SGSR 1으로 1080p까지 확대한 상태입니다.
+- **게임 중 왼쪽 메뉴 → 게임 음량 증폭**에서 원본, +3, +6, +9 dB를 즉시 바꿀 수 있습니다. 기본값은 원본입니다. 큰 소리가 날 때는 두 채널의 증폭량을 함께 낮춰 좌우 균형을 유지합니다.
+- **셰이더 캐시**는 이전 버전의 파이프라인을 유지합니다. Sync2에서 새로 저장한 셰이더는 다음 실행부터 백그라운드에서 미리 읽습니다. 드라이버나 설정이 달라진 경우 호환되는 항목만 사용합니다.
+
 ## 렌더링과 성능 HUD
 
 - 셰이더 준비 대기열을 4ms 간격으로 확인하고, 시작 주소가 일치하는 텍스처를 찾을 때 첫 페이지만 검색합니다. 일반적인 범위 검색은 기존 방식을 사용합니다.
@@ -124,6 +141,6 @@ Android 입력과 USB 직접 입력은 서로 다른 설정을 사용합니다. 
 
 ## 프로젝트 정보
 
-[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.40/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
+[전체 릴리즈](https://github.com/Zbes/gow3_android_daedalus_fork/releases) · [소스와 빌드 절차](https://github.com/Zbes/gow3_android_daedalus_fork/tree/0.46/tools/android) · [기여자와 사용한 프로젝트](docs/ANDROID-CREDITS.md) · [라이선스](LICENSE)
 
 이 프로젝트는 Sony Interactive Entertainment 및 Santa Monica Studio와 관계없는 비공식 포트입니다. 각 외부 구성 요소에는 해당 라이선스가 적용됩니다.
