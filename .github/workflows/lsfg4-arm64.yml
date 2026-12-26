@@ -1,4 +1,4 @@
-name: Prepare Android 0.46 for offline release signing
+name: Build and test Android 0.46 for offline release signing
 on:
   push:
     branches:
