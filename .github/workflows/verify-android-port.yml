@@ -1,0 +1,94 @@
+name: Publish verified Android Port 0.58
+on:
+  push:
+    branches: [verify-port-0.58]
+    paths: ['.github/workflows/verify-android-port.yml']
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'Zbes/gow3_android_daedalus_fork' && github.actor == 'Zbes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-port-0.58
+          github-token: ${{ github.token }}
+          run-id: 51938701383
+          path: delivery
+      - name: Verify the approved Android 0.58 binary and pinned signing identity
+        run: |
+          set -euo pipefail
+          apk=delivery/gow3-android-port-0.58.apk
+          echo '55984c30805b567cdb780d5af3cf9d8fccf029f31efcc3457f490901b288372f  delivery/gow3-android-port-0.58.apk' | sha256sum -c -
+          (cd delivery && sha256sum -c SHA256SUMS)
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          if ! test -x "$bt/apksigner"; then
+            bt="$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)")"
+          fi
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee /tmp/certs
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 3c80d0e7c1c1d15de4f80899faef4728e03bb21b470bc43fcf26c3abc92bd574' /tmp/certs
+          "$bt/aapt" dump badging "$apk" > /tmp/id
+          grep -F "package: name='com.gow3.android.port' versionCode='58' versionName='0.58'" /tmp/id
+      - name: Publish exactly one new APK without changing an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Zbes/gow3_android_daedalus_fork
+        run: |
+          set -euo pipefail
+          base="repos/$GH_REPO"
+          test "$(gh api "$base/git/ref/heads/android-port-0.58" --jq .object.sha)" = '5899956ae53aee095ce6c4216d93105abcdf9d41'
+          test "$(gh api "$base/actions/runs/51938701383" --jq .conclusion)" = success
+          test "$(gh api "$base/actions/runs/51938701383" --jq .head_sha)" = '0ad5fb6bff265bac8b27bb2e3708c822b51b6ced'
+          test "$(gh api "$base/actions/artifacts/17908980816" --jq .digest)" = 'sha256:cb4fad2d86e9b47a137501b5d69d83bf451a860178f277729f8f829a47a9f0d0'
+          test "$(gh api "$base/releases/latest" --jq .tag_name)" = 0.57
+          if gh release view 0.58 >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
+          gh api "$base/tags?per_page=100" | jq -e 'all(.[]; .name != "0.58")'
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## 0.58 · NPU 1.5× 선택 후 실행 오류 수정
+
+          **[APK 다운로드](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.58/gow3-android-port-0.58.apk)** · [한국어 안내](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.58/README.md) · [NPU 설정과 로그](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.58/docs/FSR41-LITE.md)
+
+          0.57에서 **정보 → 업데이트 확인 → 다운로드 및 설치**를 선택하세요. 기존 앱은 삭제하지 마세요. 설치된 Qualcomm QNN 2.52.0을 그대로 사용합니다.
+
+          - 0.57에서 NPU 1.5× 선택 후 ARM64 캐시 검사에 성공하고도 게임 시작 직전에 Python이 종료되는 문제가 있었습니다. NPU 1.5×와 FSR 4.1 Lite의 라이브러리 경로는 최종 캐시 검사를 마친 뒤 게임 프로세스에만 적용합니다.
+          - ARM64 도구를 불러오지 못하는 Android 링커 오류를 별도로 표시합니다. 이후 GSR 1로 정상 실행해도 최근 비정상 종료 직전의 로그는 `logs/last-game-exit.log`에서 확인할 수 있습니다.
+          - **렌더러 자동 · 프레임 생성 끄기**로 설정하고 **홈 → 화면 → NPU 1.5× → 적용** 후 게임을 다시 시작하세요. 720p에서 1080p로 확대합니다. HUD의 **N15**는 실제 NPU 결과 사용, **G1**은 준비 중이거나 대체 처리로 GSR 1을 사용한 프레임입니다. FSR 4.1 Lite에서는 **F4H**가 NPU, **F4G**가 GPU 처리입니다.
+
+          [Android 14 자동 검사](https://github.com/Zbes/gow3_android_daedalus_fork/actions/runs/51938701383)에서 0.57 위에 설치하고, 서명된 APK의 실행 스크립트에 테스트용 프로그램을 연결해 캐시 검사와 게임 실행 경로를 확인했습니다.
+
+          **기존 플레이 테스트는 Lenovo Y700 4세대에서만 진행했으며 엔딩까지 확인하지 않았습니다.** 진행 중 알 수 없는 버그가 발생할 수 있습니다. 0.58의 실제 게임 실행, NPU 처리와 전력 소비는 실기 확인이 필요합니다. 게임 파일은 포함되지 않습니다.
+
+          ## 0.58 · NPU 1.5× startup fix
+
+          [Download APK](https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.58/gow3-android-port-0.58.apk) · [English guide](https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.58/README.en.md)
+
+          Update in place from 0.57. Keep your existing QNN 2.52.0 installation. NPU 1.5× and FSR 4.1 Lite now set up their library paths in the game process after the final ARM64 cache check. The launcher reports Android linker errors separately and retains the latest unexpected exit in `logs/last-game-exit.log`.
+
+          Select Auto, turn frame generation off and choose **Home → Video → NPU 1.5× → Apply**. Restart the game. **N15** indicates a frame that used an HTP result. **G1** indicates GSR 1 during setup or fallback.
+
+          The Android 14 emulator test covered a signed upgrade and the launch script with stand-in processes. Earlier gameplay testing was limited to Lenovo Y700 Gen 4 and did not reach the ending. Unknown bugs may remain. Gameplay, HTP processing and power use in 0.58 still need hardware testing. Supply your own game files.
+
+          SHA-256 `55984c30805b567cdb780d5af3cf9d8fccf029f31efcc3457f490901b288372f`
+          NOTES
+          gh release create 0.58 delivery/gow3-android-port-0.58.apk --target 5899956ae53aee095ce6c4216d93105abcdf9d41 --title 'God of War III - Android 0.58' --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release view 0.58 --json tagName,url,isDraft,isPrerelease
+      - name: Verify the public update feed and full anonymous APK download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          endpoint='https://api.github.com/repos/Zbes/gow3_android_daedalus_fork/releases/latest'
+          url='https://github.com/Zbes/gow3_android_daedalus_fork/releases/download/0.58/gow3-android-port-0.58.apk'
+          ok=false
+          for n in {1..12}; do
+            if gh api "$endpoint" > /tmp/latest.json && jq -e --arg url "$url" --arg hash 'sha256:55984c30805b567cdb780d5af3cf9d8fccf029f31efcc3457f490901b288372f' '.tag_name=="0.58" and (.prerelease|not) and (.draft|not) and (.assets|length==1) and .assets[0].browser_download_url==$url and .assets[0].digest==$hash and .assets[0].state=="uploaded"' /tmp/latest.json; then ok=true; break; fi
+            sleep 5
+          done
+          test "$ok" = true
+          curl -fLsS --retry 4 --retry-all-errors --max-time 240 "$url" -o /tmp/published.apk
+          echo '55984c30805b567cdb780d5af3cf9d8fccf029f31efcc3457f490901b288372f  /tmp/published.apk' | sha256sum -c -
+          echo 'PASS: Public update metadata and anonymous GitHub APK download match the verified build'
