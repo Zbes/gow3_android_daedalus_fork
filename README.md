@@ -8,7 +8,9 @@
 
 Android 11 이상 · ARM64(arm64-v8a) · 호환되는 Vulkan 드라이버
 
-**프로젝트 실기 테스트 기기** · Lenovo Legion Y700 Gen 4 (Snapdragon 8 Elite · Adreno 830)
+> **실기 테스트 범위**
+>
+> Lenovo Legion Y700 4세대(Snapdragon 8 Elite · Adreno 830)에서만 플레이 테스트를 진행했습니다. 엔딩까지 플레이하지 않아 후반부 진행을 포함해 아직 확인하지 못한 버그가 있을 수 있습니다. 다른 기기에서의 호환성과 성능은 확인되지 않았습니다.
 
 게임 파일은 APK에 포함되지 않습니다. 본인이 보유한 게임을 준비하세요. LSFG를 사용하려면 별도의 `Lossless.dll`을 준비하세요. ZeroFG에는 DLL이 필요 없습니다.
 

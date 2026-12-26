@@ -8,7 +8,9 @@ An unofficial Android port of **God of War III Remastered** with support for the
 
 Android 11 or newer · ARM64 (arm64-v8a) · Compatible Vulkan driver
 
-**Hardware tested for this project** · Lenovo Legion Y700 Gen 4 (Snapdragon 8 Elite · Adreno 830)
+> **Playtesting scope**
+>
+> Gameplay has only been tested on the Lenovo Legion Y700 Gen 4 (Snapdragon 8 Elite · Adreno 830). We have not played through to the ending, so bugs may remain undiscovered, including issues that block progress later in the game. Compatibility and performance on other devices are unverified.
 
 Provide your own game files. LSFG requires your own `Lossless.dll`. ZeroFG works without it.
 
