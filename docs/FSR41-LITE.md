@@ -4,15 +4,26 @@
 
 ## 한국어
 
-이 브랜치는 [0.46](https://github.com/Zbes/gow3_android_daedalus_fork/releases/tag/0.46)에서 분리한 개발용 실험입니다. **0.46 정식 APK에는 Lite가 없습니다.** 모델과 Qualcomm 런타임을 포함하는 실험용 APK는 배포하지 않습니다.
+0.50에서는 FSR 4.1 Lite를 선택해 사용할 수 있습니다. 기본값은 꺼짐이며 모델과 Qualcomm 런타임은 배포 APK에 포함하지 않습니다. ZeroFG나 LSFG만 사용할 경우 아래 두 파일은 필요 없습니다.
 
 [Asterwake](https://github.com/Link-248/asterwake/blob/d9d6cf756fc3d62716ab88863042a1b804214421/android/NPU.md)의 FSR 4.1.2 Lite 코드를 Android Bionic 렌더러에 연결합니다. 게임이 마지막으로 그린 SDR 화면을 사용해 Vulkan에서 입력 변환과 전후 처리를 하고, Qualcomm QNN의 HTP 백엔드로 추론을 요청합니다. 게임의 실제 깊이와 모션 벡터는 전달하지 않습니다. 빠른 이동 중에는 한 프레임의 지연이나 잔상이 생길 수 있습니다.
+
+### 필요한 파일 · Required files
+
+| 파일 | 출처 | SHA-256 |
+| --- | --- | --- |
+| [asterwake-1.0.13-odin3-fsr4-debugkey.apk](https://github.com/pellaaa93/asterwake/releases/download/v1.0.13-odin3-fsr4/asterwake-1.0.13-odin3-fsr4-debugkey.apk) | Asterwake V79 | `85d43fd29b74858023ba9391edc9242235b97c7ef220498aaf0577079b17c96d` |
+| [qnn-runtime-2.52.0.aar](https://repo.maven.apache.org/maven2/com/qualcomm/qti/qnn-runtime/2.52.0/qnn-runtime-2.52.0.aar) | Qualcomm QNN · Maven Central | `02fb79bc70368e86a27c4d26f54cb030f51575f18ee1cc9bd5f2fdf195b30f6c` |
+
+1. 사용 권한이 있는 위 두 파일을 기기에 저장하세요. APK를 설치하거나 압축을 풀 필요가 없습니다.
+2. **홈 → 화면 → FSR 4.1 Lite 파일 가져오기**에서 두 파일을 선택하세요. 하나씩 선택해도 됩니다. 앱은 파일과 구성 요소를 검증한 뒤 앱 전용 저장소에 준비합니다. 다른 버전은 거부합니다.
+3. **모드 및 치트 → 패치 호환성 확인**을 실행하고 540p, 720p 또는 900p를 선택하세요. 렌더러를 **자동**으로 설정하고 **화면 → FSR 4.1 Lite**를 선택한 뒤 게임을 다시 시작하세요.
+4. 먼저 프레임 생성을 끄고 HUD에서 HTP 출력을 확인하세요. 이후 **ZeroFG 또는 LSFG 2배**와 함께 사용할 수 있습니다. 3배·4배에서는 Lite가 중단됩니다. 3배·4배로 게임을 시작했다면 끄기 또는 2배로 변경하고 게임을 다시 시작하세요.
 
 ### 동작 조건
 
 - Android 13 이상, ARM64 Bionic, 운영체제가 SM8750으로 보고하는 기기, V79 런타임과 호환되는 펌웨어가 필요합니다. 목표 기기는 Lenovo Legion Y700 Gen 4입니다. 기종 표기만으로 동작을 보장할 수 없습니다.
-- 실험용 빌드에서 프레임 생성을 끄고 자동 렌더러를 선택합니다. **모드 및 치트 → 패치 호환성 확인**에서 지원 해상도를 확인한 다음 **홈 → 화면 → FSR 4.1 Lite**를 선택하고 게임을 다시 시작합니다. 기본값은 꺼짐입니다.
-- Sync2, FP16, 정수 내적, 컴퓨트 서브그룹 쿼드 연산과 형식 지정 없는 스토리지 이미지 쓰기가 필요합니다. 클래식 렌더러, HDR, LSFG, GSR 2 중복 적용과 맞지 않는 입력 크기는 제외됩니다.
+- Sync2, FP16, 정수 내적, 컴퓨트 서브그룹 쿼드 연산과 형식 지정 없는 스토리지 이미지 쓰기가 필요합니다. 기존 렌더러, HDR, GSR 2 중복 적용과 맞지 않는 입력 크기는 제외됩니다.
 - 한국판 CUSA01741과 지원되는 해외판 모두 실제로 확인된 해상도 패치와 렌더러 입력 크기가 맞아야 합니다. Lite 설정은 게임 실행 파일과 ARM64 AOT 패치 내용을 바꾸지 않습니다.
 
 | 게임 입력 | 출력 | 사용 그래프 |
@@ -32,13 +43,17 @@
 
 ## English
 
-This opt-in experiment connects the Asterwake FSR 4.1.2 Lite backend to the Android Vulkan presenter. The public 0.46 build does not include Lite. The test target is Android 13+ on SM8750/V79 with compatible vendor firmware. No performance or HTP execution claim is made without a device trace.
+The 0.50 APK includes the optional Asterwake FSR 4.1.2 Lite integration. Supply the [two exact files listed above](#필요한-파일--required-files) separately if permitted. Do not install the model APK or unpack the archives.
 
-Disable frame generation, select automatic rendering, verify the game resolution patch, select **FSR 4.1 Lite** in the display menu and restart. Sync2 and a matching SDR input are required. The integration uses the final colour buffer only. It can add a frame of latency. The HUD reports HTP time only after consuming a completed inference result. **Lite GPU** indicates GPU processing. Failed initialization returns to ordinary presentation. Compare the same scene with SGSR 1 after warm-up. Check the `PORT_LITE` counters as well as frame time and battery power.
+1. On a supported Android 13+ SM8750/V79 device, use **Home → Video → Import FSR 4.1 Lite files**. Select both files together or one at a time. Only verified versions are accepted.
+2. Check patch compatibility in **Mods & cheats**. Set the renderer to **Auto**, choose 540p (720p output), 720p or 900p (1080p output) and select **FSR 4.1 Lite** under **Video**. Restart the game.
+3. Test first with frame generation off. Both ZeroFG and LSFG can run at 2× with Lite. 3× and 4× suspend Lite. If you started at 3× or 4×, restart at 2× or Off.
+
+Sync2, a compatible DSP firmware and a matching SDR input are required. The integration uses the final colour buffer only and may add a frame of latency. The HUD reports HTP time after consuming a completed inference result. **Lite GPU** indicates GPU processing. Failed initialization returns to ordinary presentation. Compare the same scene with SGSR 1 after warm-up. Check the `PORT_LITE` counters as well as frame time and battery power.
 
 ### Build and provenance
 
-- The [build workflow](../.github/workflows/lsfg4-arm64.yml) documents the complete commands. It runs on the experimental branch with read-only repository access. No release credentials or artifact upload are used. Ordinary builds omit the model and the HTP backend.
+- The [build workflow](../.github/workflows/lsfg4-arm64.yml) documents the complete commands. The APK contains the adapter, a manifest of file hashes and geometry changes, and license notices. The model and QNN runtime remain external.
 - Set `GOW3_BUILD_LITE=1` for both the renderer and packaging stages. Set `GOW3_LITE_SOURCE` to the pinned Asterwake checkout. [prepare_lite_sources.py](../tools/android/bionic/prepare_lite_sources.py) reads Git objects at `d9d6cf756fc3d62716ab88863042a1b804214421` and removes the bounded 12 ms result wait while retaining slot validation. See the [GPL source and license](https://github.com/Link-248/asterwake/tree/d9d6cf756fc3d62716ab88863042a1b804214421/dm/gfx/vk_android/fsr4npu).
 - [stage_lite.py](../tools/android/bionic/stage_lite.py) verifies the model archive and Qualcomm QNN 2.52.0 AAR before selecting the allowed files. The pinned generator creates the matching 720p shaders and graphs. Both tiers and the V79 stub and skeleton must pass verification. The project uses direct in-process QNN. It does not install a companion, provision DSP access or change device permissions.
-- Use only inputs you are permitted to use. Review the [upstream notices](https://github.com/Link-248/asterwake/blob/d9d6cf756fc3d62716ab88863042a1b804214421/android/NOTICE.md) and Qualcomm terms separately. Keep model data, device caches, proprietary binaries, game content and signing material out of Git. The temporary CI signature cannot update an installed release.
+- Use only inputs you are permitted to use. Review the [upstream notices](https://github.com/Link-248/asterwake/blob/d9d6cf756fc3d62716ab88863042a1b804214421/android/NOTICE.md) and Qualcomm terms separately. Keep model data, device caches, proprietary binaries, game content and signing material out of Git.
