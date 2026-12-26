@@ -172,7 +172,7 @@ private fun LiteImporter(onReady: () -> Unit) {
             PopupAction(stringResource(R.string.lite_import), modifier = Modifier.fillMaxWidth()) { picker.launch(arrayOf("*/*")) }
             Text(stringResource(R.string.lite_sources), color = LauncherColors.accent, fontSize = 13.sp,
                 modifier = Modifier.consoleClick {
-                    runCatching { link.openUri("https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.53/docs/FSR41-LITE.md") }
+                    runCatching { link.openUri("https://github.com/Zbes/gow3_android_daedalus_fork/blob/0.54/docs/FSR41-LITE.md") }
                         .onFailure { message = R.string.lite_bad }
                 }.padding(vertical = 6.dp))
         }
@@ -205,6 +205,7 @@ internal fun HomePopup(
     }
     var scaler by remember(kind) { mutableStateOf(if (ini["upscaler"] == "gsr2") "gsr2"
         else ini["port_scaler"]?.takeIf { (hasSpatial && it in listOf("fsr1", "sgsr1")) || (offerLite && it == "fsr41") } ?: "off") }
+    var liteSaver by remember(kind) { mutableStateOf(ini["port_lite_fallback"] != "gpu") }
     var gsrPreset by remember(kind) {
         mutableStateOf((ini["preset"] ?: "0").takeIf { it in listOf("0", "1", "2", "3", "4") } ?: "0")
     }
@@ -244,8 +245,17 @@ internal fun HomePopup(
                             }
                             if (offerLite) {
                                 OptionRow(stringResource(R.string.lite_v79_name), scaler == "fsr41") { scaler = "fsr41" }
-                                if (scaler == "fsr41") Text(stringResource(R.string.lite_v79_hint),
-                                    color = LauncherColors.accent, fontSize = 12.sp)
+                                if (scaler == "fsr41") {
+                                    Text(stringResource(R.string.lite_v79_hint), color = LauncherColors.accent, fontSize = 12.sp)
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(stringResource(R.string.lite_power_save), color = LauncherColors.textPrimary)
+                                            Text(stringResource(if (liteSaver) R.string.lite_power_spatial else R.string.lite_power_gpu),
+                                                color = LauncherColors.textMuted, fontSize = 12.sp)
+                                        }
+                                        Switch(checked = liteSaver, onCheckedChange = { liteSaver = it })
+                                    }
+                                }
                             }
                             Text(stringResource(R.string.port_scaling_hint),
                                 color = LauncherColors.textMuted, fontSize = 12.sp)
@@ -314,13 +324,26 @@ internal fun HomePopup(
                         "android_fullscreen" to (if (fullscreen) "1" else "0"),
                         "upscaler" to (if (scaler == "gsr2") "gsr2" else "off"),
                         "port_scaler" to (if (scaler == "gsr2") "off" else scaler),
+                        "port_lite_fallback" to (if (liteSaver) "sgsr1" else "gpu"),
                         "preset" to "0", // Spatial filter has no quality presets
                     ) else mapOf("render_resolution" to resolution,
                         "android_fullscreen" to (if (fullscreen) "1" else "0"))
                     HomePopupKind.CHEATS -> enabled.mapValues { if (it.value) "1" else "0" }
                     HomePopupKind.MODS -> emptyMap()
                 }
-                if (apply(updates)) close()
+                if (apply(updates)) {
+                    if (kind == HomePopupKind.VIDEO) {
+                        val selected = when (scaler) {
+                            "fsr41" -> "FSR 4.1 Lite"
+                            "sgsr1" -> "Snapdragon GSR 1"
+                            "gsr2" -> "GSR 2"
+                            "fsr1" -> "FSR 1"
+                            else -> context.getString(R.string.popup_gsr2_off)
+                        }
+                        Toast.makeText(context, context.getString(R.string.video_saved_filter, selected), Toast.LENGTH_SHORT).show()
+                    }
+                    close()
+                }
                 else Toast.makeText(context, context.getString(R.string.popup_save_failed), Toast.LENGTH_LONG).show()
             }
         }

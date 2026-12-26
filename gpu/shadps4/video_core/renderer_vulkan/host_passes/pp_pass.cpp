@@ -182,10 +182,14 @@ void PostProcessingPass::Create(vk::Device device, const vk::Format surface_form
     spatial_pipeline.reset();
     spatial_name = "off";
     const char* requested = std::getenv("GOW3_PORT_SCALER");
+    const char* fallback = std::getenv("GOW3_PORT_LITE_FALLBACK");
+    const bool spare = requested && std::strcmp(requested, "fsr41") == 0 &&
+                       fallback && std::strcmp(fallback, "sgsr1") == 0;
     std::span<const u32> code;
     if (requested && std::strcmp(requested, "fsr1") == 0) {
         code = POST_PROCESS_FSR1_FRAG;
-    } else if (requested && std::strcmp(requested, "sgsr1") == 0) {
+    } else if (spare || (requested && std::strcmp(requested, "sgsr1") == 0)) {
+        // Native-sized Lite output always bypasses this shader via UseSpatial.
         code = POST_PROCESS_SGSR1_FRAG;
     }
     if (!code.empty()) {

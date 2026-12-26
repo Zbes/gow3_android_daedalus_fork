@@ -9,7 +9,14 @@
 
 namespace Vulkan {
 
+#ifdef __ANDROID__
+// Use a positive timeout. Some KGSL drivers cannot handle zero-timeout polls.
+// If the driver misses a wakeup, a later wait may observe the completed tick.
+// Never free a staging buffer just because a slice expired.
+constexpr u64 WAIT_TIMEOUT = 50'000'000; // ns
+#else
 constexpr u64 WAIT_TIMEOUT = std::numeric_limits<u64>::max();
+#endif
 
 Semaphore::Semaphore(const Instance& instance_) : instance{instance_} {
     const vk::StructureChain semaphore_chain = {
@@ -70,6 +77,9 @@ void Semaphore::Wait(u64 tick) {
     vk::Result result;
     do {
         result = instance.GetDevice().waitSemaphores(&wait_info, WAIT_TIMEOUT);
+#ifdef __ANDROID__
+        if (result == vk::Result::eTimeout && IsFree(tick)) return;
+#endif
     } while (result == vk::Result::eTimeout);
     ASSERT_MSG(result == vk::Result::eSuccess, "Master semaphore wait failed at tick {}: {}",
                tick, vk::to_string(result));

@@ -20,9 +20,19 @@ block = script.split("# BEGIN PORT OUTPUT", 1)[1].split("# END PORT OUTPUT", 1)[
 block += """
 if [ "${GOW3_PORT_SCALER:-}" = fsr41 ]; then
     [ "${ADSP_LIBRARY_PATH%%;*}" = "$GOW3_PORT_LITE_DIR/adsp" ] || exit 22
+    case "$LD_LIBRARY_PATH" in
+        *:/vendor/lib64) ;;
+        *) exit 24 ;;
+    esac
+    case "$LD_LIBRARY_PATH" in
+        *"$runtime/lib/sync2:$runtime/lib:/custom-gpu:/vendor/lib64") ;;
+        *) exit 25 ;;
+    esac
     if [ "$GOW3_PORT_LITE_DIR" != "$runtime/fsr4" ]; then
         [ "${LD_LIBRARY_PATH%%:*}" = "$lite_root/lib" ] || exit 23
     fi
+else
+    [ "$LD_LIBRARY_PATH" = "$runtime/lib/sync2:$runtime/lib:/custom-gpu" ] || exit 26
 fi
 """
 block += '\nprintf "%s|%s|%s|%s\\n" "$GOW3_PORT_SCALER" "$GOW3_SCREEN_W" "$GOW3_SCREEN_H" "${GOW3_PORT_LITE_DIR:-}"\n'
@@ -38,6 +48,7 @@ with TemporaryDirectory() as tmp:
     def run(*, mode='game', renderer='sync2', eligible='1', multiplier='0',
             zero=False, output='1920x1080', scaler='fsr41'):
         env = dict(PATH=os.environ['PATH'], base=tmp, files=tmp, runtime=str(runtime), mode=mode,
+                   LD_LIBRARY_PATH=f'{runtime}/lib/sync2:{runtime}/lib:/custom-gpu',
                    GOW3_PORT_RENDERER=renderer, GOW3_PORT_LITE_ELIGIBLE=eligible,
                    GOW3_SCREEN_W='1280', GOW3_SCREEN_H='720', GOW3_PORT_OUTPUT=output,
                    GOW3_PORT_SCALER=scaler, GOW3_PORT_LITE_DIR='/should-never-survive')

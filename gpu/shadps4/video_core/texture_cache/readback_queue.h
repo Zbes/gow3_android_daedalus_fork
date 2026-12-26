@@ -13,6 +13,11 @@ struct ReadbackWriter {
     std::uint64_t uid{}, generation{};
 };
 
+// Owned by the readback queue's caller under its existing lock.
+struct ReadbackReuseStats {
+    std::uint64_t ordered{}, conflicts{}, changed{};
+};
+
 // Copies retire in submission order, including overlapping guest ranges.
 template <typename Payload>
 class ReadbackQueue {
@@ -47,23 +52,41 @@ public:
         return 0;
     }
 
-    // Retain the source image of a pending GPU -> RAM copy only if it is still the
-    // sole writer of these texels. Guest allocations may have trailing padding.
-    // Check overlaps against the full allocation, then verify CPU bytes under the
-    // caller's image and queue locks. Publication and staging lifetime are unchanged.
+    // A single pending copy must match the latest GPU write. For the exposure
+    // texel only, several generations can be in flight. Older copies are still
+    // published to RAM in order. None can invalidate the newer texel on GPU.
+    // Include padding in the overlap check and verify the entire CPU snapshot.
     template <class Unchanged, class Rewatch>
     bool RetainSource(std::uint64_t address, std::uint64_t size, std::uint64_t copy_size,
-                      ReadbackWriter writer, Unchanged unchanged, Rewatch rewatch) {
+                      ReadbackWriter writer, Unchanged unchanged, Rewatch rewatch,
+                      bool ordered_exposure = false, ReadbackReuseStats* stats = nullptr) {
         if (!writer.uid || !writer.generation || !copy_size || copy_size > size) return false;
+        const auto conflict = [&] {
+            if (stats) ++stats->conflicts;
+            return false;
+        };
         Entry* own = nullptr;
+        bool multiple = false;
         for (auto& entry : entries) {
             if (!entry.valid || !Overlaps(entry, address, size, true)) continue;
-            if (own || entry.address != address || entry.size != copy_size ||
-                entry.writer.uid != writer.uid || entry.writer.generation != writer.generation)
-                return false;
+            if (entry.address != address || entry.size != copy_size ||
+                entry.writer.uid != writer.uid || !entry.writer.generation)
+                return conflict();
+            if (own) {
+                if (!ordered_exposure || !own->tick || entry.tick <= own->tick ||
+                    entry.writer.generation <= own->writer.generation)
+                    return conflict();
+                multiple = true;
+            }
             own = &entry;
         }
-        if (!own || !unchanged()) return false;
+        if (!own) return false;
+        if (own->writer.generation != writer.generation) return conflict();
+        if (!unchanged()) {
+            if (stats) ++stats->changed;
+            return false;
+        }
+        if (multiple && stats) ++stats->ordered;
         // A neighbouring write can have released the copy's page watcher.
         // Restore its own protection before returning to the game; a later
         // CPU write into these bytes must still drain the copy first.

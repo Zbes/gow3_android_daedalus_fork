@@ -134,4 +134,54 @@ int main() {
     queue.Retire([](auto) { return true; }, complete);
     assert((published == std::vector<int>{12}));
     assert(queue.Bytes() == 0);
+
+    // Consecutive writes to the same exposure texel may still be queued.
+    // Newer GPU contents can be sampled while all CPU publications survive.
+    VideoCore::ReadbackReuseStats stats;
+    constexpr ReadbackWriter latest{41, 79};
+    const auto exposure = [&] {
+        return queue.RetainSource(addr, 512, 128, latest, verify, restore, true, &stats);
+    };
+    queue.Push(addr, 128, 17, 14, owner);
+    queue.Push(addr, 128, 18, 15, {41, 78});
+    queue.Push(addr, 128, 19, 16, latest);
+    assert(!retain(latest)); // Other images must keep the strict single-copy rule.
+    assert(queue.ReleaseOutside(addr - 16, 8, 65536, release) == 3);
+    rewatched = 0;
+    cpu_hash = 43;
+    assert(!exposure() && stats.changed == 1 && rewatched == 0);
+    cpu_hash = 42;
+    assert(exposure() && exposure());
+    assert(stats.ordered == 2 && rewatched == 1);
+    assert(queue.RequiredTick(addr, 4) == 19 && queue.Bytes() == 384);
+    published.clear();
+    queue.Retire([](auto tick) { return tick <= 18; }, complete);
+    assert((published == std::vector<int>{14, 15}));
+    assert(queue.RequiredTick(addr, 4) == 19 && queue.Bytes() == 128);
+    queue.Retire([](auto) { return true; }, complete);
+    assert((published == std::vector<int>{14, 15, 16}));
+
+    // No rewatch or early retirement on ambiguous ownership or partial overlap.
+    const auto reject = [&](ReadbackWriter older, std::uint64_t first_tick,
+                            std::uint64_t offset, std::uint64_t bytes) {
+        queue.Push(addr + offset, bytes, first_tick, 17, older);
+        queue.Push(addr, 128, 22, 18, latest);
+        const auto before = stats.conflicts;
+        assert(!exposure() && stats.conflicts == before + 1);
+        assert(queue.Bytes() == bytes + 128);
+        queue.Retire([](auto) { return true; }, [](auto&) {});
+    };
+    reject({42, 77}, 21, 0, 128); // Different image at the same address.
+    reject({41, 0}, 21, 0, 128);
+    reject(latest, 21, 0, 128);
+    reject({41, 80}, 21, 0, 128);
+    reject(owner, 22, 0, 128);
+    reject(owner, 0, 0, 128);
+    reject(owner, 21, 0, 64);
+    reject(owner, 21, 128, 4); // Allocation padding.
+    queue.Push(addr, 128, 23, 19, owner);
+    queue.Push(addr, 128, 24, 20, {41, 78});
+    assert(!exposure()); // The requested latest generation must be present.
+    queue.Retire([](auto) { return true; }, [](auto&) {});
+    assert(rewatched == 1 && stats.ordered == 2 && queue.Bytes() == 0);
 }

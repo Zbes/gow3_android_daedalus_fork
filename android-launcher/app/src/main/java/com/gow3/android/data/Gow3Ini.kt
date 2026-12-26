@@ -71,6 +71,9 @@ internal object Gow3Ini {
         pending.keys.removeAll(remove)
         pending.putAll(updates)
         if ("fps_limit" in updates) pending.putAll(ro.cobrabm.fexdroid.FpsSelection.settings(updates.getValue("fps_limit")))
+        // Both the engine and launcher use the last occurrence. Do not leave a
+        // stale duplicate after replacing the first occurrence of an updated key.
+        val replaced = pending.keys.toSet()
         val out = mutableListOf<String>()
         for (line in lines) {
             val eq = line.indexOf('=')
@@ -78,7 +81,7 @@ internal object Gow3Ini {
             if (key != null && key in remove) continue
             if (key != null && pending.containsKey(key)) {
                 out.add("$key=${pending.remove(key)}")
-            } else {
+            } else if (key == null || key !in replaced) {
                 out.add(line)
             }
         }

@@ -131,7 +131,7 @@ public final class GameActivity extends Activity {
     private final GameSuspension suspension = new GameSuspension();
     private boolean presenterReady, waitingForReturn;
     private Process returnOwner;
-    private View returnPrompt;
+    private GameResumePrompt returnPrompt;
     private boolean returnGesture, discardReturnTouch;
     private final android.content.BroadcastReceiver screenOff = new android.content.BroadcastReceiver() {
         @Override public void onReceive(android.content.Context context, Intent intent) {
@@ -923,10 +923,11 @@ public final class GameActivity extends Activity {
         returnOwner=owner;
         returnPrompt=buildReturnPrompt();
         screen.addView(returnPrompt,frame(-1,-1,Gravity.FILL));
+        if (rumble!=null) rumble.setReturnPrompt(returnPrompt);
         updateRumble(); // USB input must be available even over the drawer.
     }
 
-    private View buildReturnPrompt() {
+    private GameResumePrompt buildReturnPrompt() {
         return new GameResumePrompt(this, getString(R.string.resume_game_hint),
                 getString(R.string.resume_game_button), v -> {
                     if (returnPrompt==v) confirmReturn();
@@ -948,6 +949,7 @@ public final class GameActivity extends Activity {
     }
 
     private void clearReturnPrompt() {
+        if (rumble!=null) rumble.setReturnPrompt(null);
         if (returnPrompt!=null) screen.removeView(returnPrompt);
         returnPrompt=null;
         returnOwner=null;
@@ -1022,7 +1024,12 @@ public final class GameActivity extends Activity {
                     File state=new File(BASE,"framegen.state");
                     if (state.exists() && !state.delete()) throw new IOException(getString(R.string.settings_save_failed));
                 }
-                if (automatic && "fsr41".equals(setting("port_scaler")) && GpuDriverManager.hasLitePack(this)) {
+                String chosen="gsr2".equals(setting("upscaler")) ? "gsr2" : setting("port_scaler");
+                if (!"sgsr1".equals(chosen) && !"fsr1".equals(chosen) && !"fsr41".equals(chosen) &&
+                        !"gsr2".equals(chosen)) chosen="off";
+                env.put("GOW3_UI_SCALER",chosen);
+                if (automatic && "fsr41".equals(chosen) && GpuDriverManager.hasLitePack(this)) {
+                    env.put("GOW3_PORT_LITE_FALLBACK","gpu".equals(setting("port_lite_fallback")) ? "gpu" : "sgsr1");
                     if (storage.enabledMultiplier()<=2) env.put("GOW3_PORT_LITE_ELIGIBLE","1");
                     else runOnUiThread(() -> {
                         if (!destroyed) android.widget.Toast.makeText(this,R.string.lite_v79_conflict,
@@ -1653,7 +1660,7 @@ public final class GameActivity extends Activity {
                             getSharedPreferences("gow3",MODE_PRIVATE).edit().putString("effects40_last",effectPlan).apply();
                             effectPlan=null;
                         }
-                        if (line.startsWith("PORT_VIDEO ")) gpuTime.videoLine(line);
+                        if (game==launched && line.startsWith("PORT_VIDEO ")) gpuTime.videoLine(line);
                         if (game==launched && line.startsWith("PORT_LITE ")) {
                             gpuTime.liteLine(line,android.os.SystemClock.elapsedRealtime());
                         }

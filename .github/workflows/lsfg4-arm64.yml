@@ -1,8 +1,8 @@
-name: Build and verify Android 0.54 for offline release signing
+name: Build and verify Android 0.55 for offline release signing
 on:
   push:
     branches:
-      - 'build-port-0.54'
+      - 'build-port-0.55'
   workflow_dispatch:
 permissions:
   contents: read
@@ -280,7 +280,7 @@ jobs:
             echo "REQUEST_ITEM=$item"
             sdk "$file" "out/$item.work.apk"
           done
-          grep -F "package: name='com.gow3.android.port' versionCode='54' versionName='0.54'" out/approval/port.id
+          grep -F "package: name='com.gow3.android.port' versionCode='55' versionName='0.55'" out/approval/port.id
           grep -F "package: name='com.gow3.android.port' versionCode='1' versionName='upgrade-check'" out/approval/fixture.id
           unzip -Z1 out/approval/fixture.bin
           test "$(unzip -Z1 out/approval/fixture.bin | grep -vE '^(AndroidManifest.xml|resources.arsc)$' | wc -l)" -eq 0

@@ -107,7 +107,7 @@ final class SettingsDialog {
             int eq=line.indexOf('=');
             String key=eq>0 && !line.startsWith("#") ? line.substring(0,eq).trim() : null;
             if (key!=null && pending.containsKey(key)) out.add(key+"="+pending.remove(key));
-            else out.add(line);
+            else if (key==null || !changed.containsKey(key)) out.add(line);
         }
         for (Map.Entry<String,String> e:pending.entrySet()) out.add(e.getKey()+"="+e.getValue());
         File temporary=new File(file.getPath()+".tmp");

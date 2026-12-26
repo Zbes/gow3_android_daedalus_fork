@@ -319,6 +319,14 @@ if [ "${GOW3_PORT_SCALER:-off}" = fsr41 ]; then
         if [ "$lite_root" != "$runtime" ]; then
             export LD_LIBRARY_PATH="$lite_root/lib:${LD_LIBRARY_PATH:-$runtime/lib}"
         fi
+        # The child starts via exec, outside the app's Java native loader.
+        # Keep private runtime, renderer and custom GPU driver precedence.
+        case ":${LD_LIBRARY_PATH:-}:" in
+            *:/vendor/lib64:*) ;;
+            *) export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-$runtime/lib}:/vendor/lib64" ;;
+        esac
+        if [ -r /vendor/lib64/libcdsprpc.so ]; then rpc=1; else rpc=0; fi
+        echo "PORT_QNN vendor_cdsprpc_readable=$rpc fallback=${GOW3_PORT_LITE_FALLBACK:-gpu}"
         echo "PORT_LITE loading 0 0 0 0 sm8750-v79"
     else
         export GOW3_PORT_SCALER=off GOW3_PORT_OUTPUT=
@@ -336,6 +344,7 @@ if [ "${GOW3_PORT_RENDERER:-}" = sync2 ]; then
 else
     export GOW3_PORT_SCALER=off GOW3_PORT_MSAA_1X=0
 fi
+echo "PORT_SCALER requested=${GOW3_UI_SCALER:-unknown} gsr2=${GOW3_GSR2_SPATIAL_ONLY:-0}"
 echo "PORT_OUTPUT scaler=${GOW3_PORT_SCALER:-off} w=${GOW3_SCREEN_W:-0} h=${GOW3_SCREEN_H:-0}"
 # END PORT OUTPUT
 cd "$base"

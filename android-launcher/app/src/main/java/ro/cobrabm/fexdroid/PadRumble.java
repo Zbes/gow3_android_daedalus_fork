@@ -37,6 +37,32 @@ public final class PadRumble implements InputManager.InputDeviceListener {
     private final Runnable menu;
     private final Consumer<String> result;
     private UsbXbox xbox;
+    private GameResumePrompt returnPrompt;
+
+    void setReturnPrompt(GameResumePrompt prompt) {
+        returnPrompt=prompt;
+        refreshGlyph(-1);
+    }
+    // Track the last physical controller, including Android HID and our direct USB queue.
+    // Called on the main thread on hotplug / resume, never from the frame loop.
+    private void refreshGlyph(int removed) {
+        if (returnPrompt==null || inputs==null) return;
+        InputDevice target=preferred<0 || preferred==removed ? null : inputs.getInputDevice(preferred);
+        if (!controller(target) && xbox!=null) {
+            returnPrompt.setGlyph(GameResumePrompt.SOUTH);
+            return;
+        }
+        if (!controller(target)) {
+            target=null;
+            for (int id:inputs.getInputDeviceIds()) {
+                if (id==removed) continue;
+                InputDevice d=inputs.getInputDevice(id);
+                if (controller(d)) { target=d; break; }
+            }
+        }
+        returnPrompt.setGlyph(target==null ? GameResumePrompt.TOUCH :
+                GameResumePrompt.controllerGlyph(target.getVendorId(),target.getName()));
+    }
     private int usbPrompt=-1;
     private boolean usbEnabled;
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -120,6 +146,7 @@ public final class PadRumble implements InputManager.InputDeviceListener {
             restoreTarget();
             usbEnabled=context.getSharedPreferences("gow3",Context.MODE_PRIVATE).getBoolean(UsbXbox.PREF,false);
             findXbox();
+            refreshGlyph(-1);
             queue.addOnFileDescriptorEventListener(socket.getFileDescriptor(),EVENT_INPUT,
                 (fd,events) -> {
                     if (!running) return 0;
@@ -180,12 +207,14 @@ public final class PadRumble implements InputManager.InputDeviceListener {
                 report(note);
                 if (message!=R.string.xinput_sent) {
                     xbox=null;
+                    refreshGlyph(-1);
                     if (pad!=null) {
                         pad.disconnected(PadBridge.WIRED);
                         android.widget.Toast.makeText(context,note,android.widget.Toast.LENGTH_LONG).show();
                     }
                 }
             });
+            refreshGlyph(-1);
         } catch (RuntimeException e) { Log.w(TAG,"USB XInput unavailable",e); }
     }
 
@@ -228,6 +257,7 @@ public final class PadRumble implements InputManager.InputDeviceListener {
     }
 
     @Override public void onInputDeviceAdded(int id) {
+        refreshGlyph(-1);
         warned=false; retryHidAt=0;
         if (usbEnabled && xbox==null) {
             main.removeCallbacks(refreshUsb);
@@ -235,6 +265,7 @@ public final class PadRumble implements InputManager.InputDeviceListener {
         }
     }
     @Override public void onInputDeviceChanged(int id) {
+        refreshGlyph(-1);
         if (id==selected) cancel();
         warned=false;
     }
@@ -243,6 +274,7 @@ public final class PadRumble implements InputManager.InputDeviceListener {
         if (id==preferred) preferred=-1;
         if (id==lastDevice) lastDevice=-1;
         if (pad!=null) pad.disconnected(id);
+        refreshGlyph(id);
         warned=false; retryHidAt=0;
     }
 

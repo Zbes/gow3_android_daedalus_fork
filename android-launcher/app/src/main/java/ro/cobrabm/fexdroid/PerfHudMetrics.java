@@ -119,7 +119,14 @@ final class PerfHudMetrics {
             if (words.length>=6 && "PORT_LITE".equals(words[0])) {
                 switch (words[1]) {
                     case "loading": status="Lite …"; break;
-                    case "gpu": status="Lite GPU"; break;
+                    case "gpu":
+                        status="Lite GPU";
+                        try {
+                            long us=Long.parseLong(words[3]);
+                            if (us>0 && us<=1000000)
+                                status=String.format(java.util.Locale.ROOT,"Lite GPU %.1f ms",us/1000.0);
+                        } catch (NumberFormatException ignored) {}
+                        break;
                     case "error": case "off": status="Lite off"; break;
                     case "npu":
                         try {
@@ -138,7 +145,10 @@ final class PerfHudMetrics {
         String videoText(long now) {
             long age=now-liteAt;
             String label=lite;
-            return age<0 || age>4500 || label.isEmpty() ? video : video+" "+label;
+            String actual=video;
+            // PORT_VIDEO knows which pass drew the frame. Ignore stale Lite samples on a fallback.
+            if (actual.endsWith("SGSR1") || actual.endsWith("GSR2") || actual.endsWith("FSR1")) return actual;
+            return age<0 || age>4500 || label.isEmpty() ? actual : actual+" "+label;
         }
         // Keep both measured rates and the active engine visible on a narrow strip.
         // Only live Lite status can advertise an accelerator. A resolution alone
@@ -149,18 +159,23 @@ final class PerfHudMetrics {
             if (!compact) return fps+" · "+detail;
             if (detail.endsWith("SGSR1")) return fps+" G1";
             if (detail.endsWith("FSR1")) return fps+" F1";
-            if (detail.endsWith("Lite GPU")) return fps+" F4G";
+            if (detail.endsWith("GSR2")) return fps+" G2";
+            if (detail.contains("Lite GPU")) return fps+" F4G";
             if (detail.endsWith("Lite …")) return fps+" F4…";
             if (detail.endsWith("Lite off")) return fps+" F4–";
             if (detail.contains("HTP")) return fps+" F4H";
             return fps;
         }
         private static final java.util.regex.Pattern VIDEO = java.util.regex.Pattern.compile(
-            "PORT_VIDEO ([1-9][0-9]{1,3})x([1-9][0-9]{1,3}) ([1-9][0-9]{1,3})x([1-9][0-9]{1,3}) (off|fsr1|sgsr1|fsr41)");
+            "PORT_VIDEO ([1-9][0-9]{1,3})x([1-9][0-9]{1,3}) ([1-9][0-9]{1,3})x([1-9][0-9]{1,3}) (off|fsr1|sgsr1|fsr41|gsr2)");
         void videoLine(String line) {
             java.util.regex.Matcher m=VIDEO.matcher(line);
             if (!m.matches()) { video=""; return; }
             String source=m.group(2)+"p";
+            if ("gsr2".equals(m.group(5))) {
+                video=source+" GSR2";
+                return;
+            }
             if ("fsr41".equals(m.group(5))) {
                 video=source+"→"+m.group(4)+"p";
                 return;

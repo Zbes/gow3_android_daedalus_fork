@@ -148,6 +148,18 @@ bool TextureCache::ResolveReadbacks(VAddr address, u64 size, bool assume_locks,
             if (diag) {
                 wait_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                               std::chrono::steady_clock::now() - start).count();
+                if (wait_ns >= 100'000'000) {
+                    // A stopped game can resume inside this wait. Compare the end
+                    // timestamp with the launcher's resume event before classifying it.
+                    const auto end_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::system_clock::now().time_since_epoch()).count();
+                    std::fprintf(stderr, "PORT_READBACK_SLOW timeMs=%lld source=%s waitMs=%.3f "
+                                 "bytes=%llu tick=%llu pendingBytes=%llu\n",
+                                 static_cast<long long>(end_ms), ReadbackSourceName(source),
+                                 wait_ns / 1000000.0, static_cast<unsigned long long>(size),
+                                 static_cast<unsigned long long>(tick),
+                                 static_cast<unsigned long long>(pending_readbacks.Bytes()));
+                }
             }
         }
         RetireReadbacks();
@@ -342,10 +354,15 @@ void TextureCache::ProcessDownloadImages() {
                                 static_cast<unsigned long long>(readbacks_released));
                     readbacks_released = 0;
                     if (refresh_candidates) {
-                        std::printf("PORT_READBACK_REUSE retained=%llu candidates=%llu\n",
+                        std::printf("PORT_READBACK_REUSE retained=%llu candidates=%llu "
+                                    "ordered=%llu conflicts=%llu changed=%llu\n",
                                     static_cast<unsigned long long>(refresh_retained),
-                                    static_cast<unsigned long long>(refresh_candidates));
+                                    static_cast<unsigned long long>(refresh_candidates),
+                                    static_cast<unsigned long long>(refresh_stats.ordered),
+                                    static_cast<unsigned long long>(refresh_stats.conflicts),
+                                    static_cast<unsigned long long>(refresh_stats.changed));
                         refresh_candidates = refresh_retained = 0;
+                        refresh_stats = {};
                     }
                 }
                 std::ranges::sort(readback_images, std::greater{}, &ReadbackImageStat::copies);
@@ -1625,12 +1642,18 @@ bool TextureCache::RetainPendingSource(Image& image) {
         return false;
     }
     const u64 copy_size = u64{info.pitch} * info.size.height * (info.num_bits / 8);
+    // Never extend multi-generation retention to aliased or differently
+    // encoded targets. An alias write can supersede the source generation.
+    const bool ordered_exposure = info.size.width == 1 && info.size.height == 1 &&
+        info.num_bits == 32 && info.pixel_format == vk::Format::eR16G16Sfloat &&
+        image.last_gpu_write == image.alias_generation;
     std::scoped_lock lock{readback_mutex};
     ++refresh_candidates;
     if (!pending_readbacks.RetainSource(address, size, copy_size,
             {image.image_uid, image.alias_generation},
             [&] { return PortTexture::Unchanged(image.hash, GuestBaseline(image, 0, info.guest_size)); },
-            [this](u64 addr, u64 bytes) { WatchReadback<true>(addr, bytes); })) {
+            [this](u64 addr, u64 bytes) { WatchReadback<true>(addr, bytes); },
+            ordered_exposure, &refresh_stats)) {
         return false;
     }
     // The queued bytes will replace the CPU snapshot on retirement. A later

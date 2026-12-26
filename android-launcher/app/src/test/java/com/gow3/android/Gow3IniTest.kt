@@ -8,6 +8,22 @@ import com.gow3.android.data.Gow3Ini
 import java.io.File
 
 class Gow3IniTest {
+    @Test
+    fun switchingFiltersReplacesEveryDuplicateAndSurvivesReload() {
+        val file = File(tempDir(), "gow3.ini")
+        file.writeText("# user\nport_scaler=sgsr1\nupscaler=gsr2\nport_scaler = fsr41\nupscaler=off\nkeep=1\n")
+        for ((scaler, up) in listOf("sgsr1" to "off", "off" to "gsr2", "off" to "off", "fsr41" to "off")) {
+            val next = mapOf("port_scaler" to scaler, "upscaler" to up, "port_lite_fallback" to "sgsr1")
+            assertTrue(Gow3Ini.write(file, next))
+            val saved = Gow3Ini.read(file)
+            for ((k, v) in next) {
+                assertEquals(v, saved[k])
+                assertEquals(1, file.readLines().count { it.substringBefore('=').trim() == k })
+            }
+            assertEquals("1", saved["keep"])
+            assertTrue(file.readText().startsWith("# user\n"))
+        }
+    }
 
     private fun tempDir(): File {
         val dir = java.nio.file.Files.createTempDirectory("gow3ini-test").toFile()

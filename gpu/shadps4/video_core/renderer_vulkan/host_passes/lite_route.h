@@ -9,12 +9,14 @@ namespace Vulkan::HostPasses {
 struct LiteRoute {
     char reason[112]{};
     unsigned missed{};
+    bool prefer_spatial{};
     bool GpuOnly() const { return reason[0] != 0; }
+    bool UseSpatial() const { return prefer_spatial && GpuOnly(); }
 
     void Fallback(const char* why) {
         if (GpuOnly()) return;
         std::snprintf(reason, sizeof(reason), "%s", why && *why ? why : "htp_unavailable");
-        std::fprintf(stderr, "PORT_LITE_FALLBACK gpu %s\n", reason);
+        std::fprintf(stderr, "PORT_LITE_FALLBACK %s %s\n", prefer_spatial ? "sgsr1" : "gpu", reason);
     }
     bool WaitForGraph(const char* status) {
         if (GpuOnly()) return false;

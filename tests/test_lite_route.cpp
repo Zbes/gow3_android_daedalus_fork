@@ -10,12 +10,18 @@ int main() {
     for (int n = 0; n < 300; ++n) y700.Presented(false);
     assert(y700.GpuOnly() && !y700.WaitForGraph("compiling"));
     assert(!std::strcmp(y700.reason,"qnn_dev_0x36b1"));
+    assert(!y700.UseSpatial());
+    LiteRoute eco;
+    eco.prefer_spatial = true;
+    assert(eco.WaitForGraph("compiling") && !eco.UseSpatial());
+    assert(!eco.WaitForGraph("qnn_dev_0x36b1") && eco.UseSpatial());
     LiteRoute fresh;
+    fresh.prefer_spatial = true;
     for (int n = 0; n < 119; ++n) fresh.Presented(false);
     fresh.Presented(true);
     for (int n = 0; n < 119; ++n) fresh.Presented(false);
     assert(!fresh.GpuOnly());
     fresh.Presented(false);
-    assert(fresh.GpuOnly());
+    assert(fresh.GpuOnly() && fresh.UseSpatial());
     std::puts("PASS: Lite handles terminal HTP failure, asynchronous preparation and late results");
 }

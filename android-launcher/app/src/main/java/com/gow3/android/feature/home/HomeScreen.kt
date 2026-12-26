@@ -81,8 +81,10 @@ internal fun HomeScreen(
     var popup by remember { mutableStateOf<HomePopupKind?>(null) }
     fun applyChanges(values: Map<String, String>): Boolean {
         if (!Gow3Ini.write(gow3IniFile(context), values)) return false
-        iniValues = iniValues + values
-        return true
+        iniValues = loadIni(context)
+        return listOf("upscaler", "port_scaler", "port_lite_fallback").all {
+            it !in values || iniValues[it] == values[it]
+        }
     }
     var panel by remember { mutableStateOf<Panel?>(null) }
     val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
@@ -102,7 +104,13 @@ internal fun HomeScreen(
     val metadata = listOfNotNull(
         if (supportsAot) stringResource(R.string.home_cpu_aot) else null,
         fps, resolution,
-        if (isBionic && iniValues["upscaler"] == "gsr2") stringResource(R.string.deck_gsr) else null,
+        if (isBionic) when {
+            iniValues["upscaler"] == "gsr2" -> stringResource(R.string.deck_gsr)
+            iniValues["port_scaler"] == "sgsr1" -> "SGSR 1"
+            iniValues["port_scaler"] == "fsr1" -> "FSR 1"
+            iniValues["port_scaler"] == "fsr41" -> "FSR 4.1 Lite"
+            else -> null
+        } else null,
         gpu.takeIf { it.isNotBlank() }
     ).joinToString("    ·    ")
     Dashboard(

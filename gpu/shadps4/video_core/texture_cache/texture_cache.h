@@ -527,6 +527,7 @@ private:
     void NotePartialView(const ImageInfo& request, const ImageInfo& used, BindingType binding);
     u64 readbacks_released = 0;
     u64 refresh_candidates = 0, refresh_retained = 0;
+    ReadbackReuseStats refresh_stats{};
     bool ExactReadbackWaits() const {
         return stale_readbacks && !Gow3Toggle::Disabled(Gow3Toggle::ExactReadbackWaits);
     }

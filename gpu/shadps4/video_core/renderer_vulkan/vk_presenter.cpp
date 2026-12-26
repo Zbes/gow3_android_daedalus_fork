@@ -615,7 +615,13 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     const char* route = pp_pass.ActiveScaler(final_input, *frame, final_settings);
     const bool fg_sdr = !frame->is_hdr && !final_settings.hdr &&
         attribute.attrib.pixel_format != Libraries::VideoOut::PixelFormat::A2R10G10B10Bt2020Pq;
-    if (!fg_memory_fallback && PortFgRoute::NativeSpatial(instance.UsesPortSync2(), !upscaled,
+    // Keep frame generation on the same surface while Lite prepares, uses HTP,
+    // or settles on the spatial fallback. Do not churn LSFG input buffers.
+    bool native_fg = !fg_memory_fallback;
+#if defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
+    if (lite_pass) native_fg = false;
+#endif
+    if (native_fg && PortFgRoute::NativeSpatial(instance.UsesPortSync2(), !upscaled,
             fg_sdr, route, final_input.width, final_input.height, frame->width, frame->height)) {
         frame->fg_extent = final_input;
         if (need_fg_input.load(std::memory_order_relaxed)) {
@@ -643,6 +649,11 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
 #ifdef __ANDROID__
     // Only log dimensions from a real frame, including any scaler fallback.
     const char* scaler = pp_pass.ActiveScaler(final_input, *frame, final_settings);
+    static const bool spatial_gsr2 = [] {
+        const char* flag = std::getenv("GOW3_GSR2_SPATIAL_ONLY");
+        return flag && flag[0] == '1' && !flag[1];
+    }();
+    if (upscaled && spatial_gsr2) scaler = "gsr2";
 #if defined(__ANDROID__) && defined(GOW3_PORT_LITE) && GOW3_PORT_LITE
     if (lite.view) scaler = "fsr41";
 #endif

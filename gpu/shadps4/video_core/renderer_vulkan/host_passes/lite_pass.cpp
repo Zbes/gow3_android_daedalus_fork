@@ -461,6 +461,7 @@ std::unique_ptr<LitePass> LitePass::Create(const Instance& instance, vk::Extent2
         return nullptr;
     }
     auto s = std::make_unique<State>();
+    s->route.prefer_spatial = Exact("GOW3_PORT_LITE_FALLBACK", "sgsr1");
     if (Exact("GOW3_PORT_LITE_INPUT", "960x540")) s->input = vk::Extent2D{960, 540};
     if (Exact("GOW3_PORT_LITE_INPUT", "1280x720")) s->input = vk::Extent2D{1280, 720};
     if (Exact("GOW3_PORT_LITE_INPUT", "1600x900")) s->input = vk::Extent2D{1600, 900};
@@ -518,6 +519,12 @@ LitePass::Result LitePass::Render(Scheduler& scheduler, vk::CommandBuffer cb, vk
     if (!s.route.GpuOnly() && !wl_fsr412_lite_prepare_npu(s.ctx) &&
         s.route.WaitForGraph(wl_fsr412_lite_npu_state(s.ctx))) {
         s.Report("loading", "graph");
+        return {};
+    }
+    // Only switch after a terminal failure, never on a single late NPU result.
+    // Previously submitted images live until normal timeline retirement.
+    if (s.route.UseSpatial()) {
+        s.Report("off", s.route.reason);
         return {};
     }
     return s.Dispatch(scheduler, cb, source, srgb, swap_rb);
